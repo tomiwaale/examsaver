@@ -62,7 +62,7 @@ async def review_flashcard(
         "card_id", canonical_card_id
     ).maybe_single().execute()
 
-    current_state = current_state_resp.data or {}
+    current_state = _response_data(current_state_resp) or {}
     next_state = compute_sm2(
         rating=req.rating,
         prev_repetitions=int(current_state.get("repetitions") or 0),
@@ -105,7 +105,7 @@ async def _get_owned_flashcard_set(sb, study_set_id: str, user_id: str) -> dict[
     study_set_resp = await sb.table("study_sets").select(
         "id, material_id, type, items"
     ).eq("id", study_set_id).maybe_single().execute()
-    study_set = study_set_resp.data
+    study_set = _response_data(study_set_resp)
     if not study_set:
         raise HTTPException(404, "Flashcard set not found")
     if study_set["type"] != "flashcard":
@@ -114,11 +114,15 @@ async def _get_owned_flashcard_set(sb, study_set_id: str, user_id: str) -> dict[
     material_resp = await sb.table("materials").select("user_id").eq(
         "id", study_set["material_id"]
     ).maybe_single().execute()
-    material = material_resp.data
+    material = _response_data(material_resp)
     if not material or material["user_id"] != user_id:
         raise HTTPException(403, "Access denied")
 
     return study_set
+
+
+def _response_data(response: Any) -> Any:
+    return getattr(response, "data", None)
 
 
 def _resolve_flashcard(
