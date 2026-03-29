@@ -1,0 +1,842 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../models/subscription_model.dart';
+import '../providers/subscription_provider.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Upgrade reason — tells the screen which copy to show above the plans
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum UpgradeReason {
+  fileTooLarge,
+  uploadLimit,
+  mcqLimit,
+  flashcardLimit,
+  fillBlankLimit,
+  chatLimit,
+  difficultyLocked,
+  usmleMode,
+  exportLocked,
+  shareLocked,
+  analyticsLocked,
+  streakFreezeLocked,
+  generic,
+}
+
+extension UpgradeReasonX on UpgradeReason {
+  String get headline {
+    switch (this) {
+      case UpgradeReason.fileTooLarge:
+        return 'File too large';
+      case UpgradeReason.uploadLimit:
+        return "You've used all your uploads";
+      case UpgradeReason.mcqLimit:
+        return 'Question limit reached';
+      case UpgradeReason.flashcardLimit:
+        return 'Flashcard limit reached';
+      case UpgradeReason.fillBlankLimit:
+        return 'Fill-in-blank limit reached';
+      case UpgradeReason.chatLimit:
+        return "Daily chat limit reached";
+      case UpgradeReason.difficultyLocked:
+        return 'Unlock difficulty control';
+      case UpgradeReason.usmleMode:
+        return 'USMLE Clinical Mode';
+      case UpgradeReason.exportLocked:
+        return 'Export your study sets';
+      case UpgradeReason.shareLocked:
+        return 'Share with friends';
+      case UpgradeReason.analyticsLocked:
+        return 'See your weak spots';
+      case UpgradeReason.streakFreezeLocked:
+        return "Protect your streak";
+      case UpgradeReason.generic:
+        return 'Upgrade your plan';
+    }
+  }
+
+  String get subtext {
+    switch (this) {
+      case UpgradeReason.fileTooLarge:
+        return 'Upgrade to upload larger documents — up to 100MB on Premium.';
+      case UpgradeReason.uploadLimit:
+        return 'Upgrade to keep learning this month with more uploads.';
+      case UpgradeReason.mcqLimit:
+        return 'Generate up to 200 MCQs per document with Premium.';
+      case UpgradeReason.flashcardLimit:
+        return 'Generate up to 150 flashcards per document with Premium.';
+      case UpgradeReason.fillBlankLimit:
+        return 'Generate more fill-in-blank exercises with Premium.';
+      case UpgradeReason.chatLimit:
+        return 'Upgrade to Standard for unlimited AI chat with your documents.';
+      case UpgradeReason.difficultyLocked:
+        return 'Choose Easy, Medium, or Hard questions — available on Standard and above.';
+      case UpgradeReason.usmleMode:
+        return 'Turn your lecture notes into board-style clinical case vignettes. Premium only.';
+      case UpgradeReason.exportLocked:
+        return 'Download your study sets as PDF or CSV — available on Standard and above.';
+      case UpgradeReason.shareLocked:
+        return 'Send study sets to mutual friends — available on Standard and above.';
+      case UpgradeReason.analyticsLocked:
+        return 'See exactly which topics you struggle with most.';
+      case UpgradeReason.streakFreezeLocked:
+        return "Don't lose your streak. Freeze it and come back tomorrow.";
+      case UpgradeReason.generic:
+        return 'Get more out of Quizify with a paid plan.';
+    }
+  }
+
+  // Which plan should be pre-selected when this reason triggers the paywall
+  PlanTier get suggestedPlan {
+    switch (this) {
+      case UpgradeReason.usmleMode:
+        return PlanTier.premium;
+      default:
+        return PlanTier.standard;
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Paywall screen
+// ─────────────────────────────────────────────────────────────────────────────
+
+class PaywallScreen extends ConsumerStatefulWidget {
+  final UpgradeReason reason;
+  final String? customMessage; // optional override from server 402 detail
+
+  const PaywallScreen({
+    super.key,
+    this.reason = UpgradeReason.generic,
+    this.customMessage,
+  });
+
+  @override
+  ConsumerState<PaywallScreen> createState() => _PaywallScreenState();
+}
+
+class _PaywallScreenState extends ConsumerState<PaywallScreen> {
+  late PlanTier _selectedPlan;
+  String _billingCycle = 'monthly'; // 'monthly' | 'yearly'
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPlan = widget.reason.suggestedPlan;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = ref.watch(subscriptionProvider);
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close, color: AppColors.textPrimary),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ── Header ──────────────────────────────────────────────────
+              _Header(
+                headline: widget.reason.headline,
+                subtext: widget.customMessage ?? widget.reason.subtext,
+              ),
+              const SizedBox(height: 24),
+
+              // ── Billing cycle toggle ────────────────────────────────────
+              _BillingCycleToggle(
+                selected: _billingCycle,
+                onChanged: (v) => setState(() => _billingCycle = v),
+              ),
+              const SizedBox(height: 16),
+
+              // ── Plan cards ──────────────────────────────────────────────
+              _PlanCard(
+                tier: PlanTier.standard,
+                billingCycle: _billingCycle,
+                currency: sub.billingCurrency,
+                isSelected: _selectedPlan == PlanTier.standard,
+                onTap: () => setState(() => _selectedPlan = PlanTier.standard),
+              ),
+              const SizedBox(height: 12),
+              _PlanCard(
+                tier: PlanTier.premium,
+                billingCycle: _billingCycle,
+                currency: sub.billingCurrency,
+                isSelected: _selectedPlan == PlanTier.premium,
+                onTap: () => setState(() => _selectedPlan = PlanTier.premium),
+                badge: 'Most Popular',
+              ),
+              const SizedBox(height: 28),
+
+              // ── CTA button ──────────────────────────────────────────────
+              _CtaButton(
+                plan: _selectedPlan,
+                billingCycle: _billingCycle,
+                isLoading: _isLoading,
+                onTap: _handleUpgrade,
+              ),
+              const SizedBox(height: 12),
+
+              // ── Fine print ──────────────────────────────────────────────
+              Text(
+                'Cancel anytime. Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'}. '
+                'Secured by Flutterwave.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // ── Feature comparison ───────────────────────────────────────
+              const _FeatureComparison(),
+              const SizedBox(height: 32),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleUpgrade() async {
+    if (_isLoading) return;
+    final user = ref.read(currentUserProvider);
+    final session = Supabase.instance.client.auth.currentSession;
+    if (user == null || session == null) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final sub = ref.read(subscriptionProvider);
+
+      final res = await http.post(
+        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/checkout'),
+        headers: {
+          'Authorization': 'Bearer ${session.accessToken}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'plan': _selectedPlan == PlanTier.premium ? 'premium' : 'standard',
+          'billing_cycle': _billingCycle,
+          'currency': sub.billingCurrency,
+        }),
+      );
+
+      if (res.statusCode != 200) {
+        _showError('Could not create payment link. Please try again.');
+        return;
+      }
+
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final link = data['payment_link'] as String?;
+      final txRef = data['tx_ref'] as String?;
+
+      if (link == null || txRef == null) {
+        _showError('Invalid response from payment server.');
+        return;
+      }
+
+      // Open Flutterwave hosted payment page in browser
+      final uri = Uri.parse(link);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        // After the user pays, they are redirected to app_base_url/billing/callback
+        // The app handles the deep link in BillingCallbackScreen.
+        // For now, we show a "waiting for payment" state.
+        if (mounted) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => _PaymentPendingScreen(txRef: txRef),
+            ),
+          );
+        }
+      } else {
+        _showError('Could not open payment page.');
+      }
+    } catch (e) {
+      _showError('Something went wrong: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showError(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sub-widgets
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  final String headline;
+  final String subtext;
+
+  const _Header({required this.headline, required this.subtext});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(
+            gradient: AppColors.primaryGradient,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Icon(Icons.workspace_premium, color: Colors.white, size: 32),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          headline,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          subtext,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _BillingCycleToggle extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  const _BillingCycleToggle({required this.selected, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        children: [
+          _Tab(label: 'Monthly', value: 'monthly', selected: selected, onTap: onChanged),
+          _Tab(
+            label: 'Yearly  Save 33%',
+            value: 'yearly',
+            selected: selected,
+            onTap: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  final String label;
+  final String value;
+  final String selected;
+  final ValueChanged<String> onTap;
+
+  const _Tab({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isSelected = selected == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => onTap(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: isSelected
+                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 4)]
+                : [],
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  final PlanTier tier;
+  final String billingCycle;
+  final String currency;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final String? badge;
+
+  const _PlanCard({
+    required this.tier,
+    required this.billingCycle,
+    required this.currency,
+    required this.isSelected,
+    required this.onTap,
+    this.badge,
+  });
+
+  static const _prices = {
+    'standard': {
+      'monthly': {'NGN': '₦3,500', 'USD': r'$6.99', 'GBP': '£5.49'},
+      'yearly': {'NGN': '₦2,333/mo', 'USD': r'$4.67/mo', 'GBP': '£3.83/mo'},
+    },
+    'premium': {
+      'monthly': {'NGN': '₦6,500', 'USD': r'$14.99', 'GBP': '£11.99'},
+      'yearly': {'NGN': '₦4,333/mo', 'USD': r'$10.00/mo', 'GBP': '£8.33/mo'},
+    },
+  };
+
+  static const _features = {
+    PlanTier.standard: [
+      '20 uploads/month',
+      'Up to 25MB per file',
+      '50 MCQs per document',
+      'Easy / Medium / Hard difficulty',
+      'Unlimited AI chat',
+      'PDF & CSV export',
+      '2 streak freezes/month',
+      'Performance analytics',
+    ],
+    PlanTier.premium: [
+      '100 uploads/month',
+      'Up to 100MB per file',
+      '200 MCQs per document',
+      'USMLE clinical case questions',
+      'Exam simulation mode',
+      'Unlimited streak freezes',
+      'Offline access',
+      'Weekly progress report',
+    ],
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
+    final cycleKey = billingCycle;
+    final currKey = _prices[planKey]![cycleKey]!.containsKey(currency) ? currency : 'USD';
+    final price = _prices[planKey]![cycleKey]![currKey]!;
+    final features = _features[tier]!;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : AppColors.border,
+            width: isSelected ? 2 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: isSelected
+                  ? AppColors.primary.withValues(alpha: 0.12)
+                  : Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Title row
+            Row(
+              children: [
+                Text(
+                  tier == PlanTier.premium ? 'Premium' : 'Standard',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                if (badge != null) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.primaryGradient,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      badge!,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                // Radio indicator
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isSelected ? AppColors.primary : AppColors.border,
+                      width: 2,
+                    ),
+                    color: isSelected ? AppColors.primary : Colors.transparent,
+                  ),
+                  child: isSelected
+                      ? const Icon(Icons.check, size: 14, color: Colors.white)
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // Price
+            Text(
+              '$price / month',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: isSelected ? AppColors.primary : AppColors.textPrimary,
+              ),
+            ),
+            if (billingCycle == 'yearly')
+              const Text(
+                'Billed annually',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+            const SizedBox(height: 12),
+            // Feature bullets
+            ...features.map(
+              (f) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle_rounded,
+                        size: 16,
+                        color: isSelected ? AppColors.primary : AppColors.success),
+                    const SizedBox(width: 8),
+                    Text(f,
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CtaButton extends StatelessWidget {
+  final PlanTier plan;
+  final String billingCycle;
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const _CtaButton({
+    required this.plan,
+    required this.billingCycle,
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final label = plan == PlanTier.premium
+        ? 'Start 7-day free trial'
+        : 'Upgrade to Standard';
+
+    return GestureDetector(
+      onTap: isLoading ? null : onTap,
+      child: Container(
+        height: 52,
+        decoration: BoxDecoration(
+          gradient: AppColors.primaryGradient,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: isLoading
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                    color: Colors.white, strokeWidth: 2),
+              )
+            : Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _FeatureComparison extends StatelessWidget {
+  const _FeatureComparison();
+
+  @override
+  Widget build(BuildContext context) {
+    const rows = [
+      ['Uploads/month', '3', '20', '100'],
+      ['Max file size', '5MB', '25MB', '100MB'],
+      ['MCQs per doc', '15', '50', '200'],
+      ['AI chat', '10/day', 'Unlimited', 'Unlimited'],
+      ['Difficulty control', '✗', '✓', '✓'],
+      ['USMLE mode', '✗', '✗', '✓'],
+      ['Export PDF/CSV', '✗', '✓', '✓'],
+      ['Analytics', '✗', '✓', '✓'],
+      ['Streak freezes', '0', '2/month', 'Unlimited'],
+      ['Offline access', '✗', '✗', '✓'],
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Compare plans',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            children: [
+              // Header
+              const _ComparisonRow(
+                cells: ['', 'Free', 'Standard', 'Premium'],
+                isHeader: true,
+              ),
+              const Divider(height: 1, color: AppColors.border),
+              ...rows.asMap().entries.map(
+                    (e) => Column(
+                      children: [
+                        _ComparisonRow(cells: e.value),
+                        if (e.key < rows.length - 1)
+                          const Divider(height: 1, color: AppColors.divider),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ComparisonRow extends StatelessWidget {
+  final List<String> cells;
+  final bool isHeader;
+
+  const _ComparisonRow({required this.cells, this.isHeader = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: cells.asMap().entries.map((e) {
+          final isLabel = e.key == 0;
+          return Expanded(
+            flex: isLabel ? 2 : 1,
+            child: Text(
+              e.value,
+              textAlign: isLabel ? TextAlign.left : TextAlign.center,
+              style: TextStyle(
+                fontSize: isHeader ? 12 : 12,
+                fontWeight: isHeader || isLabel ? FontWeight.w600 : FontWeight.w400,
+                color: isHeader
+                    ? AppColors.primary
+                    : isLabel
+                        ? AppColors.textPrimary
+                        : e.value == '✗'
+                            ? AppColors.textMuted
+                            : AppColors.textSecondary,
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Payment pending screen (shown after opening Flutterwave)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PaymentPendingScreen extends ConsumerStatefulWidget {
+  final String txRef;
+
+  const _PaymentPendingScreen({required this.txRef});
+
+  @override
+  ConsumerState<_PaymentPendingScreen> createState() =>
+      _PaymentPendingScreenState();
+}
+
+class _PaymentPendingScreenState extends ConsumerState<_PaymentPendingScreen> {
+  bool _verifying = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.payment_rounded,
+                  size: 72, color: AppColors.primary),
+              const SizedBox(height: 24),
+              const Text(
+                'Complete your payment',
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Finish the payment in your browser, then tap the button below to activate your plan.',
+                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 40),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: _verifying ? null : _checkPayment,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: _verifying
+                      ? const CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2)
+                      : const Text("I've paid — activate my plan",
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).popUntil((r) => r.isFirst),
+                child: const Text('Cancel',
+                    style: TextStyle(color: AppColors.textMuted)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _checkPayment() async {
+    // At this point, Flutterwave has already redirected back.
+    // The tx_ref is all we stored — in a full deep-link flow the tx_id would
+    // come from the redirect URL. For simplicity we poll /billing/status to
+    // see if the plan changed, which happens via the webhook.
+    setState(() => _verifying = true);
+    try {
+      await ref.read(subscriptionProvider.notifier).refreshAfterPayment();
+      final sub = ref.read(subscriptionProvider);
+      if (!mounted) return;
+      if (sub.isPaid) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Plan activated! Welcome to the upgrade.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+        Navigator.of(context).popUntil((r) => r.isFirst);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Payment not confirmed yet. Please wait a moment and try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _verifying = false);
+    }
+  }
+}

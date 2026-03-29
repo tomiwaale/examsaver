@@ -1,0 +1,160 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../auth/providers/auth_provider.dart'; // currentUserProvider used by FutureProviders
+import 'social_provider.dart';
+
+// ── Model ─────────────────────────────────────────────────────────────────────
+
+class SharedSetItem {
+  final String id;
+  final String senderId;
+  final String senderName;
+  final String recipientId;
+  final String studySetId;
+  final String setType;
+  final String materialTitle;
+  final String? message;
+  final DateTime createdAt;
+  final bool isRead;
+
+  const SharedSetItem({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.recipientId,
+    required this.studySetId,
+    required this.setType,
+    required this.materialTitle,
+    this.message,
+    required this.createdAt,
+    required this.isRead,
+  });
+
+  factory SharedSetItem.fromJson(Map<String, dynamic> j) => SharedSetItem(
+        id: j['id'] as String,
+        senderId: j['sender_id'] as String,
+        senderName:
+            (j['sender'] as Map<String, dynamic>?)?['display_name']
+                as String? ??
+                'Someone',
+        recipientId: j['recipient_id'] as String,
+        studySetId: j['study_set_id'] as String,
+        setType: j['set_type'] as String,
+        materialTitle: j['material_title'] as String,
+        message: j['message'] as String?,
+        createdAt: DateTime.parse(j['created_at'] as String),
+        isRead: j['read_at'] != null,
+      );
+
+  String get typeLabel {
+    switch (setType) {
+      case 'flashcard':  return 'Flashcards';
+      case 'mcq':        return 'MCQ Quiz';
+      case 'fill_blank': return 'Fill in Blank';
+      default:           return 'Summary';
+    }
+  }
+}
+
+// ── Inbox (received shares) ───────────────────────────────────────────────────
+
+final inboxProvider = FutureProvider<List<SharedSetItem>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final rows = await Supabase.instance.client
+      .from('shared_sets')
+      .select('*, sender:sender_id(display_name)')
+      .eq('recipient_id', me.id)
+      .order('created_at', ascending: false);
+
+  return (rows as List)
+      .map((e) => SharedSetItem.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+});
+
+/// Count of unread shares — used for badge on Social tab.
+final unreadShareCountProvider = FutureProvider<int>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return 0;
+
+  final rows = await Supabase.instance.client
+      .from('shared_sets')
+      .select('id')
+      .eq('recipient_id', me.id)
+      .isFilter('read_at', null);
+
+  return (rows as List).length;
+});
+
+// ── Mutual followers (eligible recipients) ────────────────────────────────────
+
+/// Users who both follow the current user AND are followed back — share-eligible.
+final mutualFollowersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final iFollow = await Supabase.instance.client
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', me.id);
+
+  final iFollowIds =
+      (iFollow as List).map((e) => e['following_id'] as String).toSet();
+
+  if (iFollowIds.isEmpty) return [];
+
+  final followMe = await Supabase.instance.client
+      .from('follows')
+      .select('follower_id')
+      .eq('following_id', me.id)
+      .inFilter('follower_id', iFollowIds.toList());
+
+  final mutualIds =
+      (followMe as List).map((e) => e['follower_id'] as String).toList();
+
+  if (mutualIds.isEmpty) return [];
+
+  final profiles = await Supabase.instance.client
+      .from('profiles')
+      .select('id, display_name, streak, xp')
+      .inFilter('id', mutualIds);
+
+  return (profiles as List)
+      .map((e) => SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+});
+
+// ── Send share ────────────────────────────────────────────────────────────────
+
+Future<void> sendShare({
+  required String recipientId,
+  required String studySetId,
+  required String setType,
+  required String materialTitle,
+  required String? message,
+}) async {
+  final me = Supabase.instance.client.auth.currentUser;
+  if (me == null) return;
+
+  await Supabase.instance.client.from('shared_sets').insert({
+    'sender_id': me.id,
+    'recipient_id': recipientId,
+    'study_set_id': studySetId,
+    'set_type': setType,
+    'material_title': materialTitle,
+    if (message != null && message.isNotEmpty) 'message': message,
+  });
+}
+
+// ── Mark as read ──────────────────────────────────────────────────────────────
+
+Future<void> markShareRead(String shareId, WidgetRef ref) async {
+  await Supabase.instance.client
+      .from('shared_sets')
+      .update({'read_at': DateTime.now().toIso8601String()})
+      .eq('id', shareId);
+  ref.invalidate(inboxProvider);
+  ref.invalidate(unreadShareCountProvider);
+}

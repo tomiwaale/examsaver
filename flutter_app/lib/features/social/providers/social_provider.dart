@@ -1,0 +1,268 @@
+import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../auth/providers/auth_provider.dart';
+
+// ── Models ────────────────────────────────────────────────────────────────────
+
+class SuggestedUser {
+  final String id;
+  final String displayName;
+  final int streak;
+  final int xp;
+
+  const SuggestedUser({
+    required this.id,
+    required this.displayName,
+    required this.streak,
+    required this.xp,
+  });
+
+  factory SuggestedUser.fromJson(Map<String, dynamic> j) => SuggestedUser(
+        id: j['id'] as String,
+        displayName: j['display_name'] as String,
+        streak: (j['streak'] as int?) ?? 0,
+        xp: (j['xp'] as int?) ?? 0,
+      );
+}
+
+// ── Contacts permission + matching ───────────────────────────────────────────
+
+enum ContactsPermissionStatus { unknown, granted, denied, permanentlyDenied }
+
+class ContactSuggestionsState {
+  final ContactsPermissionStatus permission;
+  final bool loading;
+  final List<SuggestedUser> suggestions;
+  final String? error;
+
+  const ContactSuggestionsState({
+    this.permission = ContactsPermissionStatus.unknown,
+    this.loading = false,
+    this.suggestions = const [],
+    this.error,
+  });
+
+  ContactSuggestionsState copyWith({
+    ContactsPermissionStatus? permission,
+    bool? loading,
+    List<SuggestedUser>? suggestions,
+    String? error,
+  }) =>
+      ContactSuggestionsState(
+        permission: permission ?? this.permission,
+        loading: loading ?? this.loading,
+        suggestions: suggestions ?? this.suggestions,
+        error: error,
+      );
+}
+
+class ContactSuggestionsNotifier
+    extends StateNotifier<ContactSuggestionsState> {
+  ContactSuggestionsNotifier() : super(const ContactSuggestionsState());
+
+  /// Request contacts permission then load matching users.
+  Future<void> requestAndLoad() async {
+    final status = await Permission.contacts.status;
+
+    if (status.isPermanentlyDenied) {
+      state = state.copyWith(
+          permission: ContactsPermissionStatus.permanentlyDenied);
+      return;
+    }
+
+    if (status.isDenied) {
+      final result = await Permission.contacts.request();
+      if (!result.isGranted) {
+        state = state.copyWith(
+            permission: result.isPermanentlyDenied
+                ? ContactsPermissionStatus.permanentlyDenied
+                : ContactsPermissionStatus.denied);
+        return;
+      }
+    }
+
+    state = state.copyWith(
+        permission: ContactsPermissionStatus.granted, loading: true, error: null);
+    await _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    try {
+      // Read device contacts — phone numbers only, no photos needed.
+      final contacts = await FlutterContacts.getContacts(
+        withProperties: true,
+        withPhoto: false,
+      );
+
+      // Collect and normalise all phone numbers (digits only).
+      final phones = <String>{};
+      for (final contact in contacts) {
+        for (final phone in contact.phones) {
+          final normalised = _normalise(phone.number);
+          if (normalised.length >= 7) phones.add(normalised);
+        }
+      }
+
+      if (phones.isEmpty) {
+        state = state.copyWith(loading: false, suggestions: []);
+        return;
+      }
+
+      // Call the Supabase RPC — returns only users who opted in with a phone
+      // and are not already followed. Their own phone numbers are never returned.
+      final response = await Supabase.instance.client
+          .rpc('find_users_by_phones', params: {'phone_numbers': phones.toList()});
+
+      final suggestions = (response as List)
+          .map((e) => SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      state = state.copyWith(loading: false, suggestions: suggestions);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+    }
+  }
+
+  /// Remove a user from the suggestions list after they've been followed.
+  void removeSuggestion(String userId) {
+    state = state.copyWith(
+      suggestions: state.suggestions.where((u) => u.id != userId).toList(),
+    );
+  }
+
+  /// Normalise a phone number to digits only.
+  static String _normalise(String raw) =>
+      raw.replaceAll(RegExp(r'[^\d]'), '');
+}
+
+final contactSuggestionsProvider = StateNotifierProvider<
+    ContactSuggestionsNotifier, ContactSuggestionsState>(
+  (_) => ContactSuggestionsNotifier(),
+);
+
+// ── Following users ──────────────────────────────────────────────────────────
+
+/// Users that the current user follows, with their profile stats.
+final followingUsersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+  final response = await Supabase.instance.client
+      .from('follows')
+      .select('following:following_id(id, display_name, streak, xp)')
+      .eq('follower_id', me.id);
+  return (response as List)
+      .map((e) =>
+          SuggestedUser.fromJson(Map<String, dynamic>.from(e['following'] as Map)))
+      .toList();
+});
+
+// ── Leaderboard ───────────────────────────────────────────────────────────────
+
+class LeaderboardEntry {
+  final String id;
+  final String displayName;
+  final int streak;
+  final int xp;
+  final bool isMe;
+
+  const LeaderboardEntry({
+    required this.id,
+    required this.displayName,
+    required this.streak,
+    required this.xp,
+    required this.isMe,
+  });
+}
+
+/// Top users among the people the current user follows + themselves, by XP.
+final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  // Collect following IDs
+  final followsResp = await Supabase.instance.client
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', me.id);
+  final followingIds = (followsResp as List)
+      .map((e) => e['following_id'] as String)
+      .toList();
+
+  final ids = [me.id, ...followingIds];
+
+  final profilesResp = await Supabase.instance.client
+      .from('profiles')
+      .select('id, display_name, streak, xp')
+      .inFilter('id', ids)
+      .order('xp', ascending: false);
+
+  return (profilesResp as List).map((e) {
+    final m = Map<String, dynamic>.from(e as Map);
+    return LeaderboardEntry(
+      id: m['id'] as String,
+      displayName: m['display_name'] as String,
+      streak: (m['streak'] as int?) ?? 0,
+      xp: (m['xp'] as int?) ?? 0,
+      isMe: m['id'] == me.id,
+    );
+  }).toList();
+});
+
+// ── Follow / Unfollow ────────────────────────────────────────────────────────
+
+/// Tracks which userIds are currently being followed (in-flight).
+final _followingInProgressProvider =
+    StateProvider<Set<String>>((_) => {});
+
+/// Follow a user and update in-progress state.
+Future<void> followUser(String targetId, WidgetRef ref) async {
+  final me = ref.read(currentUserProvider);
+  if (me == null) return;
+
+  ref.read(_followingInProgressProvider.notifier).update((s) => {...s, targetId});
+  try {
+    await Supabase.instance.client.from('follows').insert({
+      'follower_id': me.id,
+      'following_id': targetId,
+    });
+    ref.read(contactSuggestionsProvider.notifier).removeSuggestion(targetId);
+    ref.invalidate(followingUsersProvider);
+    ref.invalidate(leaderboardProvider);
+  } finally {
+    ref.read(_followingInProgressProvider.notifier).update((s) {
+      final copy = {...s};
+      copy.remove(targetId);
+      return copy;
+    });
+  }
+}
+
+/// Returns true while a follow request for [targetId] is in flight.
+bool isFollowingInProgress(String targetId, WidgetRef ref) =>
+    ref.watch(_followingInProgressProvider).contains(targetId);
+
+/// Unfollow a user and refresh social providers.
+Future<void> unfollowUser(String targetId, WidgetRef ref) async {
+  final me = ref.read(currentUserProvider);
+  if (me == null) return;
+
+  ref.read(_followingInProgressProvider.notifier).update((s) => {...s, targetId});
+  try {
+    await Supabase.instance.client
+        .from('follows')
+        .delete()
+        .eq('follower_id', me.id)
+        .eq('following_id', targetId);
+    ref.invalidate(followingUsersProvider);
+    ref.invalidate(leaderboardProvider);
+  } finally {
+    ref.read(_followingInProgressProvider.notifier).update((s) {
+      final copy = {...s};
+      copy.remove(targetId);
+      return copy;
+    });
+  }
+}

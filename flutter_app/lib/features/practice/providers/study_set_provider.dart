@@ -1,0 +1,484 @@
+import 'dart:convert';
+import 'dart:math' show Random;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/constants/app_constants.dart';
+
+// ── Generate params — passed as FutureProvider.family key ─────────────────────
+
+class GenerateParams {
+  final String materialId;
+  final String difficulty; // 'basic' | 'easy' | 'medium' | 'hard'
+  final bool usmleMode;
+  final int? count; // null = use server default / accept cache
+  final FlashcardStudyMode flashcardMode;
+
+  const GenerateParams({
+    required this.materialId,
+    this.difficulty = 'basic',
+    this.usmleMode = false,
+    this.count,
+    this.flashcardMode = FlashcardStudyMode.dueOnly,
+  });
+
+  GenerateParams copyWith({
+    String? materialId,
+    String? difficulty,
+    bool? usmleMode,
+    int? count,
+    bool clearCount = false,
+    FlashcardStudyMode? flashcardMode,
+  }) {
+    return GenerateParams(
+      materialId: materialId ?? this.materialId,
+      difficulty: difficulty ?? this.difficulty,
+      usmleMode: usmleMode ?? this.usmleMode,
+      count: clearCount ? null : (count ?? this.count),
+      flashcardMode: flashcardMode ?? this.flashcardMode,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is GenerateParams &&
+      other.materialId == materialId &&
+      other.difficulty == difficulty &&
+      other.usmleMode == usmleMode &&
+      other.count == count &&
+      other.flashcardMode == flashcardMode;
+
+  @override
+  int get hashCode =>
+      Object.hash(materialId, difficulty, usmleMode, count, flashcardMode);
+}
+
+enum FlashcardStudyMode { dueOnly, allCards }
+
+// ── Upgrade required exception — surfaces 402 errors to the UI ────────────────
+
+class UpgradeRequiredException implements Exception {
+  final String reason;
+  final String message;
+  final String requiredPlan;
+
+  const UpgradeRequiredException({
+    required this.reason,
+    required this.message,
+    this.requiredPlan = 'standard',
+  });
+
+  @override
+  String toString() => message;
+}
+
+// ── Models ────────────────────────────────────────────────────────────────────
+
+class McqQuestion {
+  final String question;
+  final List<String> options;
+  final int correctIndex;
+  final String? explanation;
+
+  const McqQuestion({
+    required this.question,
+    required this.options,
+    required this.correctIndex,
+    this.explanation,
+  });
+
+  factory McqQuestion.fromJson(Map<String, dynamic> j) => McqQuestion(
+        question: j['question'] as String,
+        options: List<String>.from(j['options'] as List),
+        correctIndex: j['correct_index'] as int,
+        explanation: j['explanation'] as String?,
+      );
+}
+
+class FillBlankItem {
+  final String sentence;
+  final String answer;
+  final String? context;
+
+  const FillBlankItem({
+    required this.sentence,
+    required this.answer,
+    this.context,
+  });
+
+  factory FillBlankItem.fromJson(Map<String, dynamic> j) => FillBlankItem(
+        sentence: j['sentence'] as String,
+        answer: j['answer'] as String,
+        context: j['context'] as String?,
+      );
+}
+
+/// A single flashcard enriched with its current SM-2 state from card_reviews.
+class FlashcardCard {
+  final String cardId;
+  final int cardIndex; // index in study_sets.items[]
+  final String front;
+  final String back;
+  final String studySetId;
+
+  // SM-2 state (defaults = first-time values)
+  final double easeFactor;
+  final int intervalDays;
+  final int repetitions;
+
+  const FlashcardCard({
+    required this.cardId,
+    required this.cardIndex,
+    required this.front,
+    required this.back,
+    required this.studySetId,
+    this.easeFactor = 2.5,
+    this.intervalDays = 0,
+    this.repetitions = 0,
+  });
+}
+
+class FlashcardSession {
+  final List<FlashcardCard> deck; // shuffled, due-first
+  final FlashcardStudyMode studyMode;
+  final int totalCards;
+  final int dueCards;
+  final int hiddenCards;
+
+  const FlashcardSession({
+    required this.deck,
+    required this.studyMode,
+    required this.totalCards,
+    required this.dueCards,
+    required this.hiddenCards,
+  });
+}
+
+class FlashcardReviewResult {
+  final String cardId;
+  final int cardIndex;
+  final int intervalDays;
+  final double easeFactor;
+  final int repetitions;
+  final DateTime nextReviewAt;
+
+  const FlashcardReviewResult({
+    required this.cardId,
+    required this.cardIndex,
+    required this.intervalDays,
+    required this.easeFactor,
+    required this.repetitions,
+    required this.nextReviewAt,
+  });
+
+  factory FlashcardReviewResult.fromJson(Map<String, dynamic> j) =>
+      FlashcardReviewResult(
+        cardId: j['card_id'] as String,
+        cardIndex: j['card_index'] as int,
+        intervalDays: j['interval_days'] as int,
+        easeFactor: (j['ease_factor'] as num).toDouble(),
+        repetitions: j['repetitions'] as int,
+        nextReviewAt: DateTime.parse(j['next_review_at'] as String),
+      );
+}
+
+// ── HTTP helpers ──────────────────────────────────────────────────────────────
+
+String get _base => '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}';
+
+Future<Map<String, dynamic>> _post(
+    String path, Map<String, dynamic> body) async {
+  final session = Supabase.instance.client.auth.currentSession;
+  final response = await http.post(
+    Uri.parse('$_base$path'),
+    headers: {
+      'Content-Type': 'application/json',
+      if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
+    },
+    body: jsonEncode(body),
+  );
+
+  // Plan limit exceeded — parse the 402 and throw a typed exception
+  if (response.statusCode == 402) {
+    try {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final detail = data['detail'] as Map<String, dynamic>? ?? {};
+      throw UpgradeRequiredException(
+        reason: detail['reason'] as String? ?? 'generic',
+        message: detail['message'] as String? ?? 'Upgrade required.',
+        requiredPlan: detail['required_plan'] as String? ?? 'standard',
+      );
+    } catch (e) {
+      if (e is UpgradeRequiredException) rethrow;
+      throw const UpgradeRequiredException(
+          reason: 'generic', message: 'Upgrade required.');
+    }
+  }
+
+  if (response.statusCode != 200) {
+    throw Exception('Server error ${response.statusCode}: ${response.body}');
+  }
+  return jsonDecode(response.body) as Map<String, dynamic>;
+}
+
+Future<FlashcardReviewResult> reviewFlashcard({
+  required String studySetId,
+  required String cardId,
+  required int cardIndex,
+  required String rating,
+}) async {
+  final data = await _post('/flashcards/review', {
+    'study_set_id': studySetId,
+    'card_id': cardId,
+    'card_index': cardIndex,
+    'rating': rating,
+  });
+  return FlashcardReviewResult.fromJson(data);
+}
+
+// ── Study set status (which modes have cached content) ───────────────────────
+
+class StudySetStatus {
+  final bool hasMcq;
+  final bool hasFlashcards;
+  final bool hasFillBlank;
+
+  const StudySetStatus({
+    this.hasMcq = false,
+    this.hasFlashcards = false,
+    this.hasFillBlank = false,
+  });
+
+  bool hasMode(String mode) => switch (mode) {
+        'mcq' => hasMcq,
+        'flashcards' => hasFlashcards,
+        'fill-blank' => hasFillBlank,
+        _ => false,
+      };
+}
+
+/// Lightweight check — fetches only the 'type' column for all study_sets of a
+/// material. Auto-disposes so it always re-fetches when the practice screen
+/// is re-entered after a session.
+final studySetStatusProvider = FutureProvider.autoDispose
+    .family<StudySetStatus, String>((ref, materialId) async {
+  final rows = await Supabase.instance.client
+      .from('study_sets')
+      .select('type')
+      .eq('material_id', materialId);
+  final types = (rows as List).map((r) => r['type'] as String).toSet();
+  return StudySetStatus(
+    hasMcq: types.contains('mcq'),
+    hasFlashcards: types.contains('flashcard'),
+    hasFillBlank: types.contains('fill_blank'),
+  );
+});
+
+// ── Due-today count ───────────────────────────────────────────────────────────
+
+final dueReviewsCountProvider = FutureProvider<int>((ref) async {
+  final userId = Supabase.instance.client.auth.currentUser?.id;
+  if (userId == null) return 0;
+  final rows = await Supabase.instance.client
+      .from('card_reviews')
+      .select('id')
+      .eq('user_id', userId)
+      .lte('next_review_at', DateTime.now().toIso8601String());
+  return (rows as List).length;
+});
+
+// ── Flashcard session provider ────────────────────────────────────────────────
+
+/// Loads flashcards from the existing study_set if one exists, otherwise
+/// calls the backend to generate and save them. SM-2 state is always loaded
+/// fresh from card_reviews. Deck is shuffled with due cards first.
+final flashcardSessionProvider =
+    FutureProvider.family<FlashcardSession, GenerateParams>(
+        (ref, params) async {
+  final userId = Supabase.instance.client.auth.currentUser?.id;
+  final materialId = params.materialId;
+
+  // 1. Check Supabase for an existing study set — avoids AI call on repeat visits
+  //    Skip cache if non-default params requested (user wants fresh generation)
+  String setId;
+  List<({int index, Map<String, dynamic> card})> rawCards;
+
+  // Skip cache when user explicitly chose a count (fresh generation requested)
+  final bool useCache =
+      params.difficulty == 'basic' && !params.usmleMode && params.count == null;
+
+  final existing = useCache
+      ? await Supabase.instance.client
+          .from('study_sets')
+          .select('id, items')
+          .eq('material_id', materialId)
+          .eq('type', 'flashcard')
+          .maybeSingle()
+      : null;
+
+  if (existing != null) {
+    setId = existing['id'] as String;
+    final items = existing['items'] as List;
+    rawCards = items
+        .asMap()
+        .entries
+        .map((e) =>
+            (index: e.key, card: Map<String, dynamic>.from(e.value as Map)))
+        .toList();
+  } else {
+    // Generate via AI and persist
+    final data = await _post('/generate/flashcards', {
+      'material_id': materialId,
+      'difficulty': params.difficulty,
+      'usmle_mode': params.usmleMode,
+      if (params.count != null) 'count': params.count,
+    });
+    setId = data['set_id'] as String;
+    rawCards = (data['cards'] as List)
+        .asMap()
+        .entries
+        .map((e) => (index: e.key, card: e.value as Map<String, dynamic>))
+        .toList();
+  }
+
+  // 2. Load existing SM-2 state for all cards in this set
+  Map<String, Map<String, dynamic>> reviewsByCardId = {};
+  if (userId != null) {
+    final reviews = await Supabase.instance.client
+        .from('card_reviews')
+        .select(
+            'card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
+        .eq('user_id', userId)
+        .eq('study_set_id', setId);
+    for (final r in reviews as List) {
+      final review = Map<String, dynamic>.from(r as Map);
+      final cardId = review['card_id'] as String?;
+      if (cardId != null && cardId.isNotEmpty) {
+        reviewsByCardId[cardId] = review;
+      }
+    }
+  }
+
+  // 3. Build enriched deck
+  final now = DateTime.now();
+  final deck = rawCards.map((e) {
+    final rawCardId = (e.card['id'] as String?)?.trim();
+    final cardId = (rawCardId != null && rawCardId.isNotEmpty)
+        ? rawCardId
+        : '$setId:${e.index}';
+    final review = reviewsByCardId[cardId];
+    return FlashcardCard(
+      cardId: cardId,
+      cardIndex: e.index,
+      front: e.card['front'] as String,
+      back: e.card['back'] as String,
+      studySetId: setId,
+      easeFactor: (review?['ease_factor'] as num?)?.toDouble() ?? 2.5,
+      intervalDays: (review?['interval_days'] as int?) ?? 0,
+      repetitions: (review?['repetitions'] as int?) ?? 0,
+    );
+  }).toList();
+
+  // 4. Sort: due (or never-seen) cards first, then by next_review_at ascending
+  final rng = Random();
+  final due = <FlashcardCard>[];
+  final notDue = <FlashcardCard>[];
+
+  for (final card in deck) {
+    final review = reviewsByCardId[card.cardId];
+    if (review == null) {
+      due.add(card); // never reviewed → always due
+    } else {
+      final nextReview = DateTime.parse(review['next_review_at'] as String);
+      if (!nextReview.isAfter(now)) {
+        due.add(card);
+      } else {
+        notDue.add(card);
+      }
+    }
+  }
+
+  // Shuffle each group independently for variety
+  due.shuffle(rng);
+  notDue.shuffle(rng);
+
+  final deckForMode = switch (params.flashcardMode) {
+    FlashcardStudyMode.dueOnly => due,
+    FlashcardStudyMode.allCards => [...due, ...notDue],
+  };
+
+  return FlashcardSession(
+    deck: deckForMode,
+    studyMode: params.flashcardMode,
+    totalCards: deck.length,
+    dueCards: due.length,
+    hiddenCards:
+        params.flashcardMode == FlashcardStudyMode.dueOnly ? notDue.length : 0,
+  );
+});
+
+// ── MCQ provider ──────────────────────────────────────────────────────────────
+
+final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
+    (ref, params) async {
+  final useCache =
+      params.difficulty == 'basic' && !params.usmleMode && params.count == null;
+
+  final existing = useCache
+      ? await Supabase.instance.client
+          .from('study_sets')
+          .select('items')
+          .eq('material_id', params.materialId)
+          .eq('type', 'mcq')
+          .maybeSingle()
+      : null;
+
+  if (existing != null) {
+    return (existing['items'] as List)
+        .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
+        .toList();
+  }
+
+  final data = await _post('/generate/mcqs', {
+    'material_id': params.materialId,
+    'difficulty': params.difficulty,
+    'usmle_mode': params.usmleMode,
+    if (params.count != null) 'count': params.count,
+  });
+  return (data['questions'] as List)
+      .map((q) => McqQuestion.fromJson(q as Map<String, dynamic>))
+      .toList();
+});
+
+// ── Fill-blank provider ───────────────────────────────────────────────────────
+
+final fillBlankProvider =
+    FutureProvider.family<List<FillBlankItem>, GenerateParams>(
+        (ref, params) async {
+  final useCache =
+      params.difficulty == 'basic' && !params.usmleMode && params.count == null;
+
+  final existing = useCache
+      ? await Supabase.instance.client
+          .from('study_sets')
+          .select('items')
+          .eq('material_id', params.materialId)
+          .eq('type', 'fill_blank')
+          .maybeSingle()
+      : null;
+
+  if (existing != null) {
+    return (existing['items'] as List)
+        .map((q) => FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
+        .toList();
+  }
+
+  final data = await _post('/generate/fill-blank', {
+    'material_id': params.materialId,
+    'difficulty': params.difficulty,
+    if (params.count != null) 'count': params.count,
+  });
+  return (data['questions'] as List)
+      .map((q) => FillBlankItem.fromJson(q as Map<String, dynamic>))
+      .toList();
+});

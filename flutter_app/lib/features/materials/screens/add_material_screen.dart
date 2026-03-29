@@ -1,0 +1,687 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/quizify_button.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../providers/material_upload_provider.dart';
+import '../../billing/utils/upgrade_guard.dart';
+
+class AddMaterialScreen extends ConsumerStatefulWidget {
+  const AddMaterialScreen({super.key});
+
+  @override
+  ConsumerState<AddMaterialScreen> createState() => _AddMaterialScreenState();
+}
+
+class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
+  Future<void> _pickAndUpload() async {
+    // Check upload quota before even opening the file picker
+    if (!mounted) return;
+    final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
+    if (!allowed) return;
+
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'txt'],
+    );
+
+    if (result != null && result.files.single.path != null) {
+      final file = File(result.files.single.path!);
+
+      // Check file size against plan limit
+      if (!mounted) return;
+      final sizeOk = await UpgradeGuard.checkFileSize(context, ref, file);
+      if (!sizeOk) return;
+
+      final title = result.files.single.name;
+      ref.read(materialUploadProvider.notifier).uploadFile(file, title);
+    }
+  }
+
+  Future<void> _showPasteTextSheet() async {
+    final titleController = TextEditingController();
+    final textController = TextEditingController();
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text('Paste Text', style: AppTextStyles.headingSmall),
+              const SizedBox(height: 16),
+              TextField(
+                controller: titleController,
+                decoration: InputDecoration(
+                  labelText: 'Title',
+                  hintText: 'e.g. Lecture 4 Notes',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: textController,
+                maxLines: 7,
+                decoration: InputDecoration(
+                  labelText: 'Your text',
+                  hintText: 'Paste or type your notes here…',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 20),
+              StatefulBuilder(builder: (ctx2, setSheetState) {
+                return SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () {
+                      final text = textController.text.trim();
+                      final title = titleController.text.trim();
+                      if (text.isEmpty) return;
+                      Navigator.of(ctx).pop(true);
+                      _uploadPastedText(
+                          title.isEmpty ? 'Pasted Text' : title, text);
+                    },
+                    child: const Text('Upload',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15)),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (confirmed != true) {
+      titleController.dispose();
+      textController.dispose();
+    }
+  }
+
+  Future<void> _uploadPastedText(String title, String text) async {
+    if (!mounted) return;
+    final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
+    if (!allowed) return;
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$title.txt');
+    await file.writeAsString(text);
+    ref
+        .read(materialUploadProvider.notifier)
+        .uploadFile(file, '$title.txt');
+  }
+
+  Future<void> _showVoiceRecordingSheet() async {
+    final status = await Permission.microphone.request();
+    if (!status.isGranted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Microphone permission is required.')),
+        );
+      }
+      return;
+    }
+
+    final recorder = AudioRecorder();
+    String? recordedPath;
+
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _VoiceRecordingSheet(
+        recorder: recorder,
+        onDone: (path) {
+          recordedPath = path;
+          Navigator.of(ctx).pop();
+        },
+      ),
+    );
+
+    await recorder.dispose();
+
+    if (recordedPath != null) {
+      final file = File(recordedPath!);
+
+      if (!mounted) return;
+      final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
+      if (!allowed || !mounted) return;
+
+      final sizeOk = await UpgradeGuard.checkFileSize(context, ref, file);
+      if (!sizeOk) return;
+
+      final name =
+          'Voice Note ${DateTime.now().toString().substring(0, 16)}.m4a';
+      ref.read(materialUploadProvider.notifier).uploadFile(file, name);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uploadState = ref.watch(materialUploadProvider);
+
+    ref.listen(materialUploadProvider, (prev, next) {
+      if (!prev!.isSuccess && next.isSuccess) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Processing completed successfully!')),
+        );
+        ref.read(materialUploadProvider.notifier).reset();
+        Navigator.of(context).pop();
+      }
+
+      // 402 from backend — show paywall with the right reason
+      if (next.upgradeRequired != null &&
+          next.upgradeRequired != prev.upgradeRequired) {
+        final detail = next.upgradeRequired!;
+        ref.read(materialUploadProvider.notifier).reset();
+        UpgradeGuard.handleBackendUpgradeError(
+          context,
+          ref,
+          reason: detail['reason'] as String? ?? 'generic',
+          message: detail['message'] as String? ?? 'Upgrade required.',
+        );
+      }
+
+      if (next.error != null && next.error != prev.error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next.error!),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    });
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Add New Material'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Transform your raw notes into high-performance study assets.',
+              style: AppTextStyles.bodyMedium
+                  .copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 28),
+
+            // Upload options
+            _UploadOption(
+              icon: Icons.upload_file_rounded,
+              title: 'Upload PDF',
+              subtitle: 'Analyse documents and images instantly.',
+              onTap: _pickAndUpload,
+            ),
+            const SizedBox(height: 12),
+            _UploadOption(
+              icon: Icons.content_paste_rounded,
+              title: 'Paste Text',
+              subtitle: 'Copy-paste lecture notes or articles.',
+              onTap: _showPasteTextSheet,
+            ),
+            const SizedBox(height: 12),
+            _UploadOption(
+              icon: Icons.mic_rounded,
+              title: 'Voice Note',
+              subtitle: 'Record your thoughts or lectures.',
+              onTap: _showVoiceRecordingSheet,
+            ),
+
+            const SizedBox(height: 24),
+
+            // Drop zone
+            Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceVariant,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: AppColors.border,
+                  width: 1.5,
+                  // dashed effect via custom paint in production
+                ),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.add_rounded,
+                        color: AppColors.primary, size: 28),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Drop your study files here',
+                      style: TextStyle(color: AppColors.textSecondary)),
+                  const SizedBox(height: 4),
+                  const Text('PDF, JPEG, or PNG (Max 50MB)'),
+                  const SizedBox(height: 16),
+                  QuizifyButton(
+                    label: 'Browse Files',
+                    fullWidth: false,
+                    onTap: _pickAndUpload,
+                  ),
+                ],
+              ),
+            ),
+
+            // AI Processing card (shown while processing)
+            if (uploadState.isUploading) ...[
+              const SizedBox(height: 24),
+              _AiProcessingCard(
+                progress: uploadState.progress,
+                statusLabel: uploadState.statusLabel,
+                summaryReady: uploadState.progress >= 1.0,
+                mcqGenerating: uploadState.progress < 0.9,
+                flashcardsQueued: uploadState.progress < 0.9,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UploadOption extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _UploadOption({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: AppColors.primary, size: 22),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppTextStyles.labelLarge),
+                  const SizedBox(height: 3),
+                  Text(subtitle,
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                color: AppColors.textMuted, size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AiProcessingCard extends StatelessWidget {
+  final double progress;
+  final String statusLabel;
+  final bool summaryReady;
+  final bool mcqGenerating;
+  final bool flashcardsQueued;
+
+  const _AiProcessingCard({
+    required this.progress,
+    required this.statusLabel,
+    required this.summaryReady,
+    required this.mcqGenerating,
+    required this.flashcardsQueued,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.auto_awesome_rounded,
+                    color: AppColors.accent, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('AI is reading your notes…',
+                      style: AppTextStyles.labelLarge),
+                  Text(
+                    statusLabel.isEmpty
+                        ? 'Extracting concepts and synthesising insights.'
+                        : statusLabel,
+                    style: AppTextStyles.caption
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('PREPARATION PROGRESS', style: AppTextStyles.overline),
+              Text('${(progress * 100).toInt()}%',
+                  style: AppTextStyles.labelMedium),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 7,
+              backgroundColor: AppColors.surfaceVariant,
+              valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _StatusRow(
+              icon: Icons.description_rounded,
+              label: 'SUMMARY',
+              status: summaryReady ? 'Ready' : 'Queued',
+              ready: summaryReady),
+          const SizedBox(height: 10),
+          _StatusRow(
+              icon: Icons.quiz_rounded,
+              label: 'MCQS',
+              status: mcqGenerating ? 'Generating…' : 'Ready',
+              ready: !mcqGenerating),
+          const SizedBox(height: 10),
+          _StatusRow(
+              icon: Icons.style_rounded,
+              label: 'FLASHCARDS',
+              status: flashcardsQueued ? 'Queued' : 'Ready',
+              ready: !flashcardsQueued),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String status;
+  final bool ready;
+
+  const _StatusRow({
+    required this.icon,
+    required this.label,
+    required this.status,
+    required this.ready,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceVariant,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child:
+              Icon(icon, color: AppColors.textSecondary, size: 16),
+        ),
+        const SizedBox(width: 12),
+        Text(label,
+            style: AppTextStyles.labelMedium
+                .copyWith(color: AppColors.textSecondary)),
+        const Spacer(),
+        Text(
+          status,
+          style: AppTextStyles.bodySmall.copyWith(
+            color: ready ? AppColors.success : AppColors.textMuted,
+            fontStyle: ready ? FontStyle.normal : FontStyle.italic,
+          ),
+        ),
+        if (ready) ...[
+          const SizedBox(width: 4),
+          const Icon(Icons.check_circle_rounded,
+              color: AppColors.success, size: 16),
+        ],
+      ],
+    );
+  }
+}
+
+// ── Voice Recording Sheet ──────────────────────────────────────────────────────
+
+class _VoiceRecordingSheet extends StatefulWidget {
+  final AudioRecorder recorder;
+  final void Function(String path) onDone;
+
+  const _VoiceRecordingSheet(
+      {required this.recorder, required this.onDone});
+
+  @override
+  State<_VoiceRecordingSheet> createState() => _VoiceRecordingSheetState();
+}
+
+class _VoiceRecordingSheetState extends State<_VoiceRecordingSheet> {
+  bool _isRecording = false;
+  Duration _elapsed = Duration.zero;
+  late final Stopwatch _stopwatch;
+
+  @override
+  void initState() {
+    super.initState();
+    _stopwatch = Stopwatch();
+  }
+
+  @override
+  void dispose() {
+    _stopwatch.stop();
+    super.dispose();
+  }
+
+  Future<void> _startRecording() async {
+    final dir = await getTemporaryDirectory();
+    final path =
+        '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await widget.recorder.start(const RecordConfig(), path: path);
+    _stopwatch.start();
+    setState(() => _isRecording = true);
+
+    // Refresh elapsed display every second
+    Future.doWhile(() async {
+      await Future.delayed(const Duration(seconds: 1));
+      if (!mounted || !_isRecording) return false;
+      setState(() => _elapsed = _stopwatch.elapsed);
+      return true;
+    });
+  }
+
+  Future<void> _stopAndSend() async {
+    _stopwatch.stop();
+    final path = await widget.recorder.stop();
+    setState(() => _isRecording = false);
+    if (path != null) widget.onDone(path);
+  }
+
+  String _formatDuration(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text('Voice Note', style: AppTextStyles.headingSmall),
+          const SizedBox(height: 24),
+          Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(
+              color: _isRecording
+                  ? AppColors.error.withValues(alpha: 0.1)
+                  : AppColors.primary.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color:
+                  _isRecording ? AppColors.error : AppColors.primary,
+              size: 36,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            _isRecording
+                ? _formatDuration(_elapsed)
+                : 'Tap to start recording',
+            style: AppTextStyles.bodyMedium
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 28),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (!_isRecording)
+                ElevatedButton.icon(
+                  onPressed: _startRecording,
+                  icon: const Icon(Icons.fiber_manual_record_rounded,
+                      color: AppColors.error),
+                  label: const Text('Start Recording'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: _stopAndSend,
+                  icon: const Icon(Icons.stop_rounded),
+                  label: const Text('Stop & Upload'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

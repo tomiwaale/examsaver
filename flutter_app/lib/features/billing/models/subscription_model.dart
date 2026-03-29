@@ -1,0 +1,158 @@
+// Subscription plan state — mirrors the /billing/status API response.
+
+class PlanLimits {
+  final int uploadsPerMonth;
+  final int maxFileSizeMb;
+  final int mcqPerDoc;
+  final int flashcardPerDoc;
+  final int fillBlankPerDoc;
+  final int chatMessagesPerDay; // -1 = unlimited
+  final bool canSetDifficulty;
+  final bool canUsmleMode;
+  final bool canExport;
+  final bool canSendSharedSets;
+  final int streakFreezesPerMonth; // -1 = unlimited
+  final bool hasAnalytics;
+  final bool hasOfflineMode;
+  final bool hasExamSimulation;
+
+  const PlanLimits({
+    required this.uploadsPerMonth,
+    required this.maxFileSizeMb,
+    required this.mcqPerDoc,
+    required this.flashcardPerDoc,
+    required this.fillBlankPerDoc,
+    required this.chatMessagesPerDay,
+    required this.canSetDifficulty,
+    required this.canUsmleMode,
+    required this.canExport,
+    required this.canSendSharedSets,
+    required this.streakFreezesPerMonth,
+    required this.hasAnalytics,
+    required this.hasOfflineMode,
+    required this.hasExamSimulation,
+  });
+
+  factory PlanLimits.fromJson(Map<String, dynamic> j) => PlanLimits(
+        uploadsPerMonth: j['uploads_per_month'] as int,
+        maxFileSizeMb: j['max_file_size_mb'] as int,
+        mcqPerDoc: j['mcq_per_doc'] as int,
+        flashcardPerDoc: j['flashcard_per_doc'] as int,
+        fillBlankPerDoc: j['fill_blank_per_doc'] as int,
+        chatMessagesPerDay: j['chat_messages_per_day'] as int,
+        canSetDifficulty: j['can_set_difficulty'] as bool,
+        canUsmleMode: j['can_usmle_mode'] as bool,
+        canExport: j['can_export'] as bool,
+        canSendSharedSets: j['can_send_shared_sets'] as bool,
+        streakFreezesPerMonth: j['streak_freezes_per_month'] as int,
+        hasAnalytics: j['has_analytics'] as bool,
+        hasOfflineMode: j['has_offline_mode'] as bool,
+        hasExamSimulation: j['has_exam_simulation'] as bool,
+      );
+
+  static const free = PlanLimits(
+    uploadsPerMonth: 3,
+    maxFileSizeMb: 5,
+    mcqPerDoc: 15,
+    flashcardPerDoc: 10,
+    fillBlankPerDoc: 10,
+    chatMessagesPerDay: 3,
+    canSetDifficulty: false,
+    canUsmleMode: false,
+    canExport: false,
+    canSendSharedSets: false,
+    streakFreezesPerMonth: 0,
+    hasAnalytics: false,
+    hasOfflineMode: false,
+    hasExamSimulation: false,
+  );
+}
+
+class UsageStats {
+  final int uploadsUsed;
+  final int chatMessagesUsed;
+
+  const UsageStats({this.uploadsUsed = 0, this.chatMessagesUsed = 0});
+
+  factory UsageStats.fromJson(Map<String, dynamic> j) => UsageStats(
+        uploadsUsed: j['uploads_used'] as int? ?? 0,
+        chatMessagesUsed: j['chat_messages_used'] as int? ?? 0,
+      );
+}
+
+enum PlanTier { free, standard, premium }
+
+enum PlanStatus { active, trialing, pastDue, cancelled, expired }
+
+class SubscriptionState {
+  final PlanTier plan;
+  final PlanStatus planStatus;
+  final String billingCurrency;
+  final String countryCode;
+  final DateTime? currentPeriodEnd;
+  final DateTime? trialEndsAt;
+  final PlanLimits limits;
+  final UsageStats usage;
+  final bool isLoading;
+  final String? error;
+
+  const SubscriptionState({
+    this.plan = PlanTier.free,
+    this.planStatus = PlanStatus.active,
+    this.billingCurrency = 'NGN',
+    this.countryCode = 'NG',
+    this.currentPeriodEnd,
+    this.trialEndsAt,
+    this.limits = PlanLimits.free,
+    this.usage = const UsageStats(),
+    this.isLoading = false,
+    this.error,
+  });
+
+  bool get isPaid => plan != PlanTier.free;
+  bool get isPremium => plan == PlanTier.premium;
+  bool get isStandard => plan == PlanTier.standard;
+
+  /// How many uploads are left this month. Returns null if unlimited.
+  int? get uploadsRemaining {
+    if (limits.uploadsPerMonth == -1) return null;
+    final remaining = limits.uploadsPerMonth - usage.uploadsUsed;
+    return remaining < 0 ? 0 : remaining;
+  }
+
+  String get planDisplayName {
+    switch (plan) {
+      case PlanTier.free:
+        return 'Free';
+      case PlanTier.standard:
+        return 'Standard';
+      case PlanTier.premium:
+        return 'Premium';
+    }
+  }
+
+  SubscriptionState copyWith({
+    PlanTier? plan,
+    PlanStatus? planStatus,
+    String? billingCurrency,
+    String? countryCode,
+    DateTime? currentPeriodEnd,
+    DateTime? trialEndsAt,
+    PlanLimits? limits,
+    UsageStats? usage,
+    bool? isLoading,
+    String? error,
+  }) =>
+      SubscriptionState(
+        plan: plan ?? this.plan,
+        planStatus: planStatus ?? this.planStatus,
+        billingCurrency: billingCurrency ?? this.billingCurrency,
+        countryCode: countryCode ?? this.countryCode,
+        currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
+        trialEndsAt: trialEndsAt ?? this.trialEndsAt,
+        limits: limits ?? this.limits,
+        usage: usage ?? this.usage,
+        isLoading: isLoading ?? this.isLoading,
+        error: error,
+      );
+}

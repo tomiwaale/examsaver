@@ -1,0 +1,154 @@
+"""
+Flashcard practice endpoints.
+POST /api/v1/flashcards/review
+"""
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from supabase import acreate_client
+
+from app.api.dependencies import AuthUser, get_current_user
+from app.core.config import settings
+from app.services.spaced_repetition import compute_sm2
+
+router = APIRouter()
+
+
+class FlashcardReviewRequest(BaseModel):
+    study_set_id: str
+    card_id: str
+    card_index: Optional[int] = Field(default=None, ge=0)
+    rating: Literal["again", "hard", "good", "easy"]
+
+
+class FlashcardReviewResponse(BaseModel):
+    card_id: str
+    card_index: int
+    rating: Literal["again", "hard", "good", "easy"]
+    interval_days: int
+    ease_factor: float
+    repetitions: int
+    reviewed_at: str
+    next_review_at: str
+
+
+@router.post("/review", response_model=FlashcardReviewResponse)
+async def review_flashcard(
+    req: FlashcardReviewRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    study_set = await _get_owned_flashcard_set(sb, req.study_set_id, current_user.id)
+    items = study_set["items"] if isinstance(study_set["items"], list) else []
+    card_index, canonical_card_id, normalized_items = _resolve_flashcard(
+        items=items,
+        requested_card_id=req.card_id,
+        requested_card_index=req.card_index,
+        study_set_id=req.study_set_id,
+    )
+
+    if normalized_items is not None:
+        await sb.table("study_sets").update({"items": normalized_items}).eq(
+            "id", req.study_set_id
+        ).execute()
+
+    current_state_resp = await sb.table("card_reviews").select(
+        "interval_days, ease_factor, repetitions"
+    ).eq("user_id", current_user.id).eq("study_set_id", req.study_set_id).eq(
+        "card_id", canonical_card_id
+    ).maybe_single().execute()
+
+    current_state = current_state_resp.data or {}
+    next_state = compute_sm2(
+        rating=req.rating,
+        prev_repetitions=int(current_state.get("repetitions") or 0),
+        prev_ease_factor=float(current_state.get("ease_factor") or 2.5),
+        prev_interval_days=int(current_state.get("interval_days") or 0),
+    )
+
+    state_payload = {
+        "user_id": current_user.id,
+        "study_set_id": req.study_set_id,
+        "card_id": canonical_card_id,
+        "card_index": card_index,
+        "rating": req.rating,
+        "reviewed_at": next_state.reviewed_at.isoformat(),
+        "next_review_at": next_state.next_review_at.isoformat(),
+        "interval_days": next_state.interval_days,
+        "ease_factor": next_state.ease_factor,
+        "repetitions": next_state.repetitions,
+    }
+
+    await sb.table("card_reviews").upsert(
+        state_payload,
+        on_conflict="user_id,study_set_id,card_id",
+    ).execute()
+    await sb.table("card_review_events").insert(state_payload).execute()
+
+    return FlashcardReviewResponse(
+        card_id=canonical_card_id,
+        card_index=card_index,
+        rating=req.rating,
+        interval_days=next_state.interval_days,
+        ease_factor=next_state.ease_factor,
+        repetitions=next_state.repetitions,
+        reviewed_at=next_state.reviewed_at.isoformat(),
+        next_review_at=next_state.next_review_at.isoformat(),
+    )
+
+
+async def _get_owned_flashcard_set(sb, study_set_id: str, user_id: str) -> dict[str, Any]:
+    study_set_resp = await sb.table("study_sets").select(
+        "id, material_id, type, items"
+    ).eq("id", study_set_id).maybe_single().execute()
+    study_set = study_set_resp.data
+    if not study_set:
+        raise HTTPException(404, "Flashcard set not found")
+    if study_set["type"] != "flashcard":
+        raise HTTPException(400, "Study set is not a flashcard set")
+
+    material_resp = await sb.table("materials").select("user_id").eq(
+        "id", study_set["material_id"]
+    ).maybe_single().execute()
+    material = material_resp.data
+    if not material or material["user_id"] != user_id:
+        raise HTTPException(403, "Access denied")
+
+    return study_set
+
+
+def _resolve_flashcard(
+    *,
+    items: list[Any],
+    requested_card_id: str,
+    requested_card_index: Optional[int],
+    study_set_id: str,
+) -> tuple[int, str, Optional[list[dict[str, Any]]]]:
+    for index, raw_item in enumerate(items):
+        item = raw_item if isinstance(raw_item, dict) else {}
+        if item.get("id") == requested_card_id:
+            return index, requested_card_id, None
+
+    if requested_card_index is None or requested_card_index < 0 or requested_card_index >= len(items):
+        raise HTTPException(404, "Flashcard not found in this study set")
+
+    raw_item = items[requested_card_index]
+    if not isinstance(raw_item, dict):
+        raise HTTPException(400, "Flashcard payload is malformed")
+
+    canonical_card_id = raw_item.get("id") or requested_card_id or (
+        f"{study_set_id}:{requested_card_index}"
+    )
+    if raw_item.get("id") == canonical_card_id:
+        return requested_card_index, canonical_card_id, None
+
+    normalized_items = [
+        dict(item) if isinstance(item, dict) else item
+        for item in items
+    ]
+    normalized_items[requested_card_index]["id"] = canonical_card_id
+    return requested_card_index, canonical_card_id, normalized_items

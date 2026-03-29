@@ -1,0 +1,213 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/providers/auth_provider.dart';
+
+import '../../features/auth/screens/splash_screen.dart';
+import '../../features/auth/screens/onboarding_goal_screen.dart';
+import '../../features/auth/screens/onboarding_subject_screen.dart';
+import '../../features/auth/screens/login_screen.dart';
+import '../../features/auth/screens/register_screen.dart';
+import '../../features/auth/screens/phone_verification_screen.dart';
+import '../../features/home/screens/home_screen.dart';
+import '../../features/materials/screens/materials_screen.dart';
+import '../../features/materials/screens/add_material_screen.dart';
+import '../../features/materials/screens/material_detail_screen.dart';
+import '../../features/practice/screens/practice_screen.dart';
+import '../../features/practice/screens/flashcard_session_screen.dart';
+import '../../features/practice/screens/mcq_session_screen.dart';
+import '../../features/practice/screens/fill_blank_session_screen.dart';
+import '../../features/practice/providers/study_set_provider.dart';
+import '../../features/chat/screens/chat_screen.dart';
+import '../../features/social/screens/social_screen.dart';
+import '../../features/social/screens/user_profile_screen.dart';
+import '../../features/profile/screens/profile_screen.dart';
+import '../../features/profile/screens/settings_screen.dart';
+import '../../features/analytics/screens/analytics_screen.dart';
+import '../../features/export/screens/export_screen.dart';
+import '../../shared/widgets/main_shell.dart';
+
+// ---------------------------------------------------------------------------
+// Router provider — plain Provider, no code generation needed
+// ---------------------------------------------------------------------------
+final appRouterProvider = Provider<GoRouter>((ref) {
+  // Listen to auth state so the router refreshes on login/logout
+  final authListenable = ValueNotifier<Object?>(null);
+  ref.listen(authProvider, (_, next) {
+    authListenable.value = next;
+  });
+
+  return GoRouter(
+    initialLocation: AppRoutes.splash,
+    debugLogDiagnostics: true,
+    refreshListenable: authListenable,
+    redirect: (context, state) {
+      final isLoggedIn = ref.read(authProvider).user != null;
+      final loc = state.matchedLocation;
+
+      final isAuthRoute = loc == AppRoutes.login ||
+          loc == AppRoutes.register ||
+          loc == AppRoutes.splash ||
+          loc == AppRoutes.phoneVerify ||
+          loc.startsWith('/onboarding');
+
+      // Logged-in user trying to visit auth/onboarding pages → send home
+      if (isLoggedIn && isAuthRoute) return AppRoutes.home;
+
+      // Guest trying to visit protected pages → send to login
+      if (!isLoggedIn && !isAuthRoute) return AppRoutes.login;
+
+      return null; // no redirect needed
+    },
+    routes: [
+      // Splash
+      GoRoute(
+        path: AppRoutes.splash,
+        builder: (context, state) => const SplashScreen(),
+      ),
+
+      // Onboarding
+      GoRoute(
+        path: AppRoutes.onboardingGoal,
+        builder: (context, state) => const OnboardingGoalScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.onboardingSubject,
+        builder: (context, state) => const OnboardingSubjectScreen(),
+      ),
+
+      // Auth
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.register,
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.phoneVerify,
+        builder: (context, state) => PhoneVerificationScreen(
+          phone: Uri.decodeComponent(
+              state.uri.queryParameters['phone'] ?? ''),
+        ),
+      ),
+
+      // Main shell with bottom nav
+      ShellRoute(
+        builder: (context, state, child) => MainShell(child: child),
+        routes: [
+          GoRoute(
+            path: AppRoutes.home,
+            builder: (context, state) => const HomeScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.materials,
+            builder: (context, state) => const MaterialsScreen(),
+            routes: [
+              GoRoute(
+                path: 'add',
+                builder: (context, state) => const AddMaterialScreen(),
+              ),
+              GoRoute(
+                path: ':id',
+                builder: (context, state) => MaterialDetailScreen(
+                  materialId: state.pathParameters['id']!,
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: AppRoutes.practice,
+            builder: (context, state) => const PracticeScreen(),
+            routes: [
+              GoRoute(
+                path: 'flashcards/:setId',
+                builder: (context, state) => FlashcardSessionScreen(
+                  params: state.extra is GenerateParams
+                      ? state.extra! as GenerateParams
+                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                ),
+              ),
+              GoRoute(
+                path: 'mcq/:setId',
+                builder: (context, state) => McqSessionScreen(
+                  params: state.extra is GenerateParams
+                      ? state.extra! as GenerateParams
+                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                ),
+              ),
+              GoRoute(
+                path: 'fill-blank/:setId',
+                builder: (context, state) => FillBlankSessionScreen(
+                  params: state.extra is GenerateParams
+                      ? state.extra! as GenerateParams
+                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: AppRoutes.social,
+            builder: (context, state) => const SocialScreen(),
+            routes: [
+              GoRoute(
+                path: 'user/:userId',
+                builder: (context, state) => UserProfileScreen(
+                  userId: state.pathParameters['userId']!,
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: AppRoutes.profile,
+            builder: (context, state) => const ProfileScreen(),
+            routes: [
+              GoRoute(
+                path: 'settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+              GoRoute(
+                path: 'analytics',
+                builder: (context, state) => const AnalyticsScreen(),
+              ),
+              GoRoute(
+                path: 'export',
+                builder: (context, state) => const ExportScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // Chat — full screen, outside the bottom nav shell
+      GoRoute(
+        path: AppRoutes.chat,
+        builder: (context, state) => ChatScreen(
+          materialId: state.pathParameters['materialId']!,
+        ),
+      ),
+    ],
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Route path constants
+// ---------------------------------------------------------------------------
+class AppRoutes {
+  AppRoutes._();
+  static const splash = '/';
+  static const onboardingGoal = '/onboarding/goal';
+  static const onboardingSubject = '/onboarding/subject';
+  static const login = '/login';
+  static const register = '/register';
+  static const phoneVerify = '/phone-verify';
+  static const home = '/home';
+  static const materials = '/materials';
+  static const practice = '/practice';
+  static const social = '/social';
+  static const profile = '/profile';
+  static const analytics = '/profile/analytics';
+  static const export = '/profile/export';
+  static const chat = '/chat/:materialId';
+}

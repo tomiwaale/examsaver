@@ -1,0 +1,296 @@
+"""
+Plan enforcement service.
+
+Fetches the user's current plan limits and usage, then raises
+HTTP 402 / 403 errors with structured payloads that the Flutter
+app reads to show the correct paywall trigger.
+
+All limit definitions live in the subscription_plans DB table —
+never hardcoded here — so you can update limits without a deploy.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from fastapi import HTTPException, status
+from supabase import AClient
+
+# ─────────────────────────────────────────────
+# Types
+# ─────────────────────────────────────────────
+
+UpgradeReason = Literal[
+    "file_too_large",
+    "upload_limit",
+    "mcq_limit",
+    "flashcard_limit",
+    "fill_blank_limit",
+    "chat_limit",
+    "difficulty_locked",
+    "usmle_locked",
+    "export_locked",
+    "share_locked",
+    "analytics_locked",
+    "streak_freeze_locked",
+    "exam_simulation_locked",
+]
+
+
+@dataclass
+class PlanLimits:
+    plan: str
+    plan_status: str
+    uploads_per_month: int
+    max_file_size_mb: int
+    mcq_per_doc: int
+    flashcard_per_doc: int
+    fill_blank_per_doc: int
+    chat_messages_per_day: int
+    can_set_difficulty: bool
+    can_usmle_mode: bool
+    can_export: bool
+    can_send_shared_sets: bool
+    streak_freezes_per_month: int
+    has_analytics: bool
+    has_offline_mode: bool
+    has_exam_simulation: bool
+    # current usage
+    uploads_used: int = 0
+    chat_used: int = 0
+
+
+def _default_plan_row(plan_id: str) -> dict:
+    if plan_id == "premium":
+        return {
+            "uploads_per_month": -1,
+            "max_file_size_mb": 100,
+            "mcq_per_doc": 200,
+            "flashcard_per_doc": 150,
+            "fill_blank_per_doc": 100,
+            "chat_messages_per_day": -1,
+            "can_set_difficulty": True,
+            "can_usmle_mode": True,
+            "can_export": True,
+            "can_send_shared_sets": True,
+            "streak_freezes_per_month": 5,
+            "has_analytics": True,
+            "has_offline_mode": True,
+            "has_exam_simulation": True,
+        }
+    if plan_id == "standard":
+        return {
+            "uploads_per_month": 25,
+            "max_file_size_mb": 25,
+            "mcq_per_doc": 50,
+            "flashcard_per_doc": 50,
+            "fill_blank_per_doc": 25,
+            "chat_messages_per_day": 50,
+            "can_set_difficulty": True,
+            "can_usmle_mode": False,
+            "can_export": True,
+            "can_send_shared_sets": True,
+            "streak_freezes_per_month": 2,
+            "has_analytics": True,
+            "has_offline_mode": False,
+            "has_exam_simulation": False,
+        }
+    return {
+        "uploads_per_month": 3,
+        "max_file_size_mb": 5,
+        "mcq_per_doc": 15,
+        "flashcard_per_doc": 10,
+        "fill_blank_per_doc": 10,
+        "chat_messages_per_day": 6,
+        "can_set_difficulty": False,
+        "can_usmle_mode": False,
+        "can_export": False,
+        "can_send_shared_sets": False,
+        "streak_freezes_per_month": 0,
+        "has_analytics": False,
+        "has_offline_mode": False,
+        "has_exam_simulation": False,
+    }
+
+
+def _upgrade_error(reason: UpgradeReason, message: str, required_plan: str = "standard") -> HTTPException:
+    """
+    Returns HTTP 402 with a structured body the Flutter app can parse
+    to show the correct paywall screen.
+    """
+    return HTTPException(
+        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+        detail={
+            "code": "upgrade_required",
+            "reason": reason,
+            "message": message,
+            "required_plan": required_plan,
+        },
+    )
+
+
+# ─────────────────────────────────────────────
+# Core fetch
+# ─────────────────────────────────────────────
+
+async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
+    """
+    Fetch plan limits + current month usage in two parallel queries.
+    Returns a PlanLimits dataclass ready for enforcement checks.
+    """
+    import asyncio
+
+    async def fetch_profile():
+        return await sb.table("profiles") \
+            .select("plan, plan_status, flw_subscription_id, current_period_end") \
+            .eq("id", user_id) \
+            .single() \
+            .execute()
+
+    async def fetch_plan(plan_id: str):
+        return await sb.table("subscription_plans") \
+            .select("*") \
+            .eq("id", plan_id) \
+            .single() \
+            .execute()
+
+    async def fetch_usage():
+        from datetime import date
+        month = date.today().replace(day=1).isoformat()
+        return await sb.table("usage_tracking") \
+            .select("uploads_used, chat_messages_used") \
+            .eq("user_id", user_id) \
+            .eq("month", month) \
+            .maybe_single() \
+            .execute()
+
+    profile_res = await fetch_profile()
+    profile = profile_res.data
+
+    if not profile:
+        # New user — default to free
+        profile = {"plan": "free", "plan_status": "active"}
+
+    plan_id = profile.get("plan", "free")
+
+    # Fetch plan details and usage in parallel
+    plan_res, usage_res = await asyncio.gather(
+        fetch_plan(plan_id),
+        fetch_usage(),
+    )
+
+    p = getattr(plan_res, "data", None) or _default_plan_row(plan_id)
+    u = getattr(usage_res, "data", None) or {}
+
+    return PlanLimits(
+        plan=plan_id,
+        plan_status=profile.get("plan_status", "active"),
+        uploads_per_month=p["uploads_per_month"],
+        max_file_size_mb=p["max_file_size_mb"],
+        mcq_per_doc=p["mcq_per_doc"],
+        flashcard_per_doc=p["flashcard_per_doc"],
+        fill_blank_per_doc=p["fill_blank_per_doc"],
+        chat_messages_per_day=p["chat_messages_per_day"],
+        can_set_difficulty=p["can_set_difficulty"],
+        can_usmle_mode=p["can_usmle_mode"],
+        can_export=p["can_export"],
+        can_send_shared_sets=p["can_send_shared_sets"],
+        streak_freezes_per_month=p["streak_freezes_per_month"],
+        has_analytics=p["has_analytics"],
+        has_offline_mode=p["has_offline_mode"],
+        has_exam_simulation=p["has_exam_simulation"],
+        uploads_used=u.get("uploads_used", 0),
+        chat_used=u.get("chat_messages_used", 0),
+    )
+
+
+# ─────────────────────────────────────────────
+# Enforcement checks (raise HTTP 402 on violation)
+# ─────────────────────────────────────────────
+
+def enforce_file_size(limits: PlanLimits, file_size_mb: float) -> None:
+    if file_size_mb > limits.max_file_size_mb:
+        next_plan = "standard" if limits.plan == "free" else "premium"
+        next_limit = 25 if limits.plan == "free" else 100
+        raise _upgrade_error(
+            "file_too_large",
+            f"File is {file_size_mb:.1f}MB. Your {limits.plan} plan supports up to "
+            f"{limits.max_file_size_mb}MB. Upgrade to {next_plan} for up to {next_limit}MB.",
+            required_plan=next_plan,
+        )
+
+
+def enforce_upload_quota(limits: PlanLimits) -> None:
+    cap = limits.uploads_per_month
+    # -1 means unlimited (premium internal 100 cap handled in migration)
+    if cap != -1 and limits.uploads_used >= cap:
+        raise _upgrade_error(
+            "upload_limit",
+            f"You've used all {cap} uploads this month. "
+            f"Upgrade to get more uploads.",
+            required_plan="standard" if limits.plan == "free" else "premium",
+        )
+
+
+def enforce_mcq_count(limits: PlanLimits, requested: int) -> int:
+    """Returns the allowed count (clamped to plan limit)."""
+    return min(requested, limits.mcq_per_doc)
+
+
+def enforce_flashcard_count(limits: PlanLimits, requested: int) -> int:
+    return min(requested, limits.flashcard_per_doc)
+
+
+def enforce_fill_blank_count(limits: PlanLimits, requested: int) -> int:
+    return min(requested, limits.fill_blank_per_doc)
+
+
+def enforce_chat_quota(limits: PlanLimits) -> None:
+    cap = limits.chat_messages_per_day
+    if cap != -1 and limits.chat_used >= cap:
+        next_plan = "premium" if limits.plan == "standard" else "standard"
+        next_limit = "unlimited" if limits.plan == "standard" else "6"
+        raise _upgrade_error(
+            "chat_limit",
+            f"You've used all {cap} chat prompt{'s' if cap != 1 else ''} on the "
+            f"{limits.plan.title()} plan. Upgrade to {next_plan.title()} for "
+            f"{next_limit} prompts.",
+            required_plan=next_plan,
+        )
+
+
+def enforce_difficulty(limits: PlanLimits) -> None:
+    if not limits.can_set_difficulty:
+        raise _upgrade_error(
+            "difficulty_locked",
+            "Custom difficulty is available on Standard and Premium plans.",
+            required_plan="standard",
+        )
+
+
+def enforce_usmle_mode(limits: PlanLimits) -> None:
+    if not limits.can_usmle_mode:
+        raise _upgrade_error(
+            "usmle_locked",
+            "USMLE clinical case questions are a Premium feature. "
+            "Turn your lecture notes into board-style questions.",
+            required_plan="premium",
+        )
+
+
+def enforce_export(limits: PlanLimits) -> None:
+    if not limits.can_export:
+        raise _upgrade_error(
+            "export_locked",
+            "Exporting study sets is available on Standard and Premium plans.",
+            required_plan="standard",
+        )
+
+
+def enforce_share(limits: PlanLimits) -> None:
+    if not limits.can_send_shared_sets:
+        raise _upgrade_error(
+            "share_locked",
+            "Sending shared study sets is a Standard feature.",
+            required_plan="standard",
+        )

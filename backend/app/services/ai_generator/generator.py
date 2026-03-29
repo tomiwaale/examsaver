@@ -1,0 +1,167 @@
+"""
+AI generation service.
+Produces MCQs, flashcards, fill-in-the-blank questions, and summaries
+from document text using GPT-4o.
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from typing import Any, Optional
+
+from openai import AsyncOpenAI
+
+from app.core.config import settings
+from app.services.ai_logger import log_ai_call
+
+_client = AsyncOpenAI(api_key=settings.openai_api_key)
+
+
+# ── Prompts ───────────────────────────────────────────────────────────────────
+
+_MATH_FORMATTING_RULES = """
+Formatting rules for mathematical and scientific content:
+- Wrap inline equations and expressions with single dollar signs: $E = mc^2$
+- Wrap standalone/block equations with double dollar signs: $$\\int_0^\\infty e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}$$
+- Use LaTeX notation inside dollar signs: fractions as \\frac{a}{b}, subscripts as x_n, superscripts as x^n
+- Use Unicode for chemical formulas where possible: H₂O, CO₂, CH₄, C₆H₁₂O₆
+- For chemical equations use →: 2H₂ + O₂ → 2H₂O
+- Use proper SI units: Ω, μ, °C, Δ, λ, π, θ, α, β, γ
+- Plain text for non-mathematical content — do not over-use LaTeX"""
+
+_MCQ_PROMPT = """You are an expert educator. Generate {count} multiple-choice questions from the text below.
+
+Return ONLY valid JSON in this exact format:
+{{
+  "questions": [
+    {{
+      "question": "...",
+      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
+      "correct_index": 0,
+      "explanation": "..."
+    }}
+  ]
+}}
+{math_rules}
+Text:
+{text}"""
+
+_FLASHCARD_PROMPT = """You are an expert educator. Generate {count} flashcards from the text below.
+
+Follow these flashcard quality rules:
+- Each card should test exactly one idea, fact, or relationship.
+- Prefer short, specific prompts and short answers.
+- Avoid cards that ask for long unordered lists or broad summaries.
+- Rewrite vague statements into direct recall questions when possible.
+- If a fact is complex, split it into multiple simpler cards instead of one dense card.
+
+Return ONLY valid JSON:
+{{
+  "flashcards": [
+    {{
+      "front": "question or term",
+      "back": "answer or definition"
+    }}
+  ]
+}}
+{math_rules}
+Text:
+{text}"""
+
+_FILL_BLANK_PROMPT = """You are an expert educator. Generate {count} fill-in-the-blank questions from the text below.
+
+Return ONLY valid JSON:
+{{
+  "questions": [
+    {{
+      "sentence": "The _____ is responsible for ...",
+      "answer": "mitochondria",
+      "context": "optional extra context"
+    }}
+  ]
+}}
+{math_rules}
+Text:
+{text}"""
+
+_SUMMARY_PROMPT = """You are an expert academic summariser.
+Produce a structured, concise summary of the text below.
+Include: key concepts, important definitions, and main takeaways.
+Format with clear headings using Markdown.
+
+Text:
+{text}"""
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+async def generate_mcqs(text: str, count: int = 10, material_id: Optional[str] = None) -> list[dict[str, Any]]:
+    prompt = _MCQ_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+    raw, tokens = await _chat(prompt, "generate_mcqs", material_id)
+    return json.loads(raw)["questions"]
+
+
+async def generate_flashcards(text: str, count: int = 20, material_id: Optional[str] = None) -> list[dict[str, Any]]:
+    prompt = _FLASHCARD_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+    raw, tokens = await _chat(prompt, "generate_flashcards", material_id)
+    return _normalize_flashcards(json.loads(raw)["flashcards"])
+
+
+async def generate_fill_blank(text: str, count: int = 10, material_id: Optional[str] = None) -> list[dict[str, Any]]:
+    prompt = _FILL_BLANK_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+    raw, tokens = await _chat(prompt, "generate_fill_blank", material_id)
+    return json.loads(raw)["questions"]
+
+
+async def generate_summary(text: str, material_id: Optional[str] = None) -> str:
+    prompt = _SUMMARY_PROMPT.format(text=_truncate(text, max_tokens=12000))
+    raw, tokens = await _chat(prompt, "generate_summary", material_id)
+    return raw
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+async def _chat(prompt: str, action_type: str, material_id: Optional[str] = None) -> tuple[str, int]:
+    start = time.monotonic()
+    response = await _client.chat.completions.create(
+        model=settings.generation_model,
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"}
+        if "JSON" in prompt
+        else {"type": "text"},
+        temperature=0.4,
+    )
+    duration_ms = int((time.monotonic() - start) * 1000)
+    tokens = response.usage.total_tokens if response.usage else 0
+    log_ai_call(
+        action_type=action_type,
+        model=settings.generation_model,
+        tokens_used=tokens,
+        duration_ms=duration_ms,
+        material_id=material_id,
+    )
+    return response.choices[0].message.content or "", tokens
+
+
+def _truncate(text: str, max_tokens: int = 8000) -> str:
+    """Very rough token estimate: 1 token ≈ 4 chars."""
+    limit = max_tokens * 4
+    return text[:limit] if len(text) > limit else text
+
+
+def _normalize_flashcards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for card in cards:
+        front = str(card.get("front") or "").strip()
+        back = str(card.get("back") or "").strip()
+        if not front or not back:
+            continue
+        normalized.append(
+            {
+                "id": str(card.get("id") or uuid.uuid4()),
+                "front": front,
+                "back": back,
+            }
+        )
+    return normalized

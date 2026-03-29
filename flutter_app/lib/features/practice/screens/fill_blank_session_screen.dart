@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/math_text.dart';
+import '../../billing/utils/upgrade_guard.dart';
+import '../providers/study_set_provider.dart';
+import '../widgets/session_scaffolds.dart';
+import 'quiz_result_screen.dart';
+
+class FillBlankSessionScreen extends ConsumerWidget {
+  final GenerateParams params;
+  const FillBlankSessionScreen({super.key, required this.params});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final itemsAsync = ref.watch(fillBlankProvider(params));
+
+    return itemsAsync.when(
+      loading: () =>
+          const SessionLoadingScaffold(message: 'Generating questions…'),
+      error: (e, _) {
+        if (e is UpgradeRequiredException) {
+          return _FillBlankUpgradeScaffold(error: e);
+        }
+        return SessionErrorScaffold(
+          message: e.toString(),
+          onRetry: () => ref.invalidate(fillBlankProvider(params)),
+        );
+      },
+      data: (items) => _FillBlankSession(items: items),
+    );
+  }
+}
+
+class _FillBlankUpgradeScaffold extends ConsumerWidget {
+  final UpgradeRequiredException error;
+  const _FillBlankUpgradeScaffold({required this.error});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_rounded, size: 56, color: AppColors.primary),
+              const SizedBox(height: 20),
+              Text(error.message,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyMedium),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () => UpgradeGuard.handleBackendUpgradeError(
+                  context, ref,
+                  reason: error.reason,
+                  message: error.message,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Upgrade',
+                    style: TextStyle(color: Colors.white)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Session widget ────────────────────────────────────────────────────────────
+
+class _FillBlankSession extends StatefulWidget {
+  final List<FillBlankItem> items;
+  const _FillBlankSession({required this.items});
+
+  @override
+  State<_FillBlankSession> createState() => _FillBlankSessionState();
+}
+
+class _FillBlankSessionState extends State<_FillBlankSession> {
+  final _ctrl = TextEditingController();
+  int _index = 0;
+  bool _answered = false;
+  bool _correct = false;
+  int _score = 0;
+
+  FillBlankItem get _item => widget.items[_index];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _check() {
+    final userAnswer = _ctrl.text.trim().toLowerCase();
+    final correct = _item.answer.toLowerCase();
+    final isCorrect = userAnswer == correct;
+    setState(() {
+      _answered = true;
+      _correct = isCorrect;
+      if (isCorrect) _score++;
+    });
+  }
+
+  void _next() {
+    if (_index < widget.items.length - 1) {
+      setState(() {
+        _index++;
+        _answered = false;
+        _correct = false;
+        _ctrl.clear();
+      });
+    } else {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => QuizResultScreen.fillBlank(
+            score: _score,
+            total: widget.items.length,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          'Question ${_index + 1}/${widget.items.length}',
+          style: AppTextStyles.labelLarge,
+        ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (_index + 1) / widget.items.length,
+                minHeight: 5,
+                backgroundColor: AppColors.surfaceVariant,
+                valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              ),
+            ),
+            const SizedBox(height: 32),
+            const Text('Fill in the blank', style: AppTextStyles.overline),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: MathText(_item.sentence, style: AppTextStyles.headingSmall),
+            ),
+            if (_item.context != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: MathText(_item.context!,
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary)),
+              ),
+            ],
+            const SizedBox(height: 24),
+            TextField(
+              controller: _ctrl,
+              enabled: !_answered,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (!_answered) _check();
+              },
+              decoration: InputDecoration(
+                hintText: 'Type your answer…',
+                filled: true,
+                fillColor: _answered
+                    ? (_correct
+                        ? AppColors.success.withValues(alpha: 0.08)
+                        : AppColors.error.withValues(alpha: 0.08))
+                    : AppColors.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(
+                    color: _answered
+                        ? (_correct ? AppColors.success : AppColors.error)
+                        : AppColors.border,
+                    width: 1.5,
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+                suffixIcon: _answered
+                    ? Icon(
+                        _correct
+                            ? Icons.check_circle_rounded
+                            : Icons.cancel_rounded,
+                        color: _correct ? AppColors.success : AppColors.error,
+                      )
+                    : null,
+              ),
+            ),
+            if (_answered && !_correct) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.info.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: AppColors.info.withValues(alpha: 0.2)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lightbulb_rounded,
+                        color: AppColors.info, size: 18),
+                    const SizedBox(width: 10),
+                    Text('Correct answer: ${_item.answer}',
+                        style: AppTextStyles.bodyMedium
+                            .copyWith(color: AppColors.info)),
+                  ],
+                ),
+              ),
+            ],
+            const Spacer(),
+            if (!_answered)
+              QuizifyButton(label: 'Check Answer', onTap: _check)
+            else
+              QuizifyButton(
+                label: _index < widget.items.length - 1 ? 'Next →' : 'Finish',
+                onTap: _next,
+              ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}

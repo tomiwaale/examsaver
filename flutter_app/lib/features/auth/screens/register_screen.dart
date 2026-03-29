@@ -1,0 +1,196 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/quizify_button.dart';
+import '../providers/auth_provider.dart';
+
+class RegisterScreen extends ConsumerStatefulWidget {
+  const RegisterScreen({super.key});
+
+  @override
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _register() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+    try {
+      final phone = _phoneCtrl.text.trim();
+      await ref.read(authProvider.notifier).signUp(
+            email: _emailCtrl.text.trim(),
+            password: _passwordCtrl.text,
+            displayName: _nameCtrl.text.trim(),
+            phone: phone.isNotEmpty ? phone : null,
+          );
+      // If phone was entered, navigate to verification screen
+      if (mounted && phone.isNotEmpty) {
+        context.push(
+            '${AppRoutes.phoneVerify}?phone=${Uri.encodeComponent(phone)}');
+      }
+      // Otherwise router redirect guard handles navigation to home
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 24),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('ONBOARDING • STEP 03', style: AppTextStyles.overline),
+                    Text('75%', style: AppTextStyles.overline),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: const LinearProgressIndicator(
+                    value: 0.75,
+                    minHeight: 4,
+                    backgroundColor: AppColors.surfaceVariant,
+                    valueColor: AlwaysStoppedAnimation(AppColors.accent),
+                  ),
+                ),
+                const SizedBox(height: 36),
+                const Text('Create your\naccount', style: AppTextStyles.displayMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'Join thousands of students levelling up their study game.',
+                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 36),
+                // Name
+                TextFormField(
+                  controller: _nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Full Name',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                  validator: (v) =>
+                      v == null || v.isEmpty ? 'Enter your name' : null,
+                ),
+                const SizedBox(height: 16),
+                // Email
+                TextFormField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Email Address',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                  validator: (v) =>
+                      v != null && v.contains('@') ? null : 'Enter a valid email',
+                ),
+                const SizedBox(height: 16),
+                // Password
+                TextFormField(
+                  controller: _passwordCtrl,
+                  obscureText: _obscure,
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        color: AppColors.textMuted,
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                  validator: (v) =>
+                      v != null && v.length >= 8 ? null : 'Min 8 characters',
+                ),
+                const SizedBox(height: 16),
+                // Phone (optional)
+                TextFormField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone Number (optional)',
+                    hintText: '+1 555 000 0000',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                    helperText: 'Used for account verification & friend discovery',
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return null;
+                    if (v.trim().length < 7) return 'Enter a valid phone number';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 32),
+                QuizifyButton(
+                  label: 'Create Account',
+                  loading: _loading,
+                  onTap: _register,
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Already have an account? ',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.textSecondary),
+                    ),
+                    GestureDetector(
+                      onTap: () => context.go(AppRoutes.login),
+                      child: Text(
+                        'Sign in',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

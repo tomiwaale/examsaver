@@ -1,0 +1,321 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/math_text.dart';
+import '../../billing/utils/upgrade_guard.dart';
+import '../providers/study_set_provider.dart';
+import '../widgets/session_scaffolds.dart';
+import 'quiz_result_screen.dart';
+
+class McqSessionScreen extends ConsumerWidget {
+  final GenerateParams params;
+  const McqSessionScreen({super.key, required this.params});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final questionsAsync = ref.watch(mcqProvider(params));
+
+    return questionsAsync.when(
+      loading: () =>
+          const SessionLoadingScaffold(message: 'Generating questions…'),
+      error: (e, _) {
+        if (e is UpgradeRequiredException) {
+          return _UpgradeErrorScaffold(error: e, ref: ref, params: params);
+        }
+        return SessionErrorScaffold(
+          message: e.toString(),
+          onRetry: () => ref.invalidate(mcqProvider(params)),
+        );
+      },
+      data: (questions) => _McqSession(questions: questions),
+    );
+  }
+}
+
+class _UpgradeErrorScaffold extends ConsumerWidget {
+  final UpgradeRequiredException error;
+  final WidgetRef ref;
+  final GenerateParams params;
+
+  const _UpgradeErrorScaffold({
+    required this.error,
+    required this.ref,
+    required this.params,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_rounded, size: 56, color: AppColors.primary),
+              const SizedBox(height: 20),
+              Text(error.message,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyMedium),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () => UpgradeGuard.handleBackendUpgradeError(
+                  context, ref,
+                  reason: error.reason,
+                  message: error.message,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Upgrade',
+                    style: TextStyle(color: Colors.white)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Session widget ────────────────────────────────────────────────────────────
+
+class _McqSession extends StatefulWidget {
+  final List<McqQuestion> questions;
+  const _McqSession({required this.questions});
+
+  @override
+  State<_McqSession> createState() => _McqSessionState();
+}
+
+class _McqSessionState extends State<_McqSession> {
+  int _qIndex = 0;
+  int? _selectedOption;
+  bool _answered = false;
+  int _score = 0;
+  late final List<int?> _userAnswers;
+
+  @override
+  void initState() {
+    super.initState();
+    _userAnswers = List.filled(widget.questions.length, null);
+  }
+
+  McqQuestion get _q => widget.questions[_qIndex];
+
+  void _select(int index) {
+    if (_answered) return;
+    setState(() {
+      _selectedOption = index;
+      _answered = true;
+      _userAnswers[_qIndex] = index;
+      if (index == _q.correctIndex) _score++;
+    });
+  }
+
+  void _next() {
+    if (_qIndex < widget.questions.length - 1) {
+      setState(() {
+        _qIndex++;
+        _selectedOption = null;
+        _answered = false;
+      });
+    } else {
+      final results = List.generate(widget.questions.length, (i) {
+        final q = widget.questions[i];
+        return McqAnswerResult(
+          question: q.question,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          userIndex: _userAnswers[i],
+          explanation: q.explanation,
+        );
+      });
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => QuizResultScreen.mcq(
+            score: _score,
+            total: widget.questions.length,
+            mcqResults: results,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_qIndex + 1) / widget.questions.length;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          'Question ${_qIndex + 1}/${widget.questions.length}',
+          style: AppTextStyles.labelLarge,
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.emoji_events_rounded,
+                    color: AppColors.gold, size: 18),
+                const SizedBox(width: 4),
+                Text('$_score pts', style: AppTextStyles.labelLarge),
+              ],
+            ),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 5,
+                backgroundColor: AppColors.surfaceVariant,
+                valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              ),
+            ),
+            const SizedBox(height: 32),
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: MathText(_q.question, style: AppTextStyles.headingSmall),
+            ),
+            const SizedBox(height: 24),
+            Expanded(
+              child: ListView.separated(
+                itemCount: _q.options.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (ctx, i) {
+                  Color? borderColor;
+                  Color? bg;
+                  IconData? trailingIcon;
+
+                  if (_answered) {
+                    if (i == _q.correctIndex) {
+                      borderColor = AppColors.success;
+                      bg = AppColors.success.withValues(alpha: 0.08);
+                      trailingIcon = Icons.check_circle_rounded;
+                    } else if (i == _selectedOption) {
+                      borderColor = AppColors.error;
+                      bg = AppColors.error.withValues(alpha: 0.08);
+                      trailingIcon = Icons.cancel_rounded;
+                    }
+                  } else if (_selectedOption == i) {
+                    borderColor = AppColors.primary;
+                    bg = AppColors.primary.withValues(alpha: 0.06);
+                  }
+
+                  return GestureDetector(
+                    onTap: () => _select(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 16),
+                      decoration: BoxDecoration(
+                        color: bg ?? AppColors.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: borderColor ?? AppColors.border,
+                          width: borderColor != null ? 2 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: const BoxDecoration(
+                              color: AppColors.surfaceVariant,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: Text(
+                                String.fromCharCode(65 + i),
+                                style: AppTextStyles.labelMedium,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                              child: MathText(_q.options[i],
+                                  style: AppTextStyles.bodyMedium)),
+                          if (trailingIcon != null)
+                            Icon(
+                              trailingIcon,
+                              color: i == _q.correctIndex
+                                  ? AppColors.success
+                                  : AppColors.error,
+                              size: 22,
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (_answered) ...[
+              if (_q.explanation != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.info.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: AppColors.info.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.lightbulb_rounded,
+                          color: AppColors.info, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: MathText(_q.explanation!,
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.info)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              QuizifyButton(
+                label: _qIndex < widget.questions.length - 1
+                    ? 'Next Question →'
+                    : 'See Results',
+                onTap: _next,
+              ),
+            ],
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}

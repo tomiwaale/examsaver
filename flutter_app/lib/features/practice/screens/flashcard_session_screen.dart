@@ -1,0 +1,643 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/math_text.dart';
+import '../../billing/utils/upgrade_guard.dart';
+import '../providers/study_set_provider.dart';
+import '../widgets/session_scaffolds.dart';
+import 'quiz_result_screen.dart';
+
+class FlashcardSessionScreen extends ConsumerWidget {
+  final GenerateParams params;
+  const FlashcardSessionScreen({super.key, required this.params});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sessionAsync = ref.watch(flashcardSessionProvider(params));
+
+    return sessionAsync.when(
+      loading: () =>
+          const SessionLoadingScaffold(message: 'Generating flashcards…'),
+      error: (e, _) {
+        if (e is UpgradeRequiredException) {
+          return _FlashcardUpgradeScaffold(error: e);
+        }
+        return SessionErrorScaffold(
+          message: e.toString(),
+          onRetry: () => ref.invalidate(flashcardSessionProvider(params)),
+        );
+      },
+      data: (session) {
+        if (session.deck.isEmpty &&
+            session.studyMode == FlashcardStudyMode.dueOnly) {
+          return _FlashcardReviewEmptyScaffold(
+              params: params, session: session);
+        }
+        return _FlashcardSession(session: session);
+      },
+    );
+  }
+}
+
+class _FlashcardUpgradeScaffold extends ConsumerWidget {
+  final UpgradeRequiredException error;
+  const _FlashcardUpgradeScaffold({required this.error});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_rounded,
+                  size: 56, color: AppColors.primary),
+              const SizedBox(height: 20),
+              Text(error.message,
+                  textAlign: TextAlign.center, style: AppTextStyles.bodyMedium),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () => UpgradeGuard.handleBackendUpgradeError(
+                  context,
+                  ref,
+                  reason: error.reason,
+                  message: error.message,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Upgrade',
+                    style: TextStyle(color: Colors.white)),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
+  final GenerateParams params;
+  final FlashcardSession session;
+
+  const _FlashcardReviewEmptyScaffold({
+    required this.params,
+    required this.session,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hiddenCards = session.hiddenCards;
+    final totalCards = session.totalCards;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  gradient: AppColors.accentGradient,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.accent.withValues(alpha: 0.22),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  color: Colors.white,
+                  size: 48,
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Nothing Due Right Now',
+                style: AppTextStyles.headingLarge,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                hiddenCards > 0
+                    ? '$hiddenCards ${hiddenCards == 1 ? 'card is' : 'cards are'} scheduled for later. Your spaced repetition queue is clear for now.'
+                    : 'You have no flashcards scheduled for review right now.',
+                style: AppTextStyles.bodyMedium
+                    .copyWith(color: AppColors.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 22),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.schedule_rounded,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$totalCards cards in this deck',
+                            style: AppTextStyles.labelLarge,
+                          ),
+                          Text(
+                            'Review mode only shows cards that are due.',
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              QuizifyButton(
+                label: 'Study All Cards',
+                onTap: () {
+                  context.go(
+                    '/practice/flashcards/${params.materialId}',
+                    extra: params.copyWith(
+                      flashcardMode: FlashcardStudyMode.allCards,
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              QuizifyButton(
+                label: 'Back to Practice',
+                variant: QuizifyButtonVariant.outline,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Session widget ────────────────────────────────────────────────────────────
+
+class _FlashcardSession extends StatefulWidget {
+  final FlashcardSession session;
+  const _FlashcardSession({required this.session});
+
+  @override
+  State<_FlashcardSession> createState() => _FlashcardSessionState();
+}
+
+class _FlashcardSessionState extends State<_FlashcardSession>
+    with SingleTickerProviderStateMixin {
+  late final List<FlashcardCard> _deck;
+  int _index = 0;
+  bool _flipped = false;
+  bool _submittingRating = false;
+  late AnimationController _flipCtrl;
+  late Animation<double> _flipAnim;
+
+  // Rating counters for result screen
+  int _again = 0, _hard = 0, _good = 0, _easy = 0;
+
+  // Total unique cards seen (excluding re-queued 'again' cards)
+  int _totalRated = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Copy the shuffled deck — we may append 'again' cards at the end
+    _deck = List<FlashcardCard>.from(widget.session.deck);
+    _flipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    _flipAnim = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _flipCtrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _flipCtrl.dispose();
+    super.dispose();
+  }
+
+  FlashcardCard get _card => _deck[_index];
+
+  void _flip() {
+    if (_flipped) {
+      _flipCtrl.reverse();
+    } else {
+      _flipCtrl.forward();
+    }
+    setState(() => _flipped = !_flipped);
+  }
+
+  Future<void> _rate(String rating) async {
+    if (_submittingRating) return;
+    final card = _card;
+    setState(() => _submittingRating = true);
+
+    try {
+      final review = await reviewFlashcard(
+        studySetId: card.studySetId,
+        cardId: card.cardId,
+        cardIndex: card.cardIndex,
+        rating: rating,
+      );
+
+      switch (rating) {
+        case 'again':
+          _again++;
+          break;
+        case 'hard':
+          _hard++;
+          break;
+        case 'good':
+          _good++;
+          break;
+        case 'easy':
+          _easy++;
+          break;
+      }
+      _totalRated++;
+
+      if (rating == 'again') {
+        _deck.add(FlashcardCard(
+          cardId: review.cardId,
+          cardIndex: review.cardIndex,
+          front: card.front,
+          back: card.back,
+          studySetId: card.studySetId,
+          easeFactor: review.easeFactor,
+          intervalDays: review.intervalDays,
+          repetitions: review.repetitions,
+        ));
+      }
+
+      final isLast = _index >= _deck.length - 1;
+
+      if (!isLast) {
+        setState(() {
+          _index++;
+          _flipped = false;
+          _submittingRating = false;
+          _flipCtrl.reset();
+        });
+      } else {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => QuizResultScreen.flashcard(
+              ratings: FlashcardRatings(
+                again: _again,
+                hard: _hard,
+                good: _good,
+                easy: _easy,
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submittingRating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not save review: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Progress is based on unique cards rated vs original deck size
+    final originalCount = widget.session.deck.length;
+    final progress = originalCount == 0
+        ? 1.0
+        : (_totalRated / originalCount).clamp(0.0, 1.0);
+
+    // How many 'again' cards are still pending in the extended deck
+    final againPending = _deck.skip(_index + 1).where((c) {
+      // Re-queued cards have the same card id as an earlier card.
+      return _deck.take(_index + 1).any((seen) => seen.cardId == c.cardId);
+    }).length;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed:
+              _submittingRating ? null : () => Navigator.of(context).pop(),
+        ),
+        title: const SizedBox.shrink(),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'Card ${(_index + 1).clamp(1, _deck.length)} of $originalCount',
+                    style: AppTextStyles.labelMedium,
+                  ),
+                  if (againPending > 0)
+                    Text(
+                      '$againPending to repeat',
+                      style: AppTextStyles.caption
+                          .copyWith(color: AppColors.again),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          children: [
+            const SizedBox(height: 4),
+            // Progress bar — tracks rated cards, not position in extended deck
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 5,
+                backgroundColor: AppColors.surfaceVariant,
+                valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+              ),
+            ),
+            const SizedBox(height: 32),
+
+            // Flashcard (3D flip)
+            Expanded(
+              flex: 3,
+              child: GestureDetector(
+                onTap: _submittingRating ? null : _flip,
+                child: AnimatedBuilder(
+                  animation: _flipAnim,
+                  builder: (ctx, _) {
+                    final angle = _flipAnim.value * math.pi;
+                    final isFront = angle < math.pi / 2;
+                    return Transform(
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.001)
+                        ..rotateX(angle),
+                      alignment: Alignment.center,
+                      child: Transform(
+                        transform: isFront
+                            ? Matrix4.identity()
+                            : (Matrix4.identity()..rotateX(math.pi)),
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(28),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.08),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isFront
+                                      ? AppColors.primary.withValues(alpha: 0.1)
+                                      : AppColors.success
+                                          .withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  isFront ? 'QUESTION' : 'ANSWER',
+                                  style: AppTextStyles.overline.copyWith(
+                                    color: isFront
+                                        ? AppColors.primary
+                                        : AppColors.success,
+                                    letterSpacing: 1.8,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              MathText(
+                                isFront ? _card.front : _card.back,
+                                style: isFront
+                                    ? AppTextStyles.headingMedium
+                                        .copyWith(fontWeight: FontWeight.w700)
+                                    : AppTextStyles.bodyLarge
+                                        .copyWith(height: 1.6),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 24),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    isFront
+                                        ? Icons.touch_app_outlined
+                                        : Icons.check_circle_outline_rounded,
+                                    size: 14,
+                                    color: AppColors.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _submittingRating
+                                        ? 'Saving review…'
+                                        : isFront
+                                            ? 'Tap to reveal answer'
+                                            : 'Now rate yourself',
+                                    style: const TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 28),
+
+            if (_flipped) ...[
+              const Text(
+                'HOW WELL DID YOU KNOW THIS?',
+                style: AppTextStyles.overline,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _RatingButton(
+                      label: 'AGAIN',
+                      sublabel: '< 1 min',
+                      icon: Icons.refresh_rounded,
+                      color: AppColors.again,
+                      onTap: _submittingRating ? null : () => _rate('again'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _RatingButton(
+                      label: 'HARD',
+                      sublabel: '1 day',
+                      icon: Icons.sentiment_neutral_rounded,
+                      color: AppColors.hard,
+                      onTap: _submittingRating ? null : () => _rate('hard'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _RatingButton(
+                      label: 'GOOD',
+                      sublabel: '3 days',
+                      icon: Icons.sentiment_satisfied_rounded,
+                      color: AppColors.good,
+                      filled: true,
+                      onTap: _submittingRating ? null : () => _rate('good'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _RatingButton(
+                      label: 'EASY',
+                      sublabel: '7+ days',
+                      icon: Icons.sentiment_very_satisfied_rounded,
+                      color: AppColors.easy,
+                      filled: true,
+                      onTap: _submittingRating ? null : () => _rate('easy'),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              QuizifyButton(
+                label: _submittingRating ? 'Saving…' : 'Flip Card',
+                onTap: _submittingRating ? null : _flip,
+              ),
+            ],
+            const SizedBox(height: 28),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Rating button ─────────────────────────────────────────────────────────────
+
+class _RatingButton extends StatelessWidget {
+  final String label;
+  final String sublabel;
+  final IconData icon;
+  final Color color;
+  final bool filled;
+  final VoidCallback? onTap;
+
+  const _RatingButton({
+    required this.label,
+    required this.sublabel,
+    required this.icon,
+    required this.color,
+    this.filled = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: filled ? color.withValues(alpha: 0.12) : AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: filled ? color.withValues(alpha: 0.3) : AppColors.border,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: AppTextStyles.labelSmall
+                  .copyWith(color: color, letterSpacing: 0.6),
+            ),
+            Text(sublabel, style: AppTextStyles.caption),
+          ],
+        ),
+      ),
+    );
+  }
+}
