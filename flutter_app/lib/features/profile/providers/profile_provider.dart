@@ -35,11 +35,13 @@ class ProfileStats {
   final int streak;
   final int xp;
   final int materialsCount;
+  final String? username;
 
   const ProfileStats({
     required this.streak,
     required this.xp,
     required this.materialsCount,
+    this.username,
   });
 
   static const empty = ProfileStats(streak: 0, xp: 0, materialsCount: 0);
@@ -55,13 +57,24 @@ class ProfileStats {
   }
 }
 
+/// Updates the current user's username. Throws if already taken or invalid.
+Future<void> updateUsername(String username, WidgetRef ref) async {
+  final me = ref.read(currentUserProvider);
+  if (me == null) return;
+  await Supabase.instance.client
+      .from('profiles')
+      .update({'username': username.trim().toLowerCase()})
+      .eq('id', me.id);
+  ref.invalidate(profileStatsProvider);
+}
+
 final profileStatsProvider = FutureProvider<ProfileStats>((ref) async {
   final me = ref.watch(currentUserProvider);
   if (me == null) return ProfileStats.empty;
 
   final profileResp = await Supabase.instance.client
       .from('profiles')
-      .select('streak, xp')
+      .select('streak, xp, username')
       .eq('id', me.id)
       .single();
 
@@ -74,5 +87,6 @@ final profileStatsProvider = FutureProvider<ProfileStats>((ref) async {
     streak: (profileResp['streak'] as int?) ?? 0,
     xp: (profileResp['xp'] as int?) ?? 0,
     materialsCount: (materialsResp as List).length,
+    username: profileResp['username'] as String?,
   );
 });

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -112,11 +114,26 @@ class _McqSessionState extends State<_McqSession> {
   bool _answered = false;
   int _score = 0;
   late final List<int?> _userAnswers;
+  int _streakBefore = 0;
 
   @override
   void initState() {
     super.initState();
     _userAnswers = List.filled(widget.questions.length, null);
+    _fetchStreakBefore();
+  }
+
+  Future<void> _fetchStreakBefore() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('streak')
+          .eq('id', userId)
+          .single();
+      if (mounted) _streakBefore = (row['streak'] as int?) ?? 0;
+    } catch (_) {}
   }
 
   McqQuestion get _q => widget.questions[_qIndex];
@@ -139,33 +156,60 @@ class _McqSessionState extends State<_McqSession> {
         _answered = false;
       });
     } else {
-      final results = List.generate(widget.questions.length, (i) {
-        final q = widget.questions[i];
-        return McqAnswerResult(
-          question: q.question,
-          options: q.options,
-          correctIndex: q.correctIndex,
-          userIndex: _userAnswers[i],
-          explanation: q.explanation,
-        );
-      });
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => QuizResultScreen.mcq(
-            score: _score,
-            total: widget.questions.length,
-            mcqResults: results,
-            shareConfig: widget.params.materialId.isEmpty
-                ? null
-                : ResultShareConfig(
-                    setType: 'mcq',
-                    materialId: widget.params.materialId,
-                    materialTitle: widget.params.materialTitle,
-                  ),
-          ),
-        ),
-      );
+      _finishSession();
     }
+  }
+
+  Future<void> _finishSession() async {
+    final results = List.generate(widget.questions.length, (i) {
+      final q = widget.questions[i];
+      return McqAnswerResult(
+        question: q.question,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        userIndex: _userAnswers[i],
+        explanation: q.explanation,
+      );
+    });
+
+    // MCQ has no backend review endpoint — call update_streak directly.
+    // The RPC is idempotent: if the user already studied via flashcards today,
+    // this is a no-op. Either way, cancel the at-risk notification.
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId != null) {
+        await Supabase.instance.client
+            .rpc('update_streak', params: {'p_user_id': userId});
+        final row = await Supabase.instance.client
+            .from('profiles')
+            .select('streak')
+            .eq('id', userId)
+            .single();
+        final streakNow = (row['streak'] as int?) ?? 0;
+        await NotificationService.onStreakUpdated(
+          oldStreak: _streakBefore,
+          newStreak: streakNow,
+        );
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => QuizResultScreen.mcq(
+          score: _score,
+          total: widget.questions.length,
+          mcqResults: results,
+          shareConfig: widget.params.materialId.isEmpty
+              ? null
+              : ResultShareConfig(
+                  setType: 'mcq',
+                  materialId: widget.params.materialId,
+                  materialTitle: widget.params.materialTitle,
+                ),
+        ),
+      ),
+    );
   }
 
   @override

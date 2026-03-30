@@ -1,0 +1,118 @@
+import 'dart:math';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NotificationCopy
+//
+// Emotional, Duolingo-style message pools for each notification type.
+// Call pick() to get a random message so users never see the same string twice.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class NotificationCopy {
+  NotificationCopy._();
+
+  static final _rng = Random();
+
+  // ── Daily reminder ─────────────────────────────────────────────────────────
+  static ({String title, String body}) dailyReminder(int streak) {
+    final pairs = streak > 0
+        ? [
+            (title: 'Time to study! 🔥', body: 'Your $streak-day streak is waiting for you.'),
+            (title: 'Keep it going!', body: "Don't let that $streak-day streak fade. Let's go!"),
+            (title: 'Your brain misses you 📚', body: 'Just a few minutes keeps your $streak-day streak alive.'),
+            (title: 'Study time!', body: "$streak days strong. Don't stop now 💪"),
+          ]
+        : [
+            (title: 'Ready to learn? 🚀', body: 'Start your streak today — every expert was once a beginner.'),
+            (title: 'Your flashcards await 📖', body: "A few minutes of studying goes a long way. Let's start!"),
+            (title: 'Build the habit 🧠', body: "Study a little each day and you'll surprise yourself."),
+          ];
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+
+  // ── Streak at risk ─────────────────────────────────────────────────────────
+  static ({String title, String body}) streakAtRisk(int streak) {
+    final pairs = [
+      (title: 'Nooo! 😭', body: 'Your $streak-day streak is about to disappear. Study now!'),
+      (title: 'Last chance! 🔥', body: "$streak days. Don't let it end tonight."),
+      (title: 'Your streak is in danger 💔', body: 'Quick — a few minutes is all it takes to save it.'),
+      (title: "Don't break the chain! ⛓️", body: "You've studied $streak days in a row. Tonight matters."),
+      (title: 'Almost midnight... ⏰', body: "Your $streak-day streak won't survive the night without you."),
+    ];
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+
+  // ── Streak milestone ───────────────────────────────────────────────────────
+  static ({String title, String body}) streakMilestone(int days) {
+    final pairs = [
+      (title: '$days days! You\'re on fire 🔥🏆', body: 'That\'s incredible consistency. Keep it burning!'),
+      (title: '$days day streak! 🎉', body: "You're building something special. Don't stop!"),
+      (title: 'Wow — $days days straight! 🌟', body: 'Most people quit. You didn\'t. That means everything.'),
+      (title: '$days days of pure dedication 💪', body: 'You should be proud of yourself. Seriously.'),
+    ];
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+
+  // ── Streak lost ────────────────────────────────────────────────────────────
+  static ({String title, String body}) streakLost(int previousStreak) {
+    final pairs = previousStreak > 7
+        ? [
+            (title: 'Your streak ended 💔', body: "$previousStreak days of hard work. It's not lost — come back today."),
+            (title: 'We lost you... 😔', body: "Your $previousStreak-day streak is gone, but your knowledge isn't. Start fresh."),
+            (title: 'The streak broke 💔', body: "It happens. $previousStreak days is still something to be proud of. Begin again?"),
+          ]
+        : [
+            (title: 'Streak gone 😔', body: 'No worries — today is a fresh start. Build it back up!'),
+            (title: 'Oops! 😅', body: "You missed a day. That's okay — start a new streak right now."),
+            (title: "Let's try again 💪", body: 'Every streak starts with a single day. Today is that day.'),
+          ];
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+
+  // ── We miss you (re-engagement) ────────────────────────────────────────────
+  static ({String title, String body}) missYou(int daysAway) {
+    final List<({String title, String body})> pairs;
+
+    if (daysAway <= 3) {
+      pairs = [
+        (title: 'We miss you 🥺', body: 'Your flashcards are waiting. Come back!'),
+        (title: 'Hey, where are you? 👀', body: "It's been a couple of days. Your materials miss you."),
+        (title: 'Still thinking about you 💭', body: 'Your study sets are gathering dust. Just a few minutes?'),
+      ];
+    } else if (daysAway <= 7) {
+      pairs = [
+        (title: "It's been $daysAway days... 😔", body: "Don't let all your progress fade. Come back today."),
+        (title: 'Your brain wants to learn 🧠', body: "You were on a roll. $daysAway days is too long to be away."),
+        (title: 'We saved your spot 📚', body: 'Your flashcards are right where you left them. Ready?'),
+      ];
+    } else {
+      pairs = [
+        (title: 'Still here for you 💙', body: "Life gets busy — we get it. Your materials are ready when you are."),
+        (title: 'Your future self needs you 🎓', body: "Come back. Even 5 minutes a day changes everything."),
+        (title: 'One session. That\'s all. 🚀', body: "You don't have to catch up. Just start where you left off."),
+      ];
+    }
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+
+  // ── Freeze available reminder ──────────────────────────────────────────────
+  static ({String title, String body}) freezeReminder() {
+    final pairs = [
+      (title: 'Protect your streak 🛡️', body: "You have a streak freeze available. Use it before midnight!"),
+      (title: "Can't study tonight? 😬", body: 'Activate your streak freeze to keep your streak safe.'),
+      (title: 'Freeze it! 🧊', body: "Your streak freeze is ready to use — don't let your streak die tonight."),
+    ];
+
+    final picked = pairs[_rng.nextInt(pairs.length)];
+    return (title: picked.title, body: picked.body);
+  }
+}

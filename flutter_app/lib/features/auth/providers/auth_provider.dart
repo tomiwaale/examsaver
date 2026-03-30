@@ -50,6 +50,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String password,
     required String displayName,
     String? phone,
+    String? username,
   }) async {
     final client = _client;
     if (client == null) throw Exception('Supabase not configured');
@@ -66,6 +67,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           'display_name': displayName,
           'email': email,
           if (phone != null && phone.isNotEmpty) 'phone': phone,
+          if (username != null && username.isNotEmpty) 'username': username,
         });
         // If phone provided, trigger OTP via Supabase so user can verify
         if (phone != null && phone.isNotEmpty) {

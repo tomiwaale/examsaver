@@ -61,7 +61,7 @@ cp .env.example .env
 # Fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENAI_API_KEY
 
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 API docs available at: `http://localhost:8000/docs`
@@ -131,6 +131,23 @@ See `backend/.env.example` for all required variables.
 
 The Flutter app configuration lives in:
 `flutter_app/lib/core/constants/app_constants.dart`
+
+For the new Supabase Edge Functions, also set:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` or the split vars:
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_CLIENT_EMAIL`
+- `FIREBASE_PRIVATE_KEY`
+- `REENGAGEMENT_CRON_SECRET` for the cron-triggered re-engagement function
+
+Deploy:
+
+```bash
+supabase functions deploy send-reengagement-notifications --no-verify-jwt
+supabase functions deploy admin-push-notification
+```
 
 ---
 

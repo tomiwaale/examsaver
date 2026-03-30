@@ -10,12 +10,14 @@ import '../../auth/providers/auth_provider.dart';
 class SuggestedUser {
   final String id;
   final String displayName;
+  final String? username;
   final int streak;
   final int xp;
 
   const SuggestedUser({
     required this.id,
     required this.displayName,
+    this.username,
     required this.streak,
     required this.xp,
   });
@@ -23,6 +25,7 @@ class SuggestedUser {
   factory SuggestedUser.fromJson(Map<String, dynamic> j) => SuggestedUser(
         id: j['id'] as String,
         displayName: j['display_name'] as String,
+        username: j['username'] as String?,
         streak: (j['streak'] as int?) ?? 0,
         xp: (j['xp'] as int?) ?? 0,
       );
@@ -91,7 +94,7 @@ class ContactSuggestionsNotifier
 
   Future<void> _loadSuggestions() async {
     try {
-      // Read device contacts — phone numbers only, no photos needed.
+      // Read device contacts — phones and emails, no photos needed.
       final contacts = await FlutterContacts.getContacts(
         withProperties: true,
         withPhoto: false,
@@ -99,26 +102,46 @@ class ContactSuggestionsNotifier
 
       // Collect and normalise all phone numbers (digits only).
       final phones = <String>{};
+      final emails = <String>{};
       for (final contact in contacts) {
         for (final phone in contact.phones) {
           final normalised = _normalise(phone.number);
           if (normalised.length >= 7) phones.add(normalised);
         }
+        for (final email in contact.emails) {
+          final address = email.address.trim().toLowerCase();
+          if (address.contains('@')) emails.add(address);
+        }
       }
 
-      if (phones.isEmpty) {
+      if (phones.isEmpty && emails.isEmpty) {
         state = state.copyWith(loading: false, suggestions: []);
         return;
       }
 
-      // Call the Supabase RPC — returns only users who opted in with a phone
-      // and are not already followed. Their own phone numbers are never returned.
-      final response = await Supabase.instance.client
-          .rpc('find_users_by_phones', params: {'phone_numbers': phones.toList()});
+      final client = Supabase.instance.client;
+      final seen = <String>{};
+      final suggestions = <SuggestedUser>[];
 
-      final suggestions = (response as List)
-          .map((e) => SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      // Match by phone numbers.
+      if (phones.isNotEmpty) {
+        final phoneResponse = await client
+            .rpc('find_users_by_phones', params: {'phone_numbers': phones.toList()});
+        for (final e in phoneResponse as List) {
+          final user = SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map));
+          if (seen.add(user.id)) suggestions.add(user);
+        }
+      }
+
+      // Match by email addresses — deduplicates against phone results.
+      if (emails.isNotEmpty) {
+        final emailResponse = await client
+            .rpc('find_users_by_emails', params: {'email_addresses': emails.toList()});
+        for (final e in emailResponse as List) {
+          final user = SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map));
+          if (seen.add(user.id)) suggestions.add(user);
+        }
+      }
 
       state = state.copyWith(loading: false, suggestions: suggestions);
     } catch (e) {
@@ -243,6 +266,20 @@ Future<void> followUser(String targetId, WidgetRef ref) async {
 /// Returns true while a follow request for [targetId] is in flight.
 bool isFollowingInProgress(String targetId, WidgetRef ref) =>
     ref.watch(_followingInProgressProvider).contains(targetId);
+
+// ── Username search ───────────────────────────────────────────────────────────
+
+/// Searches users by username prefix. Empty query returns an empty list.
+final usernameSearchProvider =
+    FutureProvider.family<List<SuggestedUser>, String>((ref, query) async {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return [];
+  final response = await Supabase.instance.client
+      .rpc('search_users_by_username', params: {'query': q});
+  return (response as List)
+      .map((e) => SuggestedUser.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+});
 
 /// Unfollow a user and refresh social providers.
 Future<void> unfollowUser(String targetId, WidgetRef ref) async {

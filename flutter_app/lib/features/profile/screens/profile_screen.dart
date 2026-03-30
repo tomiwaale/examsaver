@@ -13,11 +13,97 @@ import '../providers/profile_provider.dart';
 
 const _kWeekDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  Future<void> _showUsernameDialog() async {
+    final current =
+        ref.read(profileStatsProvider).valueOrNull?.username ?? '';
+    final ctrl = TextEditingController(text: current);
+    final formKey = GlobalKey<FormState>();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool saving = false;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Set Username'),
+            content: Form(
+              key: formKey,
+              child: TextFormField(
+                controller: ctrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  prefixText: '@',
+                  hintText: 'yourname',
+                  helperText:
+                      '3–20 chars, lowercase letters, numbers, underscores',
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Enter a username';
+                  if (v.trim().length < 3) return 'At least 3 characters';
+                  if (v.trim().length > 20) return 'Max 20 characters';
+                  if (!RegExp(r'^[a-z0-9_]+$').hasMatch(v.trim())) {
+                    return 'Only lowercase letters, numbers, underscores';
+                  }
+                  return null;
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setDialogState(() => saving = true);
+                        try {
+                          await updateUsername(ctrl.text.trim(), ref);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                              content: Text(
+                                e.toString().contains('duplicate')
+                                    ? 'That username is already taken.'
+                                    : e.toString(),
+                              ),
+                              backgroundColor: AppColors.error,
+                            ));
+                          }
+                        } finally {
+                          setDialogState(() => saving = false);
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    ctrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final name = user?.userMetadata?['display_name'] as String? ?? 'Learner';
 
@@ -60,23 +146,50 @@ class ProfileScreen extends ConsumerWidget {
                         Positioned(
                           bottom: 2,
                           right: 2,
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: AppColors.background, width: 2),
+                          child: GestureDetector(
+                            onTap: () => _showUsernameDialog(),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: AppColors.background, width: 2),
+                              ),
+                              child: const Icon(Icons.edit_rounded,
+                                  color: Colors.white, size: 13),
                             ),
-                            child: const Icon(Icons.edit_rounded,
-                                color: Colors.white, size: 13),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     Text(name, style: AppTextStyles.headingMedium),
+                    ref.watch(profileStatsProvider).maybeWhen(
+                      data: (s) => s.username != null
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                '@${s.username}',
+                                style: AppTextStyles.bodySmall
+                                    .copyWith(color: AppColors.primary),
+                              ),
+                            )
+                          : GestureDetector(
+                              onTap: () => _showUsernameDialog(),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'Set a username',
+                                  style: AppTextStyles.bodySmall.copyWith(
+                                      color: AppColors.primary,
+                                      decoration: TextDecoration.underline),
+                                ),
+                              ),
+                            ),
+                      orElse: () => const SizedBox.shrink(),
+                    ),
                     Text(
                       user?.email ?? '',
                       style: AppTextStyles.bodySmall

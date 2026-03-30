@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../practice/providers/study_set_provider.dart';
@@ -31,6 +32,13 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     super.dispose();
   }
 
+  void _shareInvite(BuildContext context) {
+    Share.share(
+      'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
+      subject: 'Join me on Quizify',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -47,7 +55,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                   IconButton(
                     icon: const Icon(Icons.person_add_rounded,
                         color: AppColors.primary),
-                    onPressed: () {},
+                    onPressed: () => _shareInvite(context),
                   ),
                 ],
               ),
@@ -389,13 +397,85 @@ class _DiscoverTab extends ConsumerStatefulWidget {
 }
 
 class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final suggestState = ref.watch(contactSuggestionsProvider);
+    final searchAsync = ref.watch(usernameSearchProvider(_searchQuery));
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        // ── Username search ──────────────────────────────────────────────
+        TextField(
+          controller: _searchCtrl,
+          autocorrect: false,
+          decoration: InputDecoration(
+            hintText: 'Search by @username',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _searchQuery.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear_rounded),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  )
+                : null,
+          ),
+          onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+        ),
+
+        // ── Search results ───────────────────────────────────────────────
+        if (_searchQuery.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          searchAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => _ErrorBanner(message: e.toString()),
+            data: (results) {
+              if (results.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: Text(
+                      'No user found with that username.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${results.length} result${results.length == 1 ? '' : 's'}',
+                    style: AppTextStyles.labelMedium
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  ...results.map(
+                    (user) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _SuggestedUserCard(user: user),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 8),
+        ],
+
         // ── Find from contacts banner ────────────────────────────────────
         Container(
           padding: const EdgeInsets.all(20),
@@ -466,17 +546,23 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
         ] else if (suggestState.permission ==
             ContactsPermissionStatus.granted) ...[
           const SizedBox(height: 32),
-          const Center(
+          Center(
             child: Column(
               children: [
-                Icon(Icons.people_outline_rounded,
+                const Icon(Icons.people_outline_rounded,
                     color: AppColors.textMuted, size: 48),
-                SizedBox(height: 12),
-                Text('None of your contacts are on Quizify yet.',
+                const SizedBox(height: 12),
+                const Text('None of your contacts are on Quizify yet.',
                     style: TextStyle(color: AppColors.textSecondary)),
-                SizedBox(height: 6),
-                Text('Invite them to join!',
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () => Share.share(
+                    'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
+                    subject: 'Join me on Quizify',
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const Text('Invite Friends'),
+                ),
               ],
             ),
           ),
@@ -562,6 +648,12 @@ class _SuggestedUserCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(user.displayName, style: AppTextStyles.labelLarge),
+                if (user.username != null) ...[
+                  const SizedBox(height: 1),
+                  Text('@${user.username}',
+                      style: AppTextStyles.caption
+                          .copyWith(color: AppColors.textMuted)),
+                ],
                 const SizedBox(height: 2),
                 Row(
                   children: [

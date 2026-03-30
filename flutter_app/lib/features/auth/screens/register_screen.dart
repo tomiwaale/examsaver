@@ -17,6 +17,7 @@ class RegisterScreen extends ConsumerStatefulWidget {
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
+  final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
@@ -26,10 +27,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
+  }
+
+  /// Suggest a username from the display name (lowercase, strip spaces/special chars).
+  void _suggestUsername(String name) {
+    if (_usernameCtrl.text.isNotEmpty) return;
+    final suggestion = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '')
+        .substring(0, name.length.clamp(0, 20));
+    _usernameCtrl.text = suggestion;
   }
 
   Future<void> _register() async {
@@ -37,11 +49,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _loading = true);
     try {
       final phone = _phoneCtrl.text.trim();
+      final username = _usernameCtrl.text.trim();
       await ref.read(authProvider.notifier).signUp(
             email: _emailCtrl.text.trim(),
             password: _passwordCtrl.text,
             displayName: _nameCtrl.text.trim(),
             phone: phone.isNotEmpty ? phone : null,
+            username: username.isNotEmpty ? username : null,
           );
       // If phone was entered, navigate to verification screen
       if (mounted && phone.isNotEmpty) {
@@ -108,8 +122,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     labelText: 'Full Name',
                     prefixIcon: Icon(Icons.person_outline_rounded),
                   ),
+                  onChanged: _suggestUsername,
                   validator: (v) =>
                       v == null || v.isEmpty ? 'Enter your name' : null,
+                ),
+                const SizedBox(height: 16),
+                // Username
+                TextFormField(
+                  controller: _usernameCtrl,
+                  keyboardType: TextInputType.text,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    prefixIcon: Icon(Icons.alternate_email_rounded),
+                    helperText: '3–20 characters, letters, numbers, underscores',
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'Choose a username';
+                    if (v.trim().length < 3) return 'At least 3 characters';
+                    if (v.trim().length > 20) return 'Max 20 characters';
+                    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(v.trim())) {
+                      return 'Only lowercase letters, numbers, underscores';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 // Email

@@ -1,7 +1,37 @@
 import 'dart:io';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
+
+import 'haptic_service.dart';
+import 'notification_copy.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notification IDs — fixed so we can cancel/replace specific notifications
+// ─────────────────────────────────────────────────────────────────────────────
+class _NID {
+  static const dailyReminder = 1;
+  static const streakAtRisk = 2;
+  static const streakMilestone = 3;
+  static const streakLost = 4;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Streak milestones that trigger a celebration notification + rumble haptic
+// ─────────────────────────────────────────────────────────────────────────────
+const _milestones = {7, 14, 30, 50, 100, 200, 365};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Background message handler — must be a top-level function
+@pragma('vm:entry-point')
+Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
+  debugPrint('[FCM] Background message: ${message.messageId}');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -9,6 +39,7 @@ class NotificationService {
   NotificationService._();
 
   static final _localNotifications = FlutterLocalNotificationsPlugin();
+  static final _fcm = FirebaseMessaging.instance;
 
   static const _channelId = 'quizify_notifications';
   static const _channelName = 'Quizify Notifications';
@@ -17,7 +48,12 @@ class NotificationService {
   // ── Initialise ─────────────────────────────────────────────────────────────
 
   static Future<void> init() async {
+    tz.initializeTimeZones();
+    final localTz = await FlutterTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(localTz));
+
     await _initLocalNotifications();
+    await _initFCM();
   }
 
   static Future<void> _initLocalNotifications() async {
@@ -48,7 +84,36 @@ class NotificationService {
     }
   }
 
-  // ── Show a local notification ──────────────────────────────────────────────
+  static Future<void> _initFCM() async {
+    FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+
+    await _fcm.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    await _fcm.setForegroundNotificationPresentationOptions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    // Show FCM messages as local notifications while app is foregrounded
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      final notification = message.notification;
+      if (notification != null) {
+        show(
+          id: message.hashCode,
+          title: notification.title ?? '',
+          body: notification.body ?? '',
+          payload: message.data['route'],
+        );
+      }
+    });
+  }
+
+  // ── Show an immediate local notification ───────────────────────────────────
 
   static Future<void> show({
     required int id,
@@ -60,7 +125,34 @@ class NotificationService {
       id,
       title,
       body,
-      const NotificationDetails(
+      _details(),
+      payload: payload,
+    );
+  }
+
+  // ── Schedule a notification at a specific local time ───────────────────────
+
+  static Future<void> _schedule({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledDate,
+    String? payload,
+  }) async {
+    await _localNotifications.zonedSchedule(
+      id,
+      title,
+      body,
+      scheduledDate,
+      _details(),
+      payload: payload,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  static NotificationDetails _details() => const NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
@@ -74,18 +166,164 @@ class NotificationService {
           presentBadge: true,
           presentSound: true,
         ),
-      ),
-      payload: payload,
+      );
+
+  // ── Daily reminder ─────────────────────────────────────────────────────────
+  // Schedules (or replaces) the daily reminder for today/tomorrow at [time].
+  // Call whenever the user changes their reminder time in settings.
+
+  static Future<void> scheduleDailyReminder({
+    required String time, // "HH:MM"
+    required int streak,
+  }) async {
+    await _localNotifications.cancel(_NID.dailyReminder);
+
+    final parts = time.split(':');
+    final hour = int.parse(parts[0]);
+    final minute = int.parse(parts[1]);
+
+    var scheduled = _todayAt(hour, minute);
+    if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+
+    final copy = NotificationCopy.dailyReminder(streak);
+    await _schedule(
+      id: _NID.dailyReminder,
+      title: copy.title,
+      body: copy.body,
+      scheduledDate: scheduled,
+      payload: 'home',
     );
   }
 
-  // ── Token management (stubs — re-enable when Firebase is configured) ────────
+  // ── Streak at risk (scheduled for 8 PM tonight) ────────────────────────────
+  // Call on app open if the user hasn't studied today.
+  // Automatically cancelled when the user does study (see onStreakUpdated).
 
-  static Future<String?> registerToken() async => null;
+  static Future<void> scheduleStreakAtRisk(int streak) async {
+    await _localNotifications.cancel(_NID.streakAtRisk);
 
-  static Future<void> removeToken() async {}
+    final eightPM = _todayAt(20, 0);
+    if (eightPM.isBefore(tz.TZDateTime.now(tz.local))) return; // already past
+
+    final copy = NotificationCopy.streakAtRisk(streak);
+    await _schedule(
+      id: _NID.streakAtRisk,
+      title: copy.title,
+      body: copy.body,
+      scheduledDate: eightPM,
+      payload: 'home',
+    );
+  }
+
+  static Future<void> cancelStreakAtRisk() async {
+    await _localNotifications.cancel(_NID.streakAtRisk);
+  }
+
+  // ── Called after update_streak() RPC ──────────────────────────────────────
+  // Pass oldStreak (before the session) and newStreak (after).
+
+  static Future<void> onStreakUpdated({
+    required int oldStreak,
+    required int newStreak,
+  }) async {
+    if (newStreak <= oldStreak) return; // no increment, nothing to do
+
+    // Cancel the "at risk" warning — user already studied today
+    await cancelStreakAtRisk();
+
+    // Haptic for every increment
+    await HapticService.streakIncrement();
+
+    // Extra celebration on milestones
+    if (_milestones.contains(newStreak)) {
+      await HapticService.streakMilestone();
+      final copy = NotificationCopy.streakMilestone(newStreak);
+      await show(
+        id: _NID.streakMilestone,
+        title: copy.title,
+        body: copy.body,
+        payload: 'home',
+      );
+    }
+  }
+
+  // ── Called after check_streak_reset() zeros the streak ────────────────────
+
+  static Future<void> onStreakLost(int previousStreak) async {
+    await HapticService.streakLost();
+    final copy = NotificationCopy.streakLost(previousStreak);
+    await show(
+      id: _NID.streakLost,
+      title: copy.title,
+      body: copy.body,
+      payload: 'home',
+    );
+  }
+
+  // ── Called when user activates a streak freeze ─────────────────────────────
+
+  static Future<void> onFreezeActivated() async {
+    await HapticService.freezeActivated();
+    await cancelStreakAtRisk();
+  }
+
+  // ── Token management ───────────────────────────────────────────────────────
+
+  static Future<String?> registerToken() async {
+    try {
+      final token = await _fcm.getToken();
+      if (token == null) return null;
+
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return token;
+
+      await Supabase.instance.client.from('device_tokens').upsert({
+        'user_id': userId,
+        'token': token,
+        'platform': Platform.isAndroid ? 'android' : 'ios',
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'user_id, token');
+
+      debugPrint('[FCM] Token registered: ${token.substring(0, 20)}...');
+      return token;
+    } catch (e) {
+      debugPrint('[FCM] Token registration failed: $e');
+      return null;
+    }
+  }
+
+  static Future<void> removeToken() async {
+    try {
+      final token = await _fcm.getToken();
+      if (token == null) return;
+
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+
+      await Supabase.instance.client
+          .from('device_tokens')
+          .delete()
+          .eq('user_id', userId)
+          .eq('token', token);
+
+      await _fcm.deleteToken();
+      debugPrint('[FCM] Token removed');
+    } catch (e) {
+      debugPrint('[FCM] Token removal failed: $e');
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  static tz.TZDateTime _todayAt(int hour, int minute) {
+    final now = tz.TZDateTime.now(tz.local);
+    return tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+  }
 
   static void _onNotificationTapped(NotificationResponse response) {
     debugPrint('[Notifications] Tapped: ${response.payload}');
+    // GoRouter deep-link routing wired up separately
   }
 }

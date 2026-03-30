@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -540,6 +541,9 @@ class _StreakFreezeCard extends ConsumerWidget {
 
       // Refresh freeze state
       ref.invalidate(streakFreezeProvider);
+
+      // Haptic feedback + cancel the at-risk notification for tonight
+      await NotificationService.onFreezeActivated();
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -88,6 +88,7 @@ async def review_flashcard(
         on_conflict="user_id,study_set_id,card_id",
     ).execute()
     await sb.table("card_review_events").insert(state_payload).execute()
+    await sb.rpc("update_streak", {"p_user_id": current_user.id}).execute()
 
     return FlashcardReviewResponse(
         card_id=canonical_card_id,

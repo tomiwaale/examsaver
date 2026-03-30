@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -105,8 +107,28 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
   bool _answered = false;
   bool _correct = false;
   int _score = 0;
+  int _streakBefore = 0;
 
   FillBlankItem get _item => widget.items[_index];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchStreakBefore();
+  }
+
+  Future<void> _fetchStreakBefore() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('streak')
+          .eq('id', userId)
+          .single();
+      if (mounted) _streakBefore = (row['streak'] as int?) ?? 0;
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -134,22 +156,45 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
         _ctrl.clear();
       });
     } else {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => QuizResultScreen.fillBlank(
-            score: _score,
-            total: widget.items.length,
-            shareConfig: widget.params.materialId.isEmpty
-                ? null
-                : ResultShareConfig(
-                    setType: 'fill_blank',
-                    materialId: widget.params.materialId,
-                    materialTitle: widget.params.materialTitle,
-                  ),
-          ),
-        ),
-      );
+      _finishSession();
     }
+  }
+
+  Future<void> _finishSession() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId != null) {
+        await Supabase.instance.client
+            .rpc('update_streak', params: {'p_user_id': userId});
+        final row = await Supabase.instance.client
+            .from('profiles')
+            .select('streak')
+            .eq('id', userId)
+            .single();
+        final streakNow = (row['streak'] as int?) ?? 0;
+        await NotificationService.onStreakUpdated(
+          oldStreak: _streakBefore,
+          newStreak: streakNow,
+        );
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => QuizResultScreen.fillBlank(
+          score: _score,
+          total: widget.items.length,
+          shareConfig: widget.params.materialId.isEmpty
+              ? null
+              : ResultShareConfig(
+                  setType: 'fill_blank',
+                  materialId: widget.params.materialId,
+                  materialTitle: widget.params.materialTitle,
+                ),
+        ),
+      ),
+    );
   }
 
   @override

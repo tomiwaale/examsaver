@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -257,6 +259,9 @@ class _FlashcardSessionState extends State<_FlashcardSession>
   // Total unique cards seen (excluding re-queued 'again' cards)
   int _totalRated = 0;
 
+  // Streak before this session — used to detect increments at session end
+  int _streakBefore = 0;
+
   @override
   void initState() {
     super.initState();
@@ -269,6 +274,20 @@ class _FlashcardSessionState extends State<_FlashcardSession>
     _flipAnim = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(parent: _flipCtrl, curve: Curves.easeInOut),
     );
+    _fetchStreakBefore();
+  }
+
+  Future<void> _fetchStreakBefore() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('streak')
+          .eq('id', userId)
+          .single();
+      if (mounted) _streakBefore = (row['streak'] as int?) ?? 0;
+    } catch (_) {}
   }
 
   @override
@@ -317,6 +336,9 @@ class _FlashcardSessionState extends State<_FlashcardSession>
       }
       _totalRated++;
 
+      // First card reviewed today → cancel the "streak at risk" warning
+      NotificationService.cancelStreakAtRisk();
+
       if (rating == 'again') {
         _deck.add(FlashcardCard(
           cardId: review.cardId,
@@ -340,6 +362,23 @@ class _FlashcardSessionState extends State<_FlashcardSession>
           _flipCtrl.reset();
         });
       } else {
+        // Session complete — check if streak incremented and fire haptic/notification
+        try {
+          final userId = Supabase.instance.client.auth.currentUser?.id;
+          if (userId != null) {
+            final row = await Supabase.instance.client
+                .from('profiles')
+                .select('streak')
+                .eq('id', userId)
+                .single();
+            final streakNow = (row['streak'] as int?) ?? 0;
+            await NotificationService.onStreakUpdated(
+              oldStreak: _streakBefore,
+              newStreak: streakNow,
+            );
+          }
+        } catch (_) {}
+
         if (!mounted) return;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(

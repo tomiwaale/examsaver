@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "118509992739",
+    "project_id": "quizify-d94bf",
+    "storage_bucket": "quizify-d94bf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:118509992739:android:ef36bcc7d59cf9c8afaa96",
+        "android_client_info": {
+          "package_name": "com.example.quizify"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCTOTll-3DVPIaJ4CjGQkVN-WUZeUKpE04"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
