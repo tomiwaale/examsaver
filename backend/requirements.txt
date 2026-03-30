@@ -22,9 +22,6 @@ supabase==2.4.6
 pgvector==0.2.5
 tiktoken==0.7.0
 
-# Audio (voice note transcription)
-openai-whisper==20231117
-
 # Push notifications
 firebase-admin==6.5.0
 
