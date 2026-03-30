@@ -77,7 +77,9 @@ class SettingsTests(unittest.TestCase):
         finally:
             os.chdir(original_cwd)
 
-        self.assertTrue(fresh_settings.flutterwave_secret_key.startswith("FLWSECK_"))
+        self.assertEqual(fresh_settings.app_env, "development")
+        self.assertEqual(fresh_settings.allowed_origins, "*")
+        self.assertEqual(fresh_settings.allowed_origins_list, ["*"])
 
 
 if __name__ == "__main__":

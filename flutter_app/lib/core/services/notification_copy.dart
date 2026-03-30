@@ -13,7 +13,24 @@ class NotificationCopy {
   static final _rng = Random();
 
   // ── Daily reminder ─────────────────────────────────────────────────────────
-  static ({String title, String body}) dailyReminder(int streak) {
+  static ({String title, String body}) dailyReminder(
+    int streak, {
+    int dueCards = 0,
+    String? materialTitle,
+  }) {
+    // Personalised copy when we know exactly what's due
+    if (dueCards > 0) {
+      final subject = materialTitle ?? 'your deck';
+      final minutes = (dueCards / 6).ceil().clamp(3, 20);
+      final pairs = [
+        (title: '$dueCards ${dueCards == 1 ? 'card' : 'cards'} due today', body: "Open $subject and clear your queue in about $minutes min."),
+        (title: 'Your queue is waiting', body: "$dueCards ${dueCards == 1 ? 'card' : 'cards'} due in $subject — $minutes min to clear it."),
+        (title: 'Time to review', body: "You're $minutes min away from clearing today's $subject queue."),
+      ];
+      final picked = pairs[_rng.nextInt(pairs.length)];
+      return (title: picked.title, body: picked.body);
+    }
+
     final pairs = streak > 0
         ? [
             (title: 'Time to study! 🔥', body: 'Your $streak-day streak is waiting for you.'),
@@ -32,7 +49,24 @@ class NotificationCopy {
   }
 
   // ── Streak at risk ─────────────────────────────────────────────────────────
-  static ({String title, String body}) streakAtRisk(int streak) {
+  static ({String title, String body}) streakAtRisk(
+    int streak, {
+    int dueCards = 0,
+    String? materialTitle,
+  }) {
+    // Personalised copy when we know what's due
+    if (dueCards > 0) {
+      final subject = materialTitle ?? 'your deck';
+      final minutes = (dueCards / 6).ceil().clamp(3, 20);
+      final pairs = [
+        (title: '$dueCards ${dueCards == 1 ? 'card' : 'cards'} still due today', body: "Don't sleep on $subject — $minutes min keeps your streak alive."),
+        (title: "Don't break the chain! ⛓️", body: "$dueCards cards waiting in $subject. Clear them before midnight."),
+        (title: 'Quick $minutes-min session?', body: "$dueCards ${dueCards == 1 ? 'card' : 'cards'} left in $subject. Your $streak-day streak is on the line."),
+      ];
+      final picked = pairs[_rng.nextInt(pairs.length)];
+      return (title: picked.title, body: picked.body);
+    }
+
     final pairs = [
       (title: 'Nooo! 😭', body: 'Your $streak-day streak is about to disappear. Study now!'),
       (title: 'Last chance! 🔥', body: "$streak days. Don't let it end tonight."),

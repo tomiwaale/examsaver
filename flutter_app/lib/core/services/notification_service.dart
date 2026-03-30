@@ -74,24 +74,44 @@ class NotificationService {
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(
-            const AndroidNotificationChannel(
+            AndroidNotificationChannel(
               _channelId,
               _channelName,
               description: _channelDesc,
               importance: Importance.high,
+              enableVibration: true,
+              vibrationPattern: Int64List.fromList([0, 250, 150, 250]),
             ),
           );
     }
   }
 
-  static Future<void> _initFCM() async {
-    FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+  // ── Request permission (call once after login, not at cold start) ──────────
 
-    await _fcm.requestPermission(
+  static Future<bool> requestPermission() async {
+    // iOS / macOS — FCM drives the system dialog
+    final settings = await _fcm.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
+
+    // Android 13+ — local notifications plugin handles the runtime dialog
+    if (Platform.isAndroid) {
+      await _localNotifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    }
+
+    final granted = settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+    debugPrint('[Notifications] Permission granted: $granted');
+    return granted;
+  }
+
+  static Future<void> _initFCM() async {
+    FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
 
     await _fcm.setForegroundNotificationPresentationOptions(
       alert: true,
@@ -146,13 +166,15 @@ class NotificationService {
       scheduledDate,
       _details(),
       payload: payload,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 
-  static NotificationDetails _details() => const NotificationDetails(
+  static final _vibrationPattern = Int64List.fromList([0, 250, 150, 250]);
+
+  static NotificationDetails _details() => NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
@@ -160,8 +182,10 @@ class NotificationService {
           importance: Importance.high,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
+          enableVibration: true,
+          vibrationPattern: _vibrationPattern,
         ),
-        iOS: DarwinNotificationDetails(
+        iOS: const DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
@@ -175,6 +199,8 @@ class NotificationService {
   static Future<void> scheduleDailyReminder({
     required String time, // "HH:MM"
     required int streak,
+    int dueCards = 0,
+    String? materialTitle,
   }) async {
     await _localNotifications.cancel(_NID.dailyReminder);
 
@@ -187,7 +213,11 @@ class NotificationService {
       scheduled = scheduled.add(const Duration(days: 1));
     }
 
-    final copy = NotificationCopy.dailyReminder(streak);
+    final copy = NotificationCopy.dailyReminder(
+      streak,
+      dueCards: dueCards,
+      materialTitle: materialTitle,
+    );
     await _schedule(
       id: _NID.dailyReminder,
       title: copy.title,
@@ -201,13 +231,21 @@ class NotificationService {
   // Call on app open if the user hasn't studied today.
   // Automatically cancelled when the user does study (see onStreakUpdated).
 
-  static Future<void> scheduleStreakAtRisk(int streak) async {
+  static Future<void> scheduleStreakAtRisk(
+    int streak, {
+    int dueCards = 0,
+    String? materialTitle,
+  }) async {
     await _localNotifications.cancel(_NID.streakAtRisk);
 
     final eightPM = _todayAt(20, 0);
     if (eightPM.isBefore(tz.TZDateTime.now(tz.local))) return; // already past
 
-    final copy = NotificationCopy.streakAtRisk(streak);
+    final copy = NotificationCopy.streakAtRisk(
+      streak,
+      dueCards: dueCards,
+      materialTitle: materialTitle,
+    );
     await _schedule(
       id: _NID.streakAtRisk,
       title: copy.title,

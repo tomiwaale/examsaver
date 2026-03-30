@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     # App
     app_env: str = "development"
     secret_key: str = "change-me"
+    allowed_origins: str = "*"
 
     # Uploads
     upload_dir: str = "./uploads"
@@ -52,6 +53,11 @@ class Settings(BaseSettings):
 
     # App public URL (used for redirect after payment)
     app_base_url: str = "https://quizify.app"
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        origins = [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+        return origins or ["*"]
 
 
 settings = Settings()

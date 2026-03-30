@@ -162,23 +162,33 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
       parsedLastDate.month == today.month &&
       parsedLastDate.year == today.year;
 
-  if (streakNow > 0 && !studiedToday) {
-    // Warn at 8 PM if user hasn't studied yet today
-    await NotificationService.scheduleStreakAtRisk(streakNow);
-  }
-
-  // Reschedule daily reminder for tomorrow at the user's preferred time
-  await NotificationService.scheduleDailyReminder(
-    time: reminderTime,
-    streak: streakNow,
-  );
-
   final mission = await _loadHomeMission(
     sb: sb,
     userId: user.id,
     readyMaterials: readyMaterials,
     processingMaterials: processingMaterials,
   );
+
+  try {
+    if (streakNow > 0 && !studiedToday) {
+      // Warn at 8 PM if user hasn't studied yet today
+      await NotificationService.scheduleStreakAtRisk(
+        streakNow,
+        dueCards: mission.dueCards,
+        materialTitle: mission.materialTitle,
+      );
+    }
+
+    // Reschedule daily reminder for tomorrow at the user's preferred time
+    await NotificationService.scheduleDailyReminder(
+      time: reminderTime,
+      streak: streakNow,
+      dueCards: mission.dueCards,
+      materialTitle: mission.materialTitle,
+    );
+  } catch (_) {
+    // Notification scheduling is non-critical — don't block home load
+  }
 
   return HomeStats(
     streak: streakNow,

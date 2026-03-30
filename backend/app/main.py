@@ -2,20 +2,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import billing, chat, documents, flashcards, generate, health, notifications
+from app.core.config import settings
 
 app = FastAPI(
     title="Quizify API",
     description="AI-powered document-to-study-material backend",
     version="1.0.0",
 )
-
-import os
-
-_origins = os.getenv("ALLOWED_ORIGINS", "*").split(",")
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_origins,
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

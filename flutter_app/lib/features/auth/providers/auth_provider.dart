@@ -73,6 +73,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         if (phone != null && phone.isNotEmpty) {
           await client.auth.updateUser(UserAttributes(phone: phone));
         }
+        await NotificationService.requestPermission();
         await NotificationService.registerToken();
       }
     } finally {
@@ -107,6 +108,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(loading: true);
     try {
       await client.auth.signInWithPassword(email: email, password: password);
+      await NotificationService.requestPermission();
       await NotificationService.registerToken();
     } finally {
       state = state.copyWith(loading: false);
