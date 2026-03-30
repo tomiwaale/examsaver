@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class AppConstants {
   AppConstants._();
 
@@ -11,12 +13,19 @@ class AppConstants {
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNyZWRkcG1zdmtscmNwb3lmbHF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ0NTA5NjksImV4cCI6MjA5MDAyNjk2OX0.YLagHwrJ1gvwlABOJ1UfuhStyXUeyzGbjioekvga6Rw';
 
   // Backend API
-  // - Android emulator:  http://10.0.2.2:8000
-  // - Physical device:   http://<your-machine-local-ip>:8000
-  // - Production:        https://your-api-domain.com
+  // Defaults:
+  // - Debug:             http://10.0.2.2:8000
+  // - Release:           https://giving-courtesy-production.up.railway.app
+  //
+  // Override anytime with:
+  // flutter run --dart-define=API_BASE_URL=http://<your-machine-local-ip>:8000
+  // flutter run --dart-define=API_BASE_URL=https://giving-courtesy-production.up.railway.app
+  static const String _localApiBaseUrl = 'http://10.0.2.2:8000';
+  static const String _liveApiBaseUrl =
+      'https://giving-courtesy-production.up.railway.app';
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: kReleaseMode ? _liveApiBaseUrl : _localApiBaseUrl,
   );
   static const String apiVersion = '/api/v1';
 

@@ -70,11 +70,30 @@ API docs available at: `http://localhost:8000/docs`
 
 ```bash
 cd flutter_app
-# Edit lib/core/constants/app_constants.dart
-# Set supabaseUrl, supabaseAnonKey, apiBaseUrl
-
 flutter pub get
 flutter run
+```
+
+Backend URL behavior:
+
+- Debug builds default to local backend: `http://10.0.2.2:8000`
+- Release builds default to live backend: `https://giving-courtesy-production.up.railway.app`
+- Override either one with `--dart-define=API_BASE_URL=...`
+
+Examples:
+
+```bash
+# Android emulator -> local backend
+flutter run
+
+# Physical device -> local backend on your laptop IP
+flutter run --dart-define=API_BASE_URL=http://192.168.1.100:8000
+
+# Use live Railway backend
+flutter run --dart-define=API_BASE_URL=https://giving-courtesy-production.up.railway.app
+
+# Release build using live backend
+flutter build apk
 ```
 
 ---
