@@ -44,6 +44,13 @@ class CancelRequest(BaseModel):
     reason: Optional[str] = None
 
 
+def _raise_flutterwave_http_error(exc: flw.FlutterwaveError) -> None:
+    if isinstance(exc, flw.FlutterwaveConfigError):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+    raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+
 # ─────────────────────────────────────────────
 # POST /checkout — create Flutterwave payment link
 # ─────────────────────────────────────────────
@@ -70,15 +77,18 @@ async def create_checkout(
 
     redirect_url = f"{settings.app_base_url}/billing/callback"
 
-    result = await flw.create_payment_link(
-        user_id=current_user.id,
-        email=profile["email"],
-        name=profile["display_name"],
-        plan=body.plan,
-        billing_cycle=body.billing_cycle,
-        currency=body.currency,
-        redirect_url=redirect_url,
-    )
+    try:
+        result = await flw.create_payment_link(
+            user_id=current_user.id,
+            email=profile["email"],
+            name=profile["display_name"],
+            plan=body.plan,
+            billing_cycle=body.billing_cycle,
+            currency=body.currency,
+            redirect_url=redirect_url,
+        )
+    except flw.FlutterwaveError as exc:
+        _raise_flutterwave_http_error(exc)
 
     return result
 
@@ -92,7 +102,10 @@ async def verify_payment(
     body: VerifyRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    tx = await flw.verify_transaction(body.tx_id)
+    try:
+        tx = await flw.verify_transaction(body.tx_id)
+    except flw.FlutterwaveError as exc:
+        _raise_flutterwave_http_error(exc)
 
     # Validate the transaction belongs to this user
     meta = tx.get("meta", {}) or {}

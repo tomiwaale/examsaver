@@ -25,12 +25,29 @@ def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -
         return _extract_image(path)
     elif ext in (".txt", ".md"):
         return path.read_text(encoding="utf-8", errors="ignore")
+    elif ext == ".pptx":
+        return _extract_pptx(path)
+    elif ext == ".ppt":
+        raise ValueError(
+            "Old-format .ppt files are not supported. Please open the file in PowerPoint or LibreOffice "
+            "and save it as .pptx, then upload again."
+        )
     else:
         # Fallback — try PDF, then raw text
         try:
-            return _extract_pdf(path)
+            text = _extract_pdf(path)
+            if text.strip():
+                return text
         except Exception:
-            return path.read_text(encoding="utf-8", errors="ignore")
+            pass
+
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if text.strip():
+            return text
+
+        raise ValueError(
+            "This file type is not supported. Please upload a PDF, PowerPoint (.pptx), text file, PNG, or JPG."
+        )
 
 
 def _extract_pdf(path: Path) -> str:
@@ -61,3 +78,24 @@ def _extract_image(path: Path) -> str:
     """Extract text from image using Tesseract OCR."""
     img = Image.open(path)
     return pytesseract.image_to_string(img)
+
+
+def _extract_pptx(path: Path) -> str:
+    """Extract text from a PowerPoint .pptx file."""
+    from pptx import Presentation
+
+    prs = Presentation(str(path))
+    parts: list[str] = []
+
+    for slide in prs.slides:
+        slide_texts: list[str] = []
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                for para in shape.text_frame.paragraphs:
+                    line = " ".join(run.text for run in para.runs).strip()
+                    if line:
+                        slide_texts.append(line)
+        if slide_texts:
+            parts.append("\n".join(slide_texts))
+
+    return "\n\n".join(parts)

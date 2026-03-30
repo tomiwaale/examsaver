@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
 
@@ -66,7 +67,8 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                 const Tab(text: 'Discover'),
                 Tab(
                   child: Consumer(builder: (ctx, ref, _) {
-                    final count = ref.watch(unreadShareCountProvider).valueOrNull ?? 0;
+                    final count =
+                        ref.watch(unreadShareCountProvider).valueOrNull ?? 0;
                     return count == 0
                         ? const Text('Shared')
                         : Badge.count(
@@ -117,7 +119,8 @@ class _RankCard extends ConsumerWidget {
           loading: () => const SizedBox(
             height: 60,
             child: Center(
-              child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2),
+              child: CircularProgressIndicator(
+                  color: Colors.white54, strokeWidth: 2),
             ),
           ),
           error: (_, __) => Text('Could not load rank',
@@ -230,8 +233,8 @@ class _FollowingTab extends ConsumerWidget {
                     ),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: Text(u.displayName,
-                          style: AppTextStyles.labelLarge),
+                      child:
+                          Text(u.displayName, style: AppTextStyles.labelLarge),
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -450,8 +453,8 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
           const SizedBox(height: 24),
           Text(
             '${suggestState.suggestions.length} friend${suggestState.suggestions.length == 1 ? '' : 's'} found',
-            style:
-                AppTextStyles.labelMedium.copyWith(color: AppColors.textSecondary),
+            style: AppTextStyles.labelMedium
+                .copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 12),
           ...suggestState.suggestions.map(
@@ -506,9 +509,8 @@ class _ContactsActionButton extends ConsumerWidget {
       child: ElevatedButton.icon(
         onPressed: isLoading
             ? null
-            : () => ref
-                .read(contactSuggestionsProvider.notifier)
-                .requestAndLoad(),
+            : () =>
+                ref.read(contactSuggestionsProvider.notifier).requestAndLoad(),
         icon: isLoading
             ? const SizedBox(
                 width: 16,
@@ -550,8 +552,8 @@ class _SuggestedUserCard extends ConsumerWidget {
             backgroundColor: AppColors.primary.withValues(alpha: 0.12),
             child: Text(
               user.displayName[0].toUpperCase(),
-              style: AppTextStyles.headingSmall
-                  .copyWith(color: AppColors.primary),
+              style:
+                  AppTextStyles.headingSmall.copyWith(color: AppColors.primary),
             ),
           ),
           const SizedBox(width: 14),
@@ -581,8 +583,7 @@ class _SuggestedUserCard extends ConsumerWidget {
           SizedBox(
             width: 80,
             child: ElevatedButton(
-              onPressed:
-                  inProgress ? null : () => followUser(user.id, ref),
+              onPressed: inProgress ? null : () => followUser(user.id, ref),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
@@ -659,34 +660,46 @@ class _SharedItemCard extends ConsumerWidget {
   const _SharedItemCard({required this.item});
 
   static const _typeIcons = {
-    'flashcard':  Icons.style_rounded,
-    'mcq':        Icons.quiz_rounded,
+    'flashcard': Icons.style_rounded,
+    'mcq': Icons.quiz_rounded,
     'fill_blank': Icons.edit_note_rounded,
-    'summary':    Icons.summarize_rounded,
+    'summary': Icons.summarize_rounded,
   };
 
   static const _typeColors = {
-    'flashcard':  AppColors.primary,
-    'mcq':        AppColors.info,
+    'flashcard': AppColors.primary,
+    'mcq': AppColors.info,
     'fill_blank': AppColors.warning,
-    'summary':    AppColors.success,
+    'summary': AppColors.success,
   };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final icon  = _typeIcons[item.setType]  ?? Icons.school_rounded;
-    final color = _typeColors[item.setType] ?? AppColors.primary;
+    final icon = item.isChallenge
+        ? Icons.emoji_events_rounded
+        : (_typeIcons[item.setType] ?? Icons.school_rounded);
+    final color = item.isChallenge
+        ? AppColors.warning
+        : (_typeColors[item.setType] ?? AppColors.primary);
 
     return GestureDetector(
       onTap: () async {
         if (!item.isRead) await markShareRead(item.id, ref);
         if (!context.mounted) return;
         final route = switch (item.setType) {
-          'mcq'        => '/practice/mcq/${item.studySetId}',
+          'mcq' => '/practice/mcq/${item.studySetId}',
           'fill_blank' => '/practice/fill-blank/${item.studySetId}',
-          _            => '/practice/flashcards/${item.studySetId}',
+          'summary' => '/practice/summary/${item.studySetId}',
+          _ => '/practice/flashcards/${item.studySetId}',
         };
-        context.push(route);
+        context.push(
+          route,
+          extra: GenerateParams(
+            materialId: '',
+            studySetId: item.studySetId,
+            materialTitle: item.materialTitle,
+          ),
+        );
       },
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -738,7 +751,9 @@ class _SharedItemCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${item.typeLabel} from ${item.senderName}',
+                    item.isChallenge
+                        ? '${item.senderName} challenged you with ${item.typeLabel}'
+                        : '${item.typeLabel} from ${item.senderName}',
                     style: AppTextStyles.bodySmall
                         .copyWith(color: AppColors.textSecondary),
                   ),

@@ -2,6 +2,9 @@ export type UserRole = "user" | "admin";
 export type MaterialStatus = "processing" | "ready" | "error" | "flagged";
 export type StudySetType = "mcq" | "flashcard" | "fill_blank" | "summary";
 
+export type PlanTier = "free" | "standard" | "premium";
+export type PlanStatus = "active" | "trialing" | "past_due" | "cancelled" | "expired";
+
 export interface Profile {
   id: string;
   display_name: string;
@@ -12,6 +15,10 @@ export interface Profile {
   streak: number;
   created_at: string;
   updated_at: string;
+  // billing
+  plan: PlanTier;
+  plan_status: PlanStatus;
+  current_period_end: string | null;
   email?: string; // joined from auth.users
 }
 

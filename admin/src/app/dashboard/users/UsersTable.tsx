@@ -1,18 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Ban, CheckCircle, Shield, UserX, Trash2 } from "lucide-react";
+import { Search, Ban, CheckCircle, Shield, UserX, Trash2, CreditCard } from "lucide-react";
 import Badge from "@/components/ui/Badge";
 import EmptyState from "@/components/ui/EmptyState";
 import { formatDate, cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile } from "@/types/database";
+import type { PlanTier, PlanStatus, Profile } from "@/types/database";
 
 type UserRow = Profile & { email: string; streak: number };
 
 interface Props {
   initialUsers: UserRow[];
 }
+
+const PLAN_META: Record<PlanTier, { label: string; variant: "default" | "info" | "purple" | "success" | "danger" }> = {
+  free:     { label: "Free",     variant: "default" },
+  standard: { label: "Standard", variant: "info" },
+  premium:  { label: "Premium",  variant: "purple" },
+};
+
+const STATUS_META: Record<PlanStatus, { label: string; variant: "default" | "info" | "purple" | "success" | "danger" }> = {
+  active:   { label: "Active",   variant: "success" },
+  trialing: { label: "Trial",    variant: "info" },
+  past_due: { label: "Past Due", variant: "danger" },
+  cancelled:{ label: "Cancelled",variant: "default" },
+  expired:  { label: "Expired",  variant: "danger" },
+};
 
 export default function UsersTable({ initialUsers }: Props) {
   const [users, setUsers] = useState<UserRow[]>(initialUsers);
@@ -22,6 +36,7 @@ export default function UsersTable({ initialUsers }: Props) {
   const [banModal, setBanModal] = useState<UserRow | null>(null);
   const [banReason, setBanReason] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<UserRow | null>(null);
+  const [planModal, setPlanModal] = useState<UserRow | null>(null);
 
   const supabase = createClient();
 
@@ -91,7 +106,6 @@ export default function UsersTable({ initialUsers }: Props) {
 
   async function deleteUser(user: UserRow) {
     setActionLoading(user.id);
-    // Delete profile (cascades to all user data via FK constraints)
     const { error } = await supabase.from("profiles").delete().eq("id", user.id);
 
     if (!error) {
@@ -99,6 +113,38 @@ export default function UsersTable({ initialUsers }: Props) {
     }
     setActionLoading(null);
     setDeleteConfirm(null);
+  }
+
+  async function changePlan(
+    user: UserRow,
+    plan: PlanTier,
+    billing_cycle: "monthly" | "yearly",
+    note: string
+  ) {
+    setActionLoading(user.id);
+    const res = await fetch(`/api/admin/users/${user.id}/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan, billing_cycle, note: note || undefined }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id
+            ? {
+                ...u,
+                plan: data.plan as PlanTier,
+                plan_status: "active" as PlanStatus,
+                current_period_end: data.period_end ?? null,
+              }
+            : u
+        )
+      );
+    }
+    setActionLoading(null);
+    setPlanModal(null);
   }
 
   return (
@@ -148,6 +194,7 @@ export default function UsersTable({ initialUsers }: Props) {
                   <th className="px-6 py-3 font-medium text-gray-500">User</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Email</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Role</th>
+                  <th className="px-6 py-3 font-medium text-gray-500">Plan</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Streak</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Joined</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Status</th>
@@ -177,6 +224,9 @@ export default function UsersTable({ initialUsers }: Props) {
                       </Badge>
                     </td>
                     <td className="px-6 py-4">
+                      <PlanBadge plan={user.plan ?? "free"} status={user.plan_status ?? "active"} />
+                    </td>
+                    <td className="px-6 py-4">
                       <span className="flex items-center gap-1 text-orange-500 font-medium">
                         🔥 {user.streak ?? 0}
                       </span>
@@ -197,6 +247,7 @@ export default function UsersTable({ initialUsers }: Props) {
                         onUnban={() => unbanUser(user.id)}
                         onToggleAdmin={() => toggleAdmin(user)}
                         onDelete={() => setDeleteConfirm(user)}
+                        onChangePlan={() => setPlanModal(user)}
                       />
                     </td>
                   </tr>
@@ -245,6 +296,7 @@ export default function UsersTable({ initialUsers }: Props) {
                   🔥 {user.streak ?? 0} streak
                 </span>
                 <span>Joined {formatDate(user.created_at)}</span>
+                <PlanBadge plan={user.plan ?? "free"} status={user.plan_status ?? "active"} />
               </div>
 
               {/* Actions */}
@@ -256,6 +308,7 @@ export default function UsersTable({ initialUsers }: Props) {
                   onUnban={() => unbanUser(user.id)}
                   onToggleAdmin={() => toggleAdmin(user)}
                   onDelete={() => setDeleteConfirm(user)}
+                  onChangePlan={() => setPlanModal(user)}
                 />
               </div>
             </div>
@@ -317,7 +370,142 @@ export default function UsersTable({ initialUsers }: Props) {
           </div>
         </Modal>
       )}
+
+      {/* Change Plan Modal */}
+      {planModal && (
+        <ChangePlanModal
+          user={planModal}
+          loading={actionLoading === planModal.id}
+          onClose={() => setPlanModal(null)}
+          onConfirm={(plan, cycle, note) => changePlan(planModal, plan, cycle, note)}
+        />
+      )}
     </div>
+  );
+}
+
+// ── Plan badge ────────────────────────────────────────────────────────────────
+
+function PlanBadge({ plan, status }: { plan: PlanTier; status: PlanStatus }) {
+  const p = PLAN_META[plan] ?? PLAN_META.free;
+  const s = STATUS_META[status] ?? STATUS_META.active;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <Badge variant={p.variant}>{p.label}</Badge>
+      {status !== "active" && <Badge variant={s.variant}>{s.label}</Badge>}
+    </div>
+  );
+}
+
+// ── Change Plan Modal ─────────────────────────────────────────────────────────
+
+function ChangePlanModal({
+  user,
+  loading,
+  onClose,
+  onConfirm,
+}: {
+  user: UserRow;
+  loading: boolean;
+  onClose: () => void;
+  onConfirm: (plan: PlanTier, cycle: "monthly" | "yearly", note: string) => void;
+}) {
+  const [plan, setPlan] = useState<PlanTier>(user.plan ?? "free");
+  const [cycle, setCycle] = useState<"monthly" | "yearly">("monthly");
+  const [note, setNote] = useState("");
+
+  const isPaid = plan !== "free";
+
+  return (
+    <Modal>
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+          <CreditCard className="w-5 h-5 text-primary" />
+        </div>
+        <div>
+          <h3 className="text-lg font-bold text-gray-900">Change Plan</h3>
+          <p className="text-sm text-gray-500">{user.display_name} · {user.email}</p>
+        </div>
+      </div>
+
+      {/* Current plan */}
+      <div className="bg-gray-50 rounded-xl px-4 py-3 mb-5 flex items-center justify-between">
+        <span className="text-sm text-gray-500">Current plan</span>
+        <PlanBadge plan={user.plan ?? "free"} status={user.plan_status ?? "active"} />
+      </div>
+
+      {/* Plan selector */}
+      <label className="block text-sm font-medium text-gray-700 mb-2">New plan</label>
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        {(["free", "standard", "premium"] as PlanTier[]).map((p) => (
+          <button
+            key={p}
+            onClick={() => setPlan(p)}
+            className={cn(
+              "py-2.5 rounded-xl text-sm font-semibold border-2 transition-all capitalize",
+              plan === p
+                ? "border-primary bg-primary/5 text-primary"
+                : "border-gray-200 text-gray-600 hover:border-gray-300"
+            )}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+
+      {/* Billing cycle — only for paid plans */}
+      {isPaid && (
+        <>
+          <label className="block text-sm font-medium text-gray-700 mb-2">Billing cycle</label>
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            {(["monthly", "yearly"] as const).map((c) => (
+              <button
+                key={c}
+                onClick={() => setCycle(c)}
+                className={cn(
+                  "py-2.5 rounded-xl text-sm font-semibold border-2 transition-all capitalize",
+                  cycle === c
+                    ? "border-primary bg-primary/5 text-primary"
+                    : "border-gray-200 text-gray-600 hover:border-gray-300"
+                )}
+              >
+                {c === "monthly" ? "Monthly" : "Yearly"}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Note */}
+      <label className="block text-sm font-medium text-gray-700 mb-2">Note (optional)</label>
+      <textarea
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Reason for manual plan change…"
+        className="input resize-none h-20 mb-5"
+      />
+
+      {/* Info */}
+      <p className="text-xs text-gray-400 mb-5">
+        {plan === "free"
+          ? "Access will revert to Free limits immediately."
+          : `Access period: ${cycle === "yearly" ? "365 days" : "31 days"} from now.`}
+        {" "}No payment is processed — this is a manual override.
+      </p>
+
+      <div className="flex gap-3">
+        <button onClick={onClose} className="btn-ghost flex-1" disabled={loading}>
+          Cancel
+        </button>
+        <button
+          onClick={() => onConfirm(plan, isPaid ? cycle : "monthly", note)}
+          disabled={loading || plan === (user.plan ?? "free")}
+          className="flex-1 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50"
+        >
+          {loading ? "Updating…" : "Confirm Change"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -330,6 +518,7 @@ function UserActions({
   onUnban,
   onToggleAdmin,
   onDelete,
+  onChangePlan,
 }: {
   user: UserRow;
   loading: boolean;
@@ -337,6 +526,7 @@ function UserActions({
   onUnban: () => void;
   onToggleAdmin: () => void;
   onDelete: () => void;
+  onChangePlan: () => void;
 }) {
   return (
     <>
@@ -359,6 +549,14 @@ function UserActions({
           Ban
         </button>
       )}
+      <button
+        onClick={onChangePlan}
+        disabled={loading}
+        className="flex items-center gap-1 text-xs px-3 py-1.5 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors disabled:opacity-50"
+      >
+        <CreditCard className="w-3.5 h-3.5" />
+        Plan
+      </button>
       <button
         onClick={onToggleAdmin}
         disabled={loading}

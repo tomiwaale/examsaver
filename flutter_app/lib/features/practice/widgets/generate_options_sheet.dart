@@ -11,7 +11,7 @@ import '../providers/study_set_provider.dart';
 
 // ── Public enum ───────────────────────────────────────────────────────────────
 
-enum StudySetType { mcq, flashcard, fillBlank }
+enum StudySetType { mcq, flashcard, fillBlank, summary }
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
@@ -72,12 +72,14 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
         StudySetType.mcq => 'MCQs',
         StudySetType.flashcard => 'Flashcards',
         StudySetType.fillBlank => 'Fill-in-Blanks',
+        StudySetType.summary => 'Summary',
       };
 
   String _itemLabel(int n) => switch (widget.type) {
         StudySetType.mcq => n == 1 ? 'Question' : 'Questions',
         StudySetType.flashcard => n == 1 ? 'Flashcard' : 'Flashcards',
         StudySetType.fillBlank => n == 1 ? 'Fill-in-Blank' : 'Fill-in-Blanks',
+        StudySetType.summary => 'Summary',
       };
 
   String _planLabel(PlanTier plan) => switch (plan) {
@@ -166,8 +168,7 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
           // Title + plan badge
           Row(
             children: [
-              Text('Generate $_typeLabel',
-                  style: AppTextStyles.headingMedium),
+              Text('Generate $_typeLabel', style: AppTextStyles.headingMedium),
               const Spacer(),
               Container(
                 padding:
@@ -214,7 +215,8 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
             selected: _difficulty,
             planTier: plan,
             onSelect: (d) => setState(() => _difficulty = d),
-            onUpgradeRequired: () => _openPaywall(UpgradeReason.difficultyLocked),
+            onUpgradeRequired: () =>
+                _openPaywall(UpgradeReason.difficultyLocked),
           ),
 
           // ── USMLE mode (MCQ only) ────────────────────────────────────────
@@ -232,7 +234,8 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
 
           // ── Generate button ──────────────────────────────────────────────
           QuizifyButton(
-            label: 'Generate ${isFree ? 5 : _count} ${_itemLabel(isFree ? 5 : _count)}',
+            label:
+                'Generate ${isFree ? 5 : _count} ${_itemLabel(isFree ? 5 : _count)}',
             onTap: _generate,
           ),
         ],
@@ -283,8 +286,7 @@ class _FreeCountBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('5 $typeLabel (Free)',
-                    style: AppTextStyles.labelLarge),
+                Text('5 $typeLabel (Free)', style: AppTextStyles.labelLarge),
                 const SizedBox(height: 2),
                 const Text(
                   'Upgrade to choose 5–50 (Standard) or 5–100 (Premium)',
@@ -297,8 +299,7 @@ class _FreeCountBanner extends StatelessWidget {
           GestureDetector(
             onTap: onUpgrade,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 gradient: AppColors.primaryGradient,
                 borderRadius: BorderRadius.circular(8),
@@ -415,8 +416,7 @@ class _DifficultySelector extends StatelessWidget {
     ('hard', 'Hard'),
   ];
 
-  bool _isLocked(String diff) =>
-      diff != 'basic' && planTier == PlanTier.free;
+  bool _isLocked(String diff) => diff != 'basic' && planTier == PlanTier.free;
 
   @override
   Widget build(BuildContext context) {
@@ -445,9 +445,7 @@ class _DifficultySelector extends StatelessWidget {
                         : AppColors.surface,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: isSelected
-                      ? AppColors.primary
-                      : AppColors.border,
+                  color: isSelected ? AppColors.primary : AppColors.border,
                 ),
               ),
               child: Column(
@@ -496,8 +494,7 @@ class _UsmleToggle extends StatelessWidget {
     return GestureDetector(
       onTap: isPremium ? null : onUpgradeRequired,
       child: Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),

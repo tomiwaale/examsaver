@@ -216,6 +216,7 @@ class _MaterialPracticeCard extends ConsumerWidget {
                     context,
                     ref,
                     material.id,
+                    material.title,
                     'flashcards',
                     hasExisting: status.hasFlashcards,
                   ),
@@ -230,6 +231,7 @@ class _MaterialPracticeCard extends ConsumerWidget {
                     context,
                     ref,
                     material.id,
+                    material.title,
                     'mcq',
                     hasExisting: status.hasMcq,
                   ),
@@ -244,6 +246,7 @@ class _MaterialPracticeCard extends ConsumerWidget {
                     context,
                     ref,
                     material.id,
+                    material.title,
                     'fill-blank',
                     hasExisting: status.hasFillBlank,
                   ),
@@ -260,6 +263,7 @@ class _MaterialPracticeCard extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String materialId,
+    String materialTitle,
     String mode, {
     required bool hasExisting,
   }) async {
@@ -269,6 +273,7 @@ class _MaterialPracticeCard extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => _GenerateOptionsSheet(
         materialId: materialId,
+        materialTitle: materialTitle,
         mode: mode,
         hasExisting: hasExisting,
       ),
@@ -280,11 +285,13 @@ class _MaterialPracticeCard extends ConsumerWidget {
 
 class _GenerateOptionsSheet extends ConsumerStatefulWidget {
   final String materialId;
+  final String materialTitle;
   final String mode; // 'mcq' | 'flashcards' | 'fill-blank'
   final bool hasExisting;
 
   const _GenerateOptionsSheet({
     required this.materialId,
+    required this.materialTitle,
     required this.mode,
     required this.hasExisting,
   });
@@ -646,6 +653,7 @@ class _GenerateOptionsSheetState extends ConsumerState<_GenerateOptionsSheet> {
       '/practice/${widget.mode}/${widget.materialId}',
       extra: GenerateParams(
         materialId: widget.materialId,
+        materialTitle: widget.materialTitle,
         flashcardMode:
             widget.mode == 'flashcards' ? mode : FlashcardStudyMode.allCards,
       ),
@@ -656,6 +664,7 @@ class _GenerateOptionsSheetState extends ConsumerState<_GenerateOptionsSheet> {
   void _startSession() {
     final params = GenerateParams(
       materialId: widget.materialId,
+      materialTitle: widget.materialTitle,
       difficulty: _difficulty,
       usmleMode: _usmleMode,
       // pass count=null so the server uses its default, but non-basic params

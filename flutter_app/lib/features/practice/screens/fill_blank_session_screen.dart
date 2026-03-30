@@ -29,7 +29,10 @@ class FillBlankSessionScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(fillBlankProvider(params)),
         );
       },
-      data: (items) => _FillBlankSession(items: items),
+      data: (items) => _FillBlankSession(
+        items: items,
+        params: params,
+      ),
     );
   }
 }
@@ -48,15 +51,16 @@ class _FillBlankUpgradeScaffold extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.lock_rounded, size: 56, color: AppColors.primary),
+              const Icon(Icons.lock_rounded,
+                  size: 56, color: AppColors.primary),
               const SizedBox(height: 20),
               Text(error.message,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.bodyMedium),
+                  textAlign: TextAlign.center, style: AppTextStyles.bodyMedium),
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: () => UpgradeGuard.handleBackendUpgradeError(
-                  context, ref,
+                  context,
+                  ref,
                   reason: error.reason,
                   message: error.message,
                 ),
@@ -84,7 +88,12 @@ class _FillBlankUpgradeScaffold extends ConsumerWidget {
 
 class _FillBlankSession extends StatefulWidget {
   final List<FillBlankItem> items;
-  const _FillBlankSession({required this.items});
+  final GenerateParams params;
+
+  const _FillBlankSession({
+    required this.items,
+    required this.params,
+  });
 
   @override
   State<_FillBlankSession> createState() => _FillBlankSessionState();
@@ -130,6 +139,13 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
           builder: (_) => QuizResultScreen.fillBlank(
             score: _score,
             total: widget.items.length,
+            shareConfig: widget.params.materialId.isEmpty
+                ? null
+                : ResultShareConfig(
+                    setType: 'fill_blank',
+                    materialId: widget.params.materialId,
+                    materialTitle: widget.params.materialTitle,
+                  ),
           ),
         ),
       );
@@ -174,7 +190,8 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: MathText(_item.sentence, style: AppTextStyles.headingSmall),
+              child:
+                  MathText(_item.sentence, style: AppTextStyles.headingSmall),
             ),
             if (_item.context != null) ...[
               const SizedBox(height: 10),
@@ -236,8 +253,8 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
                 decoration: BoxDecoration(
                   color: AppColors.info.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: AppColors.info.withValues(alpha: 0.2)),
+                  border:
+                      Border.all(color: AppColors.info.withValues(alpha: 0.2)),
                 ),
                 child: Row(
                   children: [

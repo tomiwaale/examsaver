@@ -103,6 +103,7 @@ flutter build apk
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/v1/documents/upload` | Upload document |
+| DELETE | `/api/v1/documents/{material_id}` | Delete document |
 | POST | `/api/v1/generate/mcqs` | Generate MCQs |
 | POST | `/api/v1/generate/flashcards` | Generate flashcards |
 | POST | `/api/v1/generate/fill-blank` | Generate fill-in-the-blank |

@@ -37,7 +37,10 @@ class FlashcardSessionScreen extends ConsumerWidget {
           return _FlashcardReviewEmptyScaffold(
               params: params, session: session);
         }
-        return _FlashcardSession(session: session);
+        return _FlashcardSession(
+          session: session,
+          params: params,
+        );
       },
     );
   }
@@ -201,8 +204,9 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
               QuizifyButton(
                 label: 'Study All Cards',
                 onTap: () {
+                  final targetId = params.studySetId ?? params.materialId;
                   context.go(
-                    '/practice/flashcards/${params.materialId}',
+                    '/practice/flashcards/$targetId',
                     extra: params.copyWith(
                       flashcardMode: FlashcardStudyMode.allCards,
                     ),
@@ -227,7 +231,12 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
 
 class _FlashcardSession extends StatefulWidget {
   final FlashcardSession session;
-  const _FlashcardSession({required this.session});
+  final GenerateParams params;
+
+  const _FlashcardSession({
+    required this.session,
+    required this.params,
+  });
 
   @override
   State<_FlashcardSession> createState() => _FlashcardSessionState();
@@ -341,6 +350,15 @@ class _FlashcardSessionState extends State<_FlashcardSession>
                 good: _good,
                 easy: _easy,
               ),
+              shareConfig: widget.params.materialTitle == null ||
+                      widget.params.materialTitle!.isEmpty
+                  ? null
+                  : ResultShareConfig(
+                      setType: 'flashcard',
+                      materialId: widget.params.materialId,
+                      studySetId: widget.session.studySetId,
+                      materialTitle: widget.params.materialTitle,
+                    ),
             ),
           ),
         );

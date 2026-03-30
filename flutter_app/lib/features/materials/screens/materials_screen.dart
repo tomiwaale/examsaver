@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/material_model.dart';
+import '../providers/material_delete_provider.dart';
 import '../providers/materials_provider.dart';
 
 class MaterialsScreen extends ConsumerStatefulWidget {
@@ -26,6 +27,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   @override
   Widget build(BuildContext context) {
     final materialsAsync = ref.watch(materialsProvider);
+    final deletingMaterialId = ref.watch(materialDeleteProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -159,6 +161,8 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                           material: filtered[i],
                           onTap: () =>
                               context.push('/materials/${filtered[i].id}'),
+                          isDeleting: deletingMaterialId == filtered[i].id,
+                          onDelete: () => _deleteMaterial(filtered[i]),
                         ),
                       ),
                       childCount: filtered.length,
@@ -173,13 +177,70 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       ),
     );
   }
+
+  Future<void> _deleteMaterial(MaterialModel material) async {
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Delete material?'),
+            content: Text(
+              'This will permanently remove "${material.title}" and its study data.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!confirmed || !mounted) return;
+
+    try {
+      await ref
+          .read(materialDeleteProvider.notifier)
+          .deleteMaterial(material.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"${material.title}" deleted.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
 }
 
 class _MaterialListItem extends StatelessWidget {
   final MaterialModel material;
   final VoidCallback onTap;
+  final bool isDeleting;
+  final Future<void> Function() onDelete;
 
-  const _MaterialListItem({required this.material, required this.onTap});
+  const _MaterialListItem({
+    required this.material,
+    required this.onTap,
+    required this.isDeleting,
+    required this.onDelete,
+  });
 
   static const _colors = [
     AppColors.primaryLight,
@@ -245,8 +306,31 @@ class _MaterialListItem extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                color: AppColors.textMuted, size: 20),
+            if (isDeleting)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              PopupMenuButton<String>(
+                onSelected: (value) async {
+                  if (value == 'delete') {
+                    await onDelete();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'delete',
+                    child: Text('Delete'),
+                  ),
+                ],
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  color: AppColors.textMuted,
+                  size: 20,
+                ),
+              ),
           ],
         ),
       ),
@@ -303,7 +387,7 @@ class _StatusBadge extends StatelessWidget {
           color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(6),
         ),
-        child: Text(label,
-            style: AppTextStyles.labelSmall.copyWith(color: color)),
+        child:
+            Text(label, style: AppTextStyles.labelSmall.copyWith(color: color)),
       );
 }

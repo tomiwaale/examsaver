@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
+import '../../billing/utils/upgrade_guard.dart';
+import '../../social/widgets/share_bottom_sheet.dart';
 
 // ── Data models ───────────────────────────────────────────────────────────────
 
@@ -41,20 +45,36 @@ class FlashcardRatings {
 
 enum _QuizType { mcq, fillBlank, flashcard }
 
+class ResultShareConfig {
+  final String setType;
+  final String materialId;
+  final String? studySetId;
+  final String? materialTitle;
+
+  const ResultShareConfig({
+    required this.setType,
+    required this.materialId,
+    this.studySetId,
+    this.materialTitle,
+  });
+}
+
 // ── Screen ────────────────────────────────────────────────────────────────────
 
-class QuizResultScreen extends StatelessWidget {
+class QuizResultScreen extends ConsumerWidget {
   final _QuizType _type;
   final int score;
   final int total;
   final List<McqAnswerResult>? mcqResults;
   final FlashcardRatings? flashcardRatings;
+  final ResultShareConfig? shareConfig;
 
   const QuizResultScreen.mcq({
     super.key,
     required this.score,
     required this.total,
     this.mcqResults,
+    this.shareConfig,
   })  : _type = _QuizType.mcq,
         flashcardRatings = null;
 
@@ -62,6 +82,7 @@ class QuizResultScreen extends StatelessWidget {
     super.key,
     required this.score,
     required this.total,
+    this.shareConfig,
   })  : _type = _QuizType.fillBlank,
         mcqResults = null,
         flashcardRatings = null;
@@ -69,6 +90,7 @@ class QuizResultScreen extends StatelessWidget {
   const QuizResultScreen.flashcard({
     super.key,
     required FlashcardRatings ratings,
+    this.shareConfig,
   })  : _type = _QuizType.flashcard,
         score = 0,
         total = 0,
@@ -113,7 +135,7 @@ class QuizResultScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: CustomScrollView(
@@ -132,7 +154,7 @@ class QuizResultScreen extends StatelessWidget {
             ],
           ] else
             SliverToBoxAdapter(child: _buildFlashcardStats()),
-          SliverToBoxAdapter(child: _buildActions(context)),
+          SliverToBoxAdapter(child: _buildActions(context, ref)),
           const SliverToBoxAdapter(child: SizedBox(height: 40)),
         ],
       ),
@@ -183,8 +205,8 @@ class QuizResultScreen extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3)),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -227,14 +249,14 @@ class QuizResultScreen extends StatelessWidget {
                 const SizedBox(height: 18),
                 Text(
                   '${flashcardRatings!.total} cards reviewed',
-                  style: AppTextStyles.bodyLarge
-                      .copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                  style: AppTextStyles.bodyLarge.copyWith(
+                      color: Colors.white, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Next review scheduled based on your ratings',
-                  style: AppTextStyles.bodySmall
-                      .copyWith(color: Colors.white70),
+                  style:
+                      AppTextStyles.bodySmall.copyWith(color: Colors.white70),
                 ),
               ],
               const SizedBox(height: 4),
@@ -335,8 +357,7 @@ class QuizResultScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColors.info.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(16),
-              border:
-                  Border.all(color: AppColors.info.withValues(alpha: 0.2)),
+              border: Border.all(color: AppColors.info.withValues(alpha: 0.2)),
             ),
             child: Row(
               children: [
@@ -368,8 +389,7 @@ class QuizResultScreen extends StatelessWidget {
         children: [
           const Text('QUESTION REVIEW', style: AppTextStyles.overline),
           const Spacer(),
-          Text('${mcqResults!.length} questions',
-              style: AppTextStyles.caption),
+          Text('${mcqResults!.length} questions', style: AppTextStyles.caption),
         ],
       ),
     );
@@ -410,7 +430,8 @@ class QuizResultScreen extends StatelessWidget {
                         ? Icons.check_rounded
                         : Icons.close_rounded,
                     size: 14,
-                    color: result.isCorrect ? AppColors.success : AppColors.error,
+                    color:
+                        result.isCorrect ? AppColors.success : AppColors.error,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -474,14 +495,112 @@ class QuizResultScreen extends StatelessWidget {
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
-  Widget _buildActions(BuildContext context) {
+  Widget _buildActions(BuildContext context, WidgetRef ref) {
+    final config = shareConfig;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
-      child: QuizifyButton(
-        label: 'Done',
-        onTap: () => Navigator.of(context).pop(),
+      child: Column(
+        children: [
+          if (config != null) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.bookmark_added_rounded,
+                      color: AppColors.success, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'This result is already saved to your material, so you can reopen it, share it, or challenge a friend later.',
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: AppColors.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: QuizifyButton(
+                    label: 'Share',
+                    variant: QuizifyButtonVariant.outline,
+                    icon: Icons.share_rounded,
+                    onTap: () => _openShareSheet(context, ref, 'share'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: QuizifyButton(
+                    label: 'Challenge',
+                    icon: Icons.emoji_events_rounded,
+                    onTap: () => _openShareSheet(context, ref, 'challenge'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          QuizifyButton(
+            label: 'Done',
+            onTap: () => Navigator.of(context).pop(),
+          ),
+        ],
       ),
     );
+  }
+
+  Future<void> _openShareSheet(
+    BuildContext context,
+    WidgetRef ref,
+    String shareKind,
+  ) async {
+    final config = shareConfig;
+    if (config == null) return;
+
+    if (!await UpgradeGuard.checkShare(context, ref) || !context.mounted) {
+      return;
+    }
+
+    final studySetId = config.studySetId ?? await _resolveStudySetId(config);
+    if (!context.mounted) return;
+    final materialTitle = config.materialTitle;
+    if (studySetId == null || materialTitle == null || materialTitle.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This set is not ready to share yet.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    await showShareBottomSheet(
+      context: context,
+      studySetId: studySetId,
+      setType: config.setType,
+      materialTitle: materialTitle,
+      initialShareKind: shareKind,
+    );
+  }
+
+  Future<String?> _resolveStudySetId(ResultShareConfig config) async {
+    if (config.materialId.isEmpty) return null;
+    final row = await Supabase.instance.client
+        .from('study_sets')
+        .select('id')
+        .eq('material_id', config.materialId)
+        .eq('type', config.setType)
+        .maybeSingle();
+    return row == null ? null : row['id'] as String;
   }
 }
 

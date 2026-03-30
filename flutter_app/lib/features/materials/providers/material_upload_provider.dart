@@ -16,6 +16,7 @@ const _pollTimeout = Duration(minutes: 5);
 class MaterialUploadState {
   final bool isUploading;
   final bool isSuccess;
+  final String? materialId;
   final String? error;
 
   /// null  = not a plan error
@@ -27,6 +28,7 @@ class MaterialUploadState {
   const MaterialUploadState({
     this.isUploading = false,
     this.isSuccess = false,
+    this.materialId,
     this.error,
     this.upgradeRequired,
     this.progress = 0.0,
@@ -36,6 +38,7 @@ class MaterialUploadState {
   MaterialUploadState copyWith({
     bool? isUploading,
     bool? isSuccess,
+    String? materialId,
     String? error,
     Map<String, dynamic>? upgradeRequired,
     double? progress,
@@ -44,6 +47,7 @@ class MaterialUploadState {
     return MaterialUploadState(
       isUploading: isUploading ?? this.isUploading,
       isSuccess: isSuccess ?? this.isSuccess,
+      materialId: materialId ?? this.materialId,
       error: error,
       upgradeRequired: upgradeRequired,
       progress: progress ?? this.progress,
@@ -134,11 +138,12 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
 
         final row = await Supabase.instance.client
             .from('materials')
-            .select('status')
+            .select('status, error_message')
             .eq('id', materialId)
             .single();
 
         final status = (row)['status'] as String?;
+        final errorMessage = (row)['error_message'] as String?;
 
         switch (status) {
           case 'processing':
@@ -148,16 +153,21 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
           case 'ready':
             if (!_cancelled) {
               _ref.invalidate(materialsProvider);
-              state = const MaterialUploadState(
+              state = MaterialUploadState(
                 isUploading: false,
                 isSuccess: true,
+                materialId: materialId,
                 progress: 1.0,
                 statusLabel: 'Done!',
               );
             }
             return;
           case 'error':
-            _fail('Processing failed. Try uploading the file again.');
+            _fail(
+              (errorMessage != null && errorMessage.trim().isNotEmpty)
+                  ? errorMessage.trim()
+                  : 'Processing failed. Try uploading the file again.',
+            );
             return;
         }
       }

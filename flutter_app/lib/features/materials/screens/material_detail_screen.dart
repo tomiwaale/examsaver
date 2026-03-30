@@ -4,14 +4,24 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../billing/utils/upgrade_guard.dart';
+import '../../practice/providers/study_set_provider.dart';
 import '../../practice/widgets/generate_options_sheet.dart';
+import '../../practice/widgets/process_material_sheet.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../models/material_model.dart';
+import '../providers/material_delete_provider.dart';
 import '../providers/materials_provider.dart';
 
 class MaterialDetailScreen extends ConsumerWidget {
   final String materialId;
-  const MaterialDetailScreen({super.key, required this.materialId});
+  final bool promptProcessOnLoad;
+
+  const MaterialDetailScreen({
+    super.key,
+    required this.materialId,
+    this.promptProcessOnLoad = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,29 +44,78 @@ class MaterialDetailScreen extends ConsumerWidget {
             body: const Center(child: Text('Material not found')),
           );
         }
-        return _DetailBody(material: material);
+        return _DetailBody(
+          material: material,
+          promptProcessOnLoad: promptProcessOnLoad,
+        );
       },
     );
   }
 }
 
-class _DetailBody extends StatelessWidget {
+class _DetailBody extends ConsumerStatefulWidget {
   final MaterialModel material;
-  const _DetailBody({required this.material});
+  final bool promptProcessOnLoad;
+
+  const _DetailBody({
+    required this.material,
+    required this.promptProcessOnLoad,
+  });
+
+  @override
+  ConsumerState<_DetailBody> createState() => _DetailBodyState();
+}
+
+class _DetailBodyState extends ConsumerState<_DetailBody> {
+  bool _didPrompt = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _maybePromptProcessingFlow();
+  }
+
+  void _maybePromptProcessingFlow() {
+    if (_didPrompt ||
+        !widget.promptProcessOnLoad ||
+        !widget.material.isReady ||
+        !mounted) {
+      return;
+    }
+    _didPrompt = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showProcessMaterialSheet(
+        context: context,
+        materialId: widget.material.id,
+        materialTitle: widget.material.title,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final material = widget.material;
     final timeAgo = _formatTimeAgo(material.createdAt);
     final typeLabel = material.fileExtension.isEmpty
         ? 'Document'
         : material.fileExtension.toUpperCase();
+    final isDeleting = ref.watch(materialDeleteProvider) == material.id;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(material.title),
         actions: [
           IconButton(
-              icon: const Icon(Icons.more_vert_rounded), onPressed: () {}),
+            icon: isDeleting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.delete_outline_rounded),
+            onPressed: isDeleting ? null : () => _confirmDelete(context, ref),
+          ),
         ],
       ),
       body: SingleChildScrollView(
@@ -95,7 +154,6 @@ class _DetailBody extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 24),
-
             if (material.isProcessing) ...[
               Container(
                 padding: const EdgeInsets.all(16),
@@ -117,31 +175,114 @@ class _DetailBody extends StatelessWidget {
               ),
               const SizedBox(height: 24),
             ],
-
             if (material.hasError) ...[
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: AppColors.error.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                      color: AppColors.error.withValues(alpha: 0.3)),
+                  border:
+                      Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.error_outline_rounded,
+                    const Icon(Icons.error_outline_rounded,
                         color: AppColors.error, size: 20),
-                    SizedBox(width: 10),
+                    const SizedBox(width: 10),
                     Expanded(
-                        child: Text(
-                            'Processing failed. Try uploading the file again.')),
+                      child: Text(material.displayErrorMessage),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
             ],
-
             if (material.isReady) ...[
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => showProcessMaterialSheet(
+                    context: context,
+                    materialId: material.id,
+                    materialTitle: material.title,
+                  ),
+                  icon: const Icon(Icons.auto_awesome_rounded,
+                      color: Colors.white),
+                  label: const Text(
+                    'Process This Material',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.tune_rounded,
+                        color: AppColors.primary, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Nothing is auto-generated after upload. Pick the exact format you want, choose the count, and Quizify will save it for you.',
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (material.rawText != null && material.rawText!.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                GestureDetector(
+                  onTap: () => _showExtractedText(context, material.rawText!),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.subject_rounded,
+                            color: AppColors.textSecondary, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'View extracted text',
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
+                        ),
+                        Text(
+                          '${_wordCount(material.rawText!)} words',
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.textMuted),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.chevron_right_rounded,
+                            color: AppColors.textMuted, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 24),
               const Text('Study Tools', style: AppTextStyles.headingMedium),
               const SizedBox(height: 14),
               GridView.count(
@@ -163,7 +304,10 @@ class _DetailBody extends StatelessWidget {
                         materialId: material.id,
                       );
                       if (params != null && context.mounted) {
-                        context.push('/practice/mcq/${material.id}', extra: params);
+                        context.push('/practice/mcq/${material.id}',
+                            extra: params.copyWith(
+                              materialTitle: material.title,
+                            ));
                       }
                     },
                     onShare: () => _share(context, material, 'mcq'),
@@ -179,7 +323,10 @@ class _DetailBody extends StatelessWidget {
                         materialId: material.id,
                       );
                       if (params != null && context.mounted) {
-                        context.push('/practice/flashcards/${material.id}', extra: params);
+                        context.push('/practice/flashcards/${material.id}',
+                            extra: params.copyWith(
+                              materialTitle: material.title,
+                            ));
                       }
                     },
                     onShare: () => _share(context, material, 'flashcard'),
@@ -195,7 +342,10 @@ class _DetailBody extends StatelessWidget {
                         materialId: material.id,
                       );
                       if (params != null && context.mounted) {
-                        context.push('/practice/fill-blank/${material.id}', extra: params);
+                        context.push('/practice/fill-blank/${material.id}',
+                            extra: params.copyWith(
+                              materialTitle: material.title,
+                            ));
                       }
                     },
                     onShare: () => _share(context, material, 'fill_blank'),
@@ -204,7 +354,13 @@ class _DetailBody extends StatelessWidget {
                     icon: Icons.summarize_rounded,
                     label: 'Summary',
                     color: AppColors.success,
-                    onTap: () {},
+                    onTap: () => context.push(
+                      '/practice/summary/${material.id}',
+                      extra: GenerateParams(
+                        materialId: material.id,
+                        materialTitle: material.title,
+                      ),
+                    ),
                     onShare: () => _share(context, material, 'summary'),
                   ),
                 ],
@@ -251,15 +407,69 @@ class _DetailBody extends StatelessWidget {
     );
   }
 
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final material = widget.material;
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Delete material?'),
+            content: Text(
+              'This will permanently remove "${material.title}" and its study data.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text(
+                  'Delete',
+                  style: TextStyle(color: AppColors.error),
+                ),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!confirmed || !context.mounted) return;
+
+    try {
+      await ref
+          .read(materialDeleteProvider.notifier)
+          .deleteMaterial(material.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"${material.title}" deleted.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      context.pop();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
   Future<void> _share(
       BuildContext context, MaterialModel material, String setType) async {
-    // Look up the stable study_set_id from Supabase
-    final dbType = setType == 'summary' ? 'flashcard' : setType;
+    if (!await UpgradeGuard.checkShare(context, ref) || !context.mounted) {
+      return;
+    }
+
     final rows = await Supabase.instance.client
         .from('study_sets')
         .select('id')
         .eq('material_id', material.id)
-        .eq('type', dbType)
+        .eq('type', setType)
         .maybeSingle();
 
     if (rows == null) {
@@ -283,6 +493,18 @@ class _DetailBody extends StatelessWidget {
       );
     }
   }
+
+  void _showExtractedText(BuildContext context, String text) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _ExtractedTextSheet(text: text),
+    );
+  }
+
+  int _wordCount(String text) =>
+      text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
 
   String _formatTimeAgo(DateTime dt) {
     final diff = DateTime.now().difference(dt);
@@ -311,8 +533,8 @@ class _StatusPill extends StatelessWidget {
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(label,
-          style: AppTextStyles.labelSmall.copyWith(color: color)),
+      child:
+          Text(label, style: AppTextStyles.labelSmall.copyWith(color: color)),
     );
   }
 }
@@ -358,8 +580,69 @@ class _StudyTool extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            Text(label,
-                style: AppTextStyles.labelLarge.copyWith(color: color)),
+            Text(label, style: AppTextStyles.labelLarge.copyWith(color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExtractedTextSheet extends StatelessWidget {
+  final String text;
+  const _ExtractedTextSheet({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final wordCount = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.75,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (_, controller) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 12),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              child: Row(
+                children: [
+                  const Text('Extracted Text', style: AppTextStyles.headingSmall),
+                  const Spacer(),
+                  Text(
+                    '$wordCount words',
+                    style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: controller,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                child: SelectableText(
+                  text,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

@@ -1,6 +1,7 @@
 """
-Document upload and processing endpoint.
+Document upload, processing, and deletion endpoints.
 POST /api/v1/documents/upload
+DELETE /api/v1/documents/{material_id}
 """
 from __future__ import annotations
 
@@ -85,6 +86,44 @@ async def upload_document(
     return JSONResponse({"material_id": material_id, "status": "processing"})
 
 
+@router.delete("/{material_id}")
+async def delete_document(
+    material_id: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Delete a user's uploaded material and clean up stored files."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    material_resp = await sb.table("materials") \
+        .select("id, user_id, file_path") \
+        .eq("id", material_id) \
+        .maybe_single() \
+        .execute()
+    material = material_resp.data
+
+    if not material:
+        raise HTTPException(status_code=404, detail="Material not found")
+    if material["user_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    await sb.table("materials").delete().eq("id", material_id).execute()
+
+    storage_path = material.get("file_path")
+    if storage_path:
+        try:
+            await sb.storage.from_("documents").remove([storage_path])
+        except Exception:
+            pass
+
+        local_path = Path(settings.upload_dir) / storage_path
+        try:
+            local_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    return {"status": "deleted", "material_id": material_id}
+
+
 async def _increment_upload_count(user_id: str, sb) -> None:
     try:
         await sb.rpc("increment_upload_count", {"p_user_id": user_id}).execute()
@@ -97,6 +136,10 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
     try:
         text = extract_text(file_path, mime_type)
+        if not text.strip():
+            raise ValueError(
+                "No readable text was found in this file. Try a clearer scan or a text-based PDF."
+            )
 
         await sb.table("materials").update({
             "raw_text": text,
@@ -104,6 +147,10 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
         }).eq("id", material_id).execute()
 
         chunks = chunk_text(text)
+        if not chunks:
+            raise ValueError(
+                "We extracted text from this file, but there was not enough usable content to process."
+            )
         await embed_chunks(chunks, material_id, sb)
 
         await sb.table("materials").update({"status": "ready"}).eq(
@@ -111,7 +158,24 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
         ).execute()
 
     except Exception as exc:
+        error_message = _friendly_processing_error(exc)
         await sb.table("materials").update({
             "status": "error",
-            "error_message": str(exc),
+            "error_message": error_message,
         }).eq("id", material_id).execute()
+
+
+def _friendly_processing_error(exc: Exception) -> str:
+    message = str(exc).strip()
+    lowered = message.lower()
+
+    if not message:
+        return "Something went wrong while processing this file."
+    if "tesseract" in lowered:
+        return (
+            "OCR is unavailable right now, so scanned images or image-based PDFs cannot be processed."
+        )
+    if "password" in lowered and "pdf" in lowered:
+        return "This PDF appears to be password-protected and could not be opened."
+
+    return message

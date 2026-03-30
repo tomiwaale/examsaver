@@ -150,7 +150,13 @@ async def create_summary(
         "material_id": req.material_id,
         "content": summary,
     }).execute()
-    return {"summary": summary}
+    set_id = await _upsert_study_set(
+        sb,
+        req.material_id,
+        "summary",
+        [{"content": summary}],
+    )
+    return {"set_id": set_id, "summary": summary}
 
 
 async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str:

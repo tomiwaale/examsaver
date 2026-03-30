@@ -9,6 +9,8 @@ import '../../../core/constants/app_constants.dart';
 
 class GenerateParams {
   final String materialId;
+  final String? studySetId;
+  final String? materialTitle;
   final String difficulty; // 'basic' | 'easy' | 'medium' | 'hard'
   final bool usmleMode;
   final int? count; // null = use server default / accept cache
@@ -16,6 +18,8 @@ class GenerateParams {
 
   const GenerateParams({
     required this.materialId,
+    this.studySetId,
+    this.materialTitle,
     this.difficulty = 'basic',
     this.usmleMode = false,
     this.count,
@@ -24,6 +28,8 @@ class GenerateParams {
 
   GenerateParams copyWith({
     String? materialId,
+    String? studySetId,
+    String? materialTitle,
     String? difficulty,
     bool? usmleMode,
     int? count,
@@ -32,6 +38,8 @@ class GenerateParams {
   }) {
     return GenerateParams(
       materialId: materialId ?? this.materialId,
+      studySetId: studySetId ?? this.studySetId,
+      materialTitle: materialTitle ?? this.materialTitle,
       difficulty: difficulty ?? this.difficulty,
       usmleMode: usmleMode ?? this.usmleMode,
       count: clearCount ? null : (count ?? this.count),
@@ -43,14 +51,23 @@ class GenerateParams {
   bool operator ==(Object other) =>
       other is GenerateParams &&
       other.materialId == materialId &&
+      other.studySetId == studySetId &&
+      other.materialTitle == materialTitle &&
       other.difficulty == difficulty &&
       other.usmleMode == usmleMode &&
       other.count == count &&
       other.flashcardMode == flashcardMode;
 
   @override
-  int get hashCode =>
-      Object.hash(materialId, difficulty, usmleMode, count, flashcardMode);
+  int get hashCode => Object.hash(
+        materialId,
+        studySetId,
+        materialTitle,
+        difficulty,
+        usmleMode,
+        count,
+        flashcardMode,
+      );
 }
 
 enum FlashcardStudyMode { dueOnly, allCards }
@@ -113,6 +130,16 @@ class FillBlankItem {
       );
 }
 
+class SummaryContent {
+  final String content;
+  final String? studySetId;
+
+  const SummaryContent({
+    required this.content,
+    this.studySetId,
+  });
+}
+
 /// A single flashcard enriched with its current SM-2 state from card_reviews.
 class FlashcardCard {
   final String cardId;
@@ -139,6 +166,7 @@ class FlashcardCard {
 }
 
 class FlashcardSession {
+  final String studySetId;
   final List<FlashcardCard> deck; // shuffled, due-first
   final FlashcardStudyMode studyMode;
   final int totalCards;
@@ -146,6 +174,7 @@ class FlashcardSession {
   final int hiddenCards;
 
   const FlashcardSession({
+    required this.studySetId,
     required this.deck,
     required this.studyMode,
     required this.totalCards,
@@ -242,17 +271,20 @@ class StudySetStatus {
   final bool hasMcq;
   final bool hasFlashcards;
   final bool hasFillBlank;
+  final bool hasSummary;
 
   const StudySetStatus({
     this.hasMcq = false,
     this.hasFlashcards = false,
     this.hasFillBlank = false,
+    this.hasSummary = false,
   });
 
   bool hasMode(String mode) => switch (mode) {
         'mcq' => hasMcq,
         'flashcards' => hasFlashcards,
         'fill-blank' => hasFillBlank,
+        'summary' => hasSummary,
         _ => false,
       };
 }
@@ -271,6 +303,7 @@ final studySetStatusProvider = FutureProvider.autoDispose
     hasMcq: types.contains('mcq'),
     hasFlashcards: types.contains('flashcard'),
     hasFillBlank: types.contains('fill_blank'),
+    hasSummary: types.contains('summary'),
   );
 });
 
@@ -307,14 +340,20 @@ final flashcardSessionProvider =
   final bool useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  final existing = useCache
+  final existing = params.studySetId != null
       ? await Supabase.instance.client
           .from('study_sets')
           .select('id, items')
-          .eq('material_id', materialId)
-          .eq('type', 'flashcard')
+          .eq('id', params.studySetId!)
           .maybeSingle()
-      : null;
+      : useCache
+          ? await Supabase.instance.client
+              .from('study_sets')
+              .select('id, items')
+              .eq('material_id', materialId)
+              .eq('type', 'flashcard')
+              .maybeSingle()
+          : null;
 
   if (existing != null) {
     setId = existing['id'] as String;
@@ -408,6 +447,7 @@ final flashcardSessionProvider =
   };
 
   return FlashcardSession(
+    studySetId: setId,
     deck: deckForMode,
     studyMode: params.flashcardMode,
     totalCards: deck.length,
@@ -421,6 +461,20 @@ final flashcardSessionProvider =
 
 final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
     (ref, params) async {
+  if (params.studySetId != null) {
+    final existing = await Supabase.instance.client
+        .from('study_sets')
+        .select('items')
+        .eq('id', params.studySetId!)
+        .maybeSingle();
+    if (existing == null) {
+      throw Exception('Shared MCQ set not found.');
+    }
+    return (existing['items'] as List)
+        .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
+        .toList();
+  }
+
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
@@ -455,6 +509,20 @@ final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
 final fillBlankProvider =
     FutureProvider.family<List<FillBlankItem>, GenerateParams>(
         (ref, params) async {
+  if (params.studySetId != null) {
+    final existing = await Supabase.instance.client
+        .from('study_sets')
+        .select('items')
+        .eq('id', params.studySetId!)
+        .maybeSingle();
+    if (existing == null) {
+      throw Exception('Shared fill-in-the-blank set not found.');
+    }
+    return (existing['items'] as List)
+        .map((q) => FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
+        .toList();
+  }
+
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
@@ -482,3 +550,59 @@ final fillBlankProvider =
       .map((q) => FillBlankItem.fromJson(q as Map<String, dynamic>))
       .toList();
 });
+
+// ── Summary provider ──────────────────────────────────────────────────────────
+
+final summaryProvider =
+    FutureProvider.family<SummaryContent, GenerateParams>((ref, params) async {
+  if (params.studySetId != null) {
+    final existing = await Supabase.instance.client
+        .from('study_sets')
+        .select('id, items')
+        .eq('id', params.studySetId!)
+        .maybeSingle();
+    if (existing == null) {
+      throw Exception('Shared summary not found.');
+    }
+    return SummaryContent(
+      content: _summaryTextFromItems(existing['items']),
+      studySetId: existing['id'] as String,
+    );
+  }
+
+  final existing = await Supabase.instance.client
+      .from('study_sets')
+      .select('id, items')
+      .eq('material_id', params.materialId)
+      .eq('type', 'summary')
+      .maybeSingle();
+
+  if (existing != null) {
+    return SummaryContent(
+      content: _summaryTextFromItems(existing['items']),
+      studySetId: existing['id'] as String,
+    );
+  }
+
+  final data = await _post('/generate/summary', {
+    'material_id': params.materialId,
+  });
+  return SummaryContent(
+    content: data['summary'] as String,
+    studySetId: data['set_id'] as String?,
+  );
+});
+
+String _summaryTextFromItems(dynamic items) {
+  if (items is List && items.isNotEmpty) {
+    final first = items.first;
+    if (first is Map) {
+      final map = Map<String, dynamic>.from(first);
+      final content = map['content'] as String?;
+      if (content != null && content.trim().isNotEmpty) {
+        return content;
+      }
+    }
+  }
+  throw Exception('Summary payload is malformed.');
+}

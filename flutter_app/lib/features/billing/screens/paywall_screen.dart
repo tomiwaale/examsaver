@@ -231,7 +231,8 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       final sub = ref.read(subscriptionProvider);
 
       final res = await http.post(
-        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/checkout'),
+        Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/checkout'),
         headers: {
           'Authorization': 'Bearer ${session.accessToken}',
           'Content-Type': 'application/json',
@@ -257,22 +258,27 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         return;
       }
 
-      // Open Flutterwave hosted payment page in browser
+      // Prefer an in-app browser so checkout stays inside the app experience.
       final uri = Uri.parse(link);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-        // After the user pays, they are redirected to app_base_url/billing/callback
-        // The app handles the deep link in BillingCallbackScreen.
-        // For now, we show a "waiting for payment" state.
-        if (mounted) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => _PaymentPendingScreen(txRef: txRef),
-            ),
-          );
-        }
-      } else {
-        _showError('Could not open payment page.');
+      final opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView) ||
+          await launchUrl(uri, mode: LaunchMode.externalApplication) ||
+          await launchUrl(uri, mode: LaunchMode.platformDefault);
+
+      if (!opened) {
+        _showError(
+            'Could not open payment page. Please check that a browser is available.');
+        return;
+      }
+
+      // After the user pays, they are redirected to app_base_url/billing/callback
+      // The app handles the deep link in BillingCallbackScreen.
+      // For now, we show a "waiting for payment" state.
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => _PaymentPendingScreen(txRef: txRef),
+          ),
+        );
       }
     } catch (e) {
       _showError('Something went wrong: $e');
@@ -310,7 +316,8 @@ class _Header extends StatelessWidget {
             gradient: AppColors.primaryGradient,
             borderRadius: BorderRadius.circular(16),
           ),
-          child: const Icon(Icons.workspace_premium, color: Colors.white, size: 32),
+          child: const Icon(Icons.workspace_premium,
+              color: Colors.white, size: 32),
         ),
         const SizedBox(height: 16),
         Text(
@@ -349,7 +356,11 @@ class _BillingCycleToggle extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       child: Row(
         children: [
-          _Tab(label: 'Monthly', value: 'monthly', selected: selected, onTap: onChanged),
+          _Tab(
+              label: 'Monthly',
+              value: 'monthly',
+              selected: selected,
+              onTap: onChanged),
           _Tab(
             label: 'Yearly  Save 33%',
             value: 'yearly',
@@ -388,7 +399,11 @@ class _Tab extends StatelessWidget {
             color: isSelected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             boxShadow: isSelected
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 4)]
+                ? [
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 4)
+                  ]
                 : [],
           ),
           child: Text(
@@ -461,7 +476,8 @@ class _PlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
     final cycleKey = billingCycle;
-    final currKey = _prices[planKey]![cycleKey]!.containsKey(currency) ? currency : 'USD';
+    final currKey =
+        _prices[planKey]![cycleKey]!.containsKey(currency) ? currency : 'USD';
     final price = _prices[planKey]![cycleKey]![currKey]!;
     final features = _features[tier]!;
 
@@ -504,7 +520,8 @@ class _PlanCard extends StatelessWidget {
                 if (badge != null) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       gradient: AppColors.primaryGradient,
                       borderRadius: BorderRadius.circular(20),
@@ -562,7 +579,8 @@ class _PlanCard extends StatelessWidget {
                   children: [
                     Icon(Icons.check_circle_rounded,
                         size: 16,
-                        color: isSelected ? AppColors.primary : AppColors.success),
+                        color:
+                            isSelected ? AppColors.primary : AppColors.success),
                     const SizedBox(width: 8),
                     Text(f,
                         style: const TextStyle(
@@ -714,7 +732,8 @@ class _ComparisonRow extends StatelessWidget {
               textAlign: isLabel ? TextAlign.left : TextAlign.center,
               style: TextStyle(
                 fontSize: isHeader ? 12 : 12,
-                fontWeight: isHeader || isLabel ? FontWeight.w600 : FontWeight.w400,
+                fontWeight:
+                    isHeader || isLabel ? FontWeight.w600 : FontWeight.w400,
                 color: isHeader
                     ? AppColors.primary
                     : isLabel

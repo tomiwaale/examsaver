@@ -12,7 +12,7 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
 
     final response = await Supabase.instance.client
         .from('materials')
-        .select('id, title, file_name, status, created_at')
+        .select('id, title, file_name, status, error_message, created_at')
         .eq('user_id', user.id)
         .order('created_at', ascending: false);
 
@@ -37,7 +37,7 @@ final materialDetailProvider =
     FutureProvider.family<MaterialModel?, String>((ref, id) async {
   final response = await Supabase.instance.client
       .from('materials')
-      .select('id, title, file_name, status, created_at')
+      .select('id, title, file_name, status, error_message, raw_text, created_at')
       .eq('id', id)
       .single();
   return MaterialModel.fromJson(Map<String, dynamic>.from(response as Map));

@@ -9,7 +9,6 @@ Handles:
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 import uuid
 from typing import Any, Optional
@@ -52,11 +51,95 @@ PLAN_PRICES_YEARLY: dict[str, dict[str, Any]] = {
 }
 
 
+class FlutterwaveError(Exception):
+    """Base error for billing provider failures."""
+
+
+class FlutterwaveConfigError(FlutterwaveError):
+    """Raised when local Flutterwave configuration is missing."""
+
+
+class FlutterwaveAPIError(FlutterwaveError):
+    """Raised when Flutterwave rejects a request or is unavailable."""
+
+    def __init__(self, message: str, *, status_code: Optional[int] = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def _headers() -> dict[str, str]:
+    secret_key = settings.flutterwave_secret_key.strip()
+    if not secret_key:
+        raise FlutterwaveConfigError(
+            "Billing is not configured. Set FLUTTERWAVE_SECRET_KEY in backend/.env."
+        )
     return {
-        "Authorization": f"Bearer {settings.flutterwave_secret_key}",
+        "Authorization": f"Bearer {secret_key}",
         "Content-Type": "application/json",
     }
+
+
+def _extract_provider_message(response: httpx.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return response.text.strip()
+
+    if not isinstance(payload, dict):
+        return ""
+
+    message = payload.get("message")
+    if isinstance(message, str):
+        return message.strip()
+
+    error = payload.get("error")
+    if isinstance(error, str):
+        return error.strip()
+
+    data = payload.get("data")
+    if isinstance(data, dict):
+        nested_message = data.get("message")
+        if isinstance(nested_message, str):
+            return nested_message.strip()
+
+    return ""
+
+
+def _raise_api_error(exc: httpx.HTTPStatusError) -> None:
+    status_code = exc.response.status_code
+    provider_message = _extract_provider_message(exc.response)
+
+    if status_code == 401:
+        message = (
+            "Billing provider authentication failed. "
+            "Check FLUTTERWAVE_SECRET_KEY in backend/.env."
+        )
+    elif 400 <= status_code < 500:
+        message = provider_message or "Flutterwave rejected the billing request."
+    else:
+        message = "Flutterwave is unavailable right now. Please try again shortly."
+
+    raise FlutterwaveAPIError(message, status_code=status_code) from exc
+
+
+async def _request(method: str, path: str, *, timeout: int = 15, **kwargs: Any) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.request(
+                method,
+                f"{settings.flutterwave_base_url}{path}",
+                headers=_headers(),
+                timeout=timeout,
+                **kwargs,
+            )
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPStatusError as exc:
+        _raise_api_error(exc)
+    except httpx.RequestError as exc:
+        raise FlutterwaveAPIError(
+            "Could not reach Flutterwave. Please try again shortly."
+        ) from exc
 
 
 async def create_payment_link(
@@ -107,15 +190,7 @@ async def create_payment_link(
         },
     }
 
-    async with httpx.AsyncClient() as client:
-        res = await client.post(
-            f"{settings.flutterwave_base_url}/payments",
-            json=payload,
-            headers=_headers(),
-            timeout=15,
-        )
-        res.raise_for_status()
-        data = res.json()
+    data = await _request("POST", "/payments", json=payload)
 
     return {
         "tx_ref": tx_ref,
@@ -130,14 +205,8 @@ async def verify_transaction(tx_id: str) -> dict[str, Any]:
     Verify a completed transaction by FLW transaction ID.
     Returns the full transaction object from Flutterwave.
     """
-    async with httpx.AsyncClient() as client:
-        res = await client.get(
-            f"{settings.flutterwave_base_url}/transactions/{tx_id}/verify",
-            headers=_headers(),
-            timeout=15,
-        )
-        res.raise_for_status()
-        return res.json()["data"]
+    data = await _request("GET", f"/transactions/{tx_id}/verify")
+    return data["data"]
 
 
 async def charge_saved_card(
@@ -162,15 +231,7 @@ async def charge_saved_card(
         "narration": narration,
     }
 
-    async with httpx.AsyncClient() as client:
-        res = await client.post(
-            f"{settings.flutterwave_base_url}/tokenized-charges",
-            json=payload,
-            headers=_headers(),
-            timeout=15,
-        )
-        res.raise_for_status()
-        return res.json()
+    return await _request("POST", "/tokenized-charges", json=payload)
 
 
 def verify_webhook_signature(payload_bytes: bytes, signature: str) -> bool:

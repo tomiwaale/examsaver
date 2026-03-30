@@ -5,6 +5,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -27,7 +28,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
 
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'txt'],
+      allowedExtensions: ['pdf', 'pptx', 'ppt', 'txt', 'png', 'jpg', 'jpeg'],
     );
 
     if (result != null && result.files.single.path != null) {
@@ -52,8 +53,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -84,8 +84,8 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                   hintText: 'e.g. Lecture 4 Notes',
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12)),
-                  contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
               ),
               const SizedBox(height: 12),
@@ -98,8 +98,8 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                   alignLabelWithHint: true,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12)),
-                  contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
               ),
               const SizedBox(height: 20),
@@ -148,9 +148,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$title.txt');
     await file.writeAsString(text);
-    ref
-        .read(materialUploadProvider.notifier)
-        .uploadFile(file, '$title.txt');
+    ref.read(materialUploadProvider.notifier).uploadFile(file, '$title.txt');
   }
 
   Future<void> _showVoiceRecordingSheet() async {
@@ -158,8 +156,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     if (!status.isGranted) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Microphone permission is required.')),
+          const SnackBar(content: Text('Microphone permission is required.')),
         );
       }
       return;
@@ -206,10 +203,18 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     ref.listen(materialUploadProvider, (prev, next) {
       if (!prev!.isSuccess && next.isSuccess) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Processing completed successfully!')),
+          const SnackBar(
+            content: Text(
+                'Material is ready. Choose how you want to process it next.'),
+          ),
         );
+        final materialId = next.materialId;
         ref.read(materialUploadProvider.notifier).reset();
-        Navigator.of(context).pop();
+        if (materialId != null && context.mounted) {
+          context.go('/materials/$materialId?prompt=process');
+        } else if (context.mounted) {
+          Navigator.of(context).pop();
+        }
       }
 
       // 402 from backend — show paywall with the right reason
@@ -258,8 +263,8 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
             // Upload options
             _UploadOption(
               icon: Icons.upload_file_rounded,
-              title: 'Upload PDF',
-              subtitle: 'Analyse documents and images instantly.',
+              title: 'Upload File',
+              subtitle: 'PDF, PowerPoint, text files, or images.',
               onTap: _pickAndUpload,
             ),
             const SizedBox(height: 12),
@@ -307,7 +312,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                   const Text('Drop your study files here',
                       style: TextStyle(color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
-                  const Text('PDF, JPEG, or PNG (Max 50MB)'),
+                  const Text('PDF, PPTX, TXT, JPEG, or PNG (Max 50MB)'),
                   const SizedBox(height: 16),
                   QuizifyButton(
                     label: 'Browse Files',
@@ -324,9 +329,6 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
               _AiProcessingCard(
                 progress: uploadState.progress,
                 statusLabel: uploadState.statusLabel,
-                summaryReady: uploadState.progress >= 1.0,
-                mcqGenerating: uploadState.progress < 0.9,
-                flashcardsQueued: uploadState.progress < 0.9,
               ),
             ],
           ],
@@ -395,16 +397,10 @@ class _UploadOption extends StatelessWidget {
 class _AiProcessingCard extends StatelessWidget {
   final double progress;
   final String statusLabel;
-  final bool summaryReady;
-  final bool mcqGenerating;
-  final bool flashcardsQueued;
 
   const _AiProcessingCard({
     required this.progress,
     required this.statusLabel,
-    required this.summaryReady,
-    required this.mcqGenerating,
-    required this.flashcardsQueued,
   });
 
   @override
@@ -438,7 +434,7 @@ class _AiProcessingCard extends StatelessWidget {
                       style: AppTextStyles.labelLarge),
                   Text(
                     statusLabel.isEmpty
-                        ? 'Extracting concepts and synthesising insights.'
+                        ? 'Preparing your material so you can choose what to generate next.'
                         : statusLabel,
                     style: AppTextStyles.caption
                         .copyWith(color: AppColors.textSecondary),
@@ -469,21 +465,21 @@ class _AiProcessingCard extends StatelessWidget {
           const SizedBox(height: 16),
           _StatusRow(
               icon: Icons.description_rounded,
-              label: 'SUMMARY',
-              status: summaryReady ? 'Ready' : 'Queued',
-              ready: summaryReady),
+              label: 'TEXT EXTRACTION',
+              status: progress >= 0.6 ? 'Ready' : 'Running…',
+              ready: progress >= 0.6),
           const SizedBox(height: 10),
           _StatusRow(
               icon: Icons.quiz_rounded,
-              label: 'MCQS',
-              status: mcqGenerating ? 'Generating…' : 'Ready',
-              ready: !mcqGenerating),
+              label: 'SEARCH INDEX',
+              status: progress >= 0.9 ? 'Ready' : 'Queued',
+              ready: progress >= 0.9),
           const SizedBox(height: 10),
           _StatusRow(
               icon: Icons.style_rounded,
-              label: 'FLASHCARDS',
-              status: flashcardsQueued ? 'Queued' : 'Ready',
-              ready: !flashcardsQueued),
+              label: 'STUDY MODES',
+              status: progress >= 1.0 ? 'Choose next' : 'Waiting for document',
+              ready: progress >= 1.0),
         ],
       ),
     );
@@ -514,8 +510,7 @@ class _StatusRow extends StatelessWidget {
             color: AppColors.surfaceVariant,
             borderRadius: BorderRadius.circular(8),
           ),
-          child:
-              Icon(icon, color: AppColors.textSecondary, size: 16),
+          child: Icon(icon, color: AppColors.textSecondary, size: 16),
         ),
         const SizedBox(width: 12),
         Text(label,
@@ -545,8 +540,7 @@ class _VoiceRecordingSheet extends StatefulWidget {
   final AudioRecorder recorder;
   final void Function(String path) onDone;
 
-  const _VoiceRecordingSheet(
-      {required this.recorder, required this.onDone});
+  const _VoiceRecordingSheet({required this.recorder, required this.onDone});
 
   @override
   State<_VoiceRecordingSheet> createState() => _VoiceRecordingSheetState();
@@ -632,16 +626,13 @@ class _VoiceRecordingSheetState extends State<_VoiceRecordingSheet> {
             ),
             child: Icon(
               _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
-              color:
-                  _isRecording ? AppColors.error : AppColors.primary,
+              color: _isRecording ? AppColors.error : AppColors.primary,
               size: 36,
             ),
           ),
           const SizedBox(height: 16),
           Text(
-            _isRecording
-                ? _formatDuration(_elapsed)
-                : 'Tap to start recording',
+            _isRecording ? _formatDuration(_elapsed) : 'Tap to start recording',
             style: AppTextStyles.bodyMedium
                 .copyWith(color: AppColors.textSecondary),
           ),

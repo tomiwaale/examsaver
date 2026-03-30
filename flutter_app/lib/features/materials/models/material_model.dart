@@ -3,6 +3,8 @@ class MaterialModel {
   final String title;
   final String status;
   final String? fileName;
+  final String? errorMessage;
+  final String? rawText;
   final DateTime createdAt;
 
   const MaterialModel({
@@ -10,6 +12,8 @@ class MaterialModel {
     required this.title,
     required this.status,
     this.fileName,
+    this.errorMessage,
+    this.rawText,
     required this.createdAt,
   });
 
@@ -19,6 +23,8 @@ class MaterialModel {
       title: json['title'] as String,
       status: json['status'] as String,
       fileName: json['file_name'] as String?,
+      errorMessage: json['error_message'] as String?,
+      rawText: json['raw_text'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -34,4 +40,7 @@ class MaterialModel {
   bool get isReady => status == 'ready';
   bool get isProcessing => status == 'processing' || status == 'embedding';
   bool get hasError => status == 'error';
+  String get displayErrorMessage => errorMessage?.trim().isNotEmpty == true
+      ? errorMessage!.trim()
+      : 'Processing failed. Try uploading the file again.';
 }

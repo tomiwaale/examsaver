@@ -12,6 +12,7 @@ Future<void> showShareBottomSheet({
   required String studySetId,
   required String setType,
   required String materialTitle,
+  String initialShareKind = 'share',
 }) async {
   await showModalBottomSheet(
     context: context,
@@ -21,6 +22,7 @@ Future<void> showShareBottomSheet({
       studySetId: studySetId,
       setType: setType,
       materialTitle: materialTitle,
+      initialShareKind: initialShareKind,
     ),
   );
 }
@@ -29,11 +31,13 @@ class _ShareSheet extends ConsumerStatefulWidget {
   final String studySetId;
   final String setType;
   final String materialTitle;
+  final String initialShareKind;
 
   const _ShareSheet({
     required this.studySetId,
     required this.setType,
     required this.materialTitle,
+    required this.initialShareKind,
   });
 
   @override
@@ -43,7 +47,14 @@ class _ShareSheet extends ConsumerStatefulWidget {
 class _ShareSheetState extends ConsumerState<_ShareSheet> {
   final _messageCtrl = TextEditingController();
   String? _selectedUserId;
+  late String _shareKind;
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shareKind = widget.initialShareKind;
+  }
 
   @override
   void dispose() {
@@ -53,28 +64,40 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
 
   String get _typeLabel {
     switch (widget.setType) {
-      case 'flashcard':  return 'Flashcards';
-      case 'mcq':        return 'MCQ Quiz';
-      case 'fill_blank': return 'Fill in Blank';
-      default:           return 'Summary';
+      case 'flashcard':
+        return 'Flashcards';
+      case 'mcq':
+        return 'MCQ Quiz';
+      case 'fill_blank':
+        return 'Fill in Blank';
+      default:
+        return 'Summary';
     }
   }
 
   IconData get _typeIcon {
     switch (widget.setType) {
-      case 'flashcard':  return Icons.style_rounded;
-      case 'mcq':        return Icons.quiz_rounded;
-      case 'fill_blank': return Icons.edit_note_rounded;
-      default:           return Icons.summarize_rounded;
+      case 'flashcard':
+        return Icons.style_rounded;
+      case 'mcq':
+        return Icons.quiz_rounded;
+      case 'fill_blank':
+        return Icons.edit_note_rounded;
+      default:
+        return Icons.summarize_rounded;
     }
   }
 
   Color get _typeColor {
     switch (widget.setType) {
-      case 'flashcard':  return AppColors.primary;
-      case 'mcq':        return AppColors.info;
-      case 'fill_blank': return AppColors.warning;
-      default:           return AppColors.success;
+      case 'flashcard':
+        return AppColors.primary;
+      case 'mcq':
+        return AppColors.info;
+      case 'fill_blank':
+        return AppColors.warning;
+      default:
+        return AppColors.success;
     }
   }
 
@@ -86,14 +109,20 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
         recipientId: _selectedUserId!,
         studySetId: widget.studySetId,
         setType: widget.setType,
+        shareKind: _shareKind,
         materialTitle: widget.materialTitle,
-        message: _messageCtrl.text.trim().isEmpty ? null : _messageCtrl.text.trim(),
+        message:
+            _messageCtrl.text.trim().isEmpty ? null : _messageCtrl.text.trim(),
       );
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Shared successfully!'),
+          SnackBar(
+            content: Text(
+              _shareKind == 'challenge'
+                  ? 'Challenge sent successfully!'
+                  : 'Shared successfully!',
+            ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -159,8 +188,12 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Share $_typeLabel',
-                        style: AppTextStyles.headingSmall),
+                    Text(
+                      _shareKind == 'challenge'
+                          ? 'Challenge with $_typeLabel'
+                          : 'Share $_typeLabel',
+                      style: AppTextStyles.headingSmall,
+                    ),
                     Text(widget.materialTitle,
                         style: AppTextStyles.bodySmall
                             .copyWith(color: AppColors.textSecondary),
@@ -173,6 +206,34 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
           ),
 
           const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ShareModeChip(
+                    label: 'Share',
+                    selected: _shareKind == 'share',
+                    onTap: () => setState(() => _shareKind = 'share'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ShareModeChip(
+                    label: 'Challenge',
+                    selected: _shareKind == 'challenge',
+                    onTap: () => setState(() => _shareKind = 'challenge'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
           const Text('SEND TO', style: AppTextStyles.overline),
           const SizedBox(height: 10),
 
@@ -185,8 +246,8 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
               ),
             ),
             error: (e, _) => Text('Could not load friends: $e',
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: AppColors.error)),
+                style:
+                    AppTextStyles.bodySmall.copyWith(color: AppColors.error)),
             data: (mutuals) {
               if (mutuals.isEmpty) {
                 return Container(
@@ -222,8 +283,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                     final u = mutuals[i];
                     final selected = _selectedUserId == u.id;
                     return GestureDetector(
-                      onTap: () =>
-                          setState(() => _selectedUserId = u.id),
+                      onTap: () => setState(() => _selectedUserId = u.id),
                       child: Column(
                         children: [
                           AnimatedContainer(
@@ -288,7 +348,9 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
             maxLength: 120,
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
-              hintText: 'Add a message… (optional)',
+              hintText: _shareKind == 'challenge'
+                  ? 'Add a challenge note… (optional)'
+                  : 'Add a message… (optional)',
               filled: true,
               fillColor: AppColors.surface,
               counterStyle: AppTextStyles.caption,
@@ -314,8 +376,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed:
-                  (_selectedUserId == null || _sending) ? null : _send,
+              onPressed: (_selectedUserId == null || _sending) ? null : _send,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 disabledBackgroundColor:
@@ -333,10 +394,45 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('Send'),
+                  : Text(_shareKind == 'challenge' ? 'Send Challenge' : 'Send'),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ShareModeChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ShareModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: AppTextStyles.labelMedium.copyWith(
+              color: selected ? Colors.white : AppColors.textSecondary,
+            ),
+          ),
+        ),
       ),
     );
   }

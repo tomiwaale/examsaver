@@ -13,6 +13,7 @@ class SharedSetItem {
   final String recipientId;
   final String studySetId;
   final String setType;
+  final String shareKind;
   final String materialTitle;
   final String? message;
   final DateTime createdAt;
@@ -25,6 +26,7 @@ class SharedSetItem {
     required this.recipientId,
     required this.studySetId,
     required this.setType,
+    required this.shareKind,
     required this.materialTitle,
     this.message,
     required this.createdAt,
@@ -34,13 +36,13 @@ class SharedSetItem {
   factory SharedSetItem.fromJson(Map<String, dynamic> j) => SharedSetItem(
         id: j['id'] as String,
         senderId: j['sender_id'] as String,
-        senderName:
-            (j['sender'] as Map<String, dynamic>?)?['display_name']
+        senderName: (j['sender'] as Map<String, dynamic>?)?['display_name']
                 as String? ??
-                'Someone',
+            'Someone',
         recipientId: j['recipient_id'] as String,
         studySetId: j['study_set_id'] as String,
         setType: j['set_type'] as String,
+        shareKind: (j['share_kind'] as String?) ?? 'share',
         materialTitle: j['material_title'] as String,
         message: j['message'] as String?,
         createdAt: DateTime.parse(j['created_at'] as String),
@@ -49,12 +51,18 @@ class SharedSetItem {
 
   String get typeLabel {
     switch (setType) {
-      case 'flashcard':  return 'Flashcards';
-      case 'mcq':        return 'MCQ Quiz';
-      case 'fill_blank': return 'Fill in Blank';
-      default:           return 'Summary';
+      case 'flashcard':
+        return 'Flashcards';
+      case 'mcq':
+        return 'MCQ Quiz';
+      case 'fill_blank':
+        return 'Fill in Blank';
+      default:
+        return 'Summary';
     }
   }
+
+  bool get isChallenge => shareKind == 'challenge';
 }
 
 // ── Inbox (received shares) ───────────────────────────────────────────────────
@@ -91,7 +99,8 @@ final unreadShareCountProvider = FutureProvider<int>((ref) async {
 // ── Mutual followers (eligible recipients) ────────────────────────────────────
 
 /// Users who both follow the current user AND are followed back — share-eligible.
-final mutualFollowersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
+final mutualFollowersProvider =
+    FutureProvider<List<SuggestedUser>>((ref) async {
   final me = ref.watch(currentUserProvider);
   if (me == null) return [];
 
@@ -132,6 +141,7 @@ Future<void> sendShare({
   required String recipientId,
   required String studySetId,
   required String setType,
+  required String shareKind,
   required String materialTitle,
   required String? message,
 }) async {
@@ -143,6 +153,7 @@ Future<void> sendShare({
     'recipient_id': recipientId,
     'study_set_id': studySetId,
     'set_type': setType,
+    'share_kind': shareKind,
     'material_title': materialTitle,
     if (message != null && message.isNotEmpty) 'message': message,
   });
@@ -153,8 +164,7 @@ Future<void> sendShare({
 Future<void> markShareRead(String shareId, WidgetRef ref) async {
   await Supabase.instance.client
       .from('shared_sets')
-      .update({'read_at': DateTime.now().toIso8601String()})
-      .eq('id', shareId);
+      .update({'read_at': DateTime.now().toIso8601String()}).eq('id', shareId);
   ref.invalidate(inboxProvider);
   ref.invalidate(unreadShareCountProvider);
 }

@@ -29,7 +29,10 @@ class McqSessionScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(mcqProvider(params)),
         );
       },
-      data: (questions) => _McqSession(questions: questions),
+      data: (questions) => _McqSession(
+        questions: questions,
+        params: params,
+      ),
     );
   }
 }
@@ -55,15 +58,16 @@ class _UpgradeErrorScaffold extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.lock_rounded, size: 56, color: AppColors.primary),
+              const Icon(Icons.lock_rounded,
+                  size: 56, color: AppColors.primary),
               const SizedBox(height: 20),
               Text(error.message,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.bodyMedium),
+                  textAlign: TextAlign.center, style: AppTextStyles.bodyMedium),
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: () => UpgradeGuard.handleBackendUpgradeError(
-                  context, ref,
+                  context,
+                  ref,
                   reason: error.reason,
                   message: error.message,
                 ),
@@ -91,7 +95,12 @@ class _UpgradeErrorScaffold extends ConsumerWidget {
 
 class _McqSession extends StatefulWidget {
   final List<McqQuestion> questions;
-  const _McqSession({required this.questions});
+  final GenerateParams params;
+
+  const _McqSession({
+    required this.questions,
+    required this.params,
+  });
 
   @override
   State<_McqSession> createState() => _McqSessionState();
@@ -146,6 +155,13 @@ class _McqSessionState extends State<_McqSession> {
             score: _score,
             total: widget.questions.length,
             mcqResults: results,
+            shareConfig: widget.params.materialId.isEmpty
+                ? null
+                : ResultShareConfig(
+                    setType: 'mcq',
+                    materialId: widget.params.materialId,
+                    materialTitle: widget.params.materialTitle,
+                  ),
           ),
         ),
       );

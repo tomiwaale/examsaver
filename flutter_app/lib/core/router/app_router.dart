@@ -17,6 +17,7 @@ import '../../features/practice/screens/practice_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
 import '../../features/practice/screens/fill_blank_session_screen.dart';
+import '../../features/practice/screens/summary_screen.dart';
 import '../../features/practice/providers/study_set_provider.dart';
 import '../../features/chat/screens/chat_screen.dart';
 import '../../features/social/screens/social_screen.dart';
@@ -88,8 +89,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.phoneVerify,
         builder: (context, state) => PhoneVerificationScreen(
-          phone: Uri.decodeComponent(
-              state.uri.queryParameters['phone'] ?? ''),
+          phone: Uri.decodeComponent(state.uri.queryParameters['phone'] ?? ''),
         ),
       ),
 
@@ -113,6 +113,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: ':id',
                 builder: (context, state) => MaterialDetailScreen(
                   materialId: state.pathParameters['id']!,
+                  promptProcessOnLoad:
+                      state.uri.queryParameters['prompt'] == 'process',
                 ),
               ),
             ],
@@ -126,7 +128,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => FlashcardSessionScreen(
                   params: state.extra is GenerateParams
                       ? state.extra! as GenerateParams
-                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                      : GenerateParams(
+                          materialId: state.pathParameters['setId']!),
                 ),
               ),
               GoRoute(
@@ -134,7 +137,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => McqSessionScreen(
                   params: state.extra is GenerateParams
                       ? state.extra! as GenerateParams
-                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                      : GenerateParams(
+                          materialId: state.pathParameters['setId']!),
                 ),
               ),
               GoRoute(
@@ -142,7 +146,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => FillBlankSessionScreen(
                   params: state.extra is GenerateParams
                       ? state.extra! as GenerateParams
-                      : GenerateParams(materialId: state.pathParameters['setId']!),
+                      : GenerateParams(
+                          materialId: state.pathParameters['setId']!),
+                ),
+              ),
+              GoRoute(
+                path: 'summary/:setId',
+                builder: (context, state) => SummaryScreen(
+                  params: state.extra is GenerateParams
+                      ? state.extra! as GenerateParams
+                      : GenerateParams(
+                          materialId: state.pathParameters['setId']!),
                 ),
               ),
             ],

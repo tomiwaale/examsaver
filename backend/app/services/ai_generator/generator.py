@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from openai import AsyncOpenAI
 
@@ -16,6 +16,8 @@ from app.core.config import settings
 from app.services.ai_logger import log_ai_call
 
 _client = AsyncOpenAI(api_key=settings.openai_api_key)
+
+Difficulty = Literal["basic", "easy", "medium", "hard"]
 
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
@@ -31,6 +33,8 @@ Formatting rules for mathematical and scientific content:
 - Plain text for non-mathematical content — do not over-use LaTeX"""
 
 _MCQ_PROMPT = """You are an expert educator. Generate {count} multiple-choice questions from the text below.
+
+{generation_rules}
 
 Return ONLY valid JSON in this exact format:
 {{
@@ -56,6 +60,8 @@ Follow these flashcard quality rules:
 - Rewrite vague statements into direct recall questions when possible.
 - If a fact is complex, split it into multiple simpler cards instead of one dense card.
 
+{generation_rules}
+
 Return ONLY valid JSON:
 {{
   "flashcards": [
@@ -70,6 +76,8 @@ Text:
 {text}"""
 
 _FILL_BLANK_PROMPT = """You are an expert educator. Generate {count} fill-in-the-blank questions from the text below.
+
+{generation_rules}
 
 Return ONLY valid JSON:
 {{
@@ -96,20 +104,51 @@ Text:
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-async def generate_mcqs(text: str, count: int = 10, material_id: Optional[str] = None) -> list[dict[str, Any]]:
-    prompt = _MCQ_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+async def generate_mcqs(
+    text: str,
+    count: int = 10,
+    material_id: Optional[str] = None,
+    difficulty: Difficulty = "basic",
+    usmle_mode: bool = False,
+) -> list[dict[str, Any]]:
+    prompt = _MCQ_PROMPT.format(
+        count=count,
+        text=_truncate(text),
+        math_rules=_MATH_FORMATTING_RULES,
+        generation_rules=_generation_rules(difficulty, usmle_mode=usmle_mode, kind="mcq"),
+    )
     raw, tokens = await _chat(prompt, "generate_mcqs", material_id)
     return json.loads(raw)["questions"]
 
 
-async def generate_flashcards(text: str, count: int = 20, material_id: Optional[str] = None) -> list[dict[str, Any]]:
-    prompt = _FLASHCARD_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+async def generate_flashcards(
+    text: str,
+    count: int = 20,
+    material_id: Optional[str] = None,
+    difficulty: Difficulty = "basic",
+) -> list[dict[str, Any]]:
+    prompt = _FLASHCARD_PROMPT.format(
+        count=count,
+        text=_truncate(text),
+        math_rules=_MATH_FORMATTING_RULES,
+        generation_rules=_generation_rules(difficulty, kind="flashcard"),
+    )
     raw, tokens = await _chat(prompt, "generate_flashcards", material_id)
     return _normalize_flashcards(json.loads(raw)["flashcards"])
 
 
-async def generate_fill_blank(text: str, count: int = 10, material_id: Optional[str] = None) -> list[dict[str, Any]]:
-    prompt = _FILL_BLANK_PROMPT.format(count=count, text=_truncate(text), math_rules=_MATH_FORMATTING_RULES)
+async def generate_fill_blank(
+    text: str,
+    count: int = 10,
+    material_id: Optional[str] = None,
+    difficulty: Difficulty = "basic",
+) -> list[dict[str, Any]]:
+    prompt = _FILL_BLANK_PROMPT.format(
+        count=count,
+        text=_truncate(text),
+        math_rules=_MATH_FORMATTING_RULES,
+        generation_rules=_generation_rules(difficulty, kind="fill_blank"),
+    )
     raw, tokens = await _chat(prompt, "generate_fill_blank", material_id)
     return json.loads(raw)["questions"]
 
@@ -165,3 +204,54 @@ def _normalize_flashcards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
         )
     return normalized
+
+
+def _generation_rules(
+    difficulty: Difficulty,
+    *,
+    usmle_mode: bool = False,
+    kind: str,
+) -> str:
+    rules: list[str] = []
+
+    difficulty_rule = _difficulty_rule(difficulty, kind)
+    if difficulty_rule:
+        rules.append(difficulty_rule)
+
+    if kind == "mcq" and usmle_mode:
+        rules.append(
+            "Use a clinical vignette style when the source supports it. Test diagnosis, "
+            "mechanism, management, or next-best-step reasoning, but keep every answer "
+            "grounded in the provided text."
+        )
+
+    if not rules:
+        return ""
+
+    return "Generation requirements:\n- " + "\n- ".join(rules)
+
+
+def _difficulty_rule(difficulty: Difficulty, kind: str) -> str:
+    if difficulty == "basic":
+        return ""
+
+    difficulty_labels = {
+        "easy": "Keep items straightforward and focused on direct recall or single-step understanding.",
+        "medium": "Blend recall with applied understanding so learners must connect related ideas.",
+        "hard": "Emphasize nuanced distinctions, multi-step reasoning, and common misconceptions.",
+    }
+    rule = difficulty_labels[difficulty]
+
+    if kind == "flashcard":
+        return (
+            f"Difficulty target: {difficulty}. {rule} Keep each card concise and ensure the answer "
+            "fits the requested difficulty."
+        )
+
+    if kind == "fill_blank":
+        return (
+            f"Difficulty target: {difficulty}. {rule} Choose blanks that match the requested "
+            "difficulty rather than hiding arbitrary words."
+        )
+
+    return f"Difficulty target: {difficulty}. {rule}"

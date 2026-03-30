@@ -6,7 +6,7 @@ export default async function UsersPage() {
 
   const { data: users } = await supabase
     .from("profiles")
-    .select("id, display_name, avatar_url, role, is_banned, ban_reason, streak, created_at")
+    .select("id, display_name, avatar_url, role, is_banned, ban_reason, streak, created_at, plan, plan_status, current_period_end")
     .order("created_at", { ascending: false });
 
   // Fetch emails from auth.users via service role

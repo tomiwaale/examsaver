@@ -27,8 +27,7 @@ class UserProfileScreen extends ConsumerWidget {
         ],
       ),
       body: profileAsync.when(
-        loading: () =>
-            const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: Text('Could not load profile.',
               style: AppTextStyles.bodyMedium
@@ -113,12 +112,9 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    _StatItem(
-                        value: '${p.followingCount}', label: 'Following'),
-                    _StatItem(
-                        value: '${p.followerCount}', label: 'Followers'),
-                    _StatItem(
-                        value: '${p.streak}', label: 'Day Streak'),
+                    _StatItem(value: '${p.followingCount}', label: 'Following'),
+                    _StatItem(value: '${p.followerCount}', label: 'Followers'),
+                    _StatItem(value: '${p.streak}', label: 'Day Streak'),
                     _StatItem(value: p.xpFormatted, label: 'XP'),
                   ],
                 ),
@@ -143,7 +139,16 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                         label: 'Challenge',
                         variant: QuizifyButtonVariant.outline,
                         icon: Icons.sports_esports_rounded,
-                        onTap: () {},
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Open one of your saved study sets and use Challenge to invite this friend.',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -213,8 +218,8 @@ class _ActivityRow extends StatelessWidget {
         return const _ActivityMeta(Icons.style_rounded, AppColors.primary,
             'Completed a flashcard set');
       case 'quiz_completed':
-        return const _ActivityMeta(Icons.quiz_rounded, AppColors.info,
-            'Completed an MCQ quiz');
+        return const _ActivityMeta(
+            Icons.quiz_rounded, AppColors.info, 'Completed an MCQ quiz');
       case 'material_uploaded':
         return const _ActivityMeta(Icons.upload_file_rounded, AppColors.success,
             'Added a new material');
@@ -222,8 +227,8 @@ class _ActivityRow extends StatelessWidget {
         return const _ActivityMeta(Icons.local_fire_department_rounded,
             AppColors.streakFire, 'Hit a streak milestone');
       default:
-        return _ActivityMeta(Icons.star_rounded, AppColors.textMuted,
-            type.replaceAll('_', ' '));
+        return _ActivityMeta(
+            Icons.star_rounded, AppColors.textMuted, type.replaceAll('_', ' '));
     }
   }
 
@@ -255,8 +260,7 @@ class _ActivityRow extends StatelessWidget {
           ),
           Text(
             timeago.format(item.createdAt),
-            style: AppTextStyles.caption
-                .copyWith(color: AppColors.textMuted),
+            style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
           ),
         ],
       ),
