@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:percent_indicator/circular_percent_indicator.dart';
+
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
+import '../../practice/providers/study_set_provider.dart';
 import '../providers/home_provider.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -22,20 +23,9 @@ class HomeScreen extends ConsumerWidget {
 
     final statsAsync = ref.watch(homeStatsProvider);
     final materialsAsync = ref.watch(materialsProvider);
-
-    final streak = statsAsync.valueOrNull?.streak ?? 0;
-    final allMaterials = materialsAsync.valueOrNull ?? [];
-    final readyMaterials =
-        allMaterials.where((m) => m.isReady).toList();
-    final recentMaterials = allMaterials.take(4).toList();
-
-    // Daily target: ready materials out of a goal of 5
-    const dailyGoal = 5;
-    final readyCount = readyMaterials.length.clamp(0, dailyGoal);
-    final targetPercent = dailyGoal > 0 ? readyCount / dailyGoal : 0.0;
-
-    // Upcoming review: 2 most recent ready materials
-    final upcomingReview = readyMaterials.take(2).toList();
+    final materials = materialsAsync.valueOrNull ?? const <MaterialModel>[];
+    final readyMaterials = materials.where((m) => m.isReady).toList();
+    final recentMaterials = materials.take(4).toList();
 
     return Scaffold(
       floatingActionButton: FloatingActionButton(
@@ -47,11 +37,10 @@ class HomeScreen extends ConsumerWidget {
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            // App bar
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 20, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -64,160 +53,85 @@ class HomeScreen extends ConsumerWidget {
                             color: AppColors.primary,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.bolt_rounded,
-                              color: Colors.white, size: 18),
+                          child: const Icon(
+                            Icons.bolt_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                         const SizedBox(width: 8),
-                        Text('Quizify',
-                            style: AppTextStyles.headingSmall
-                                .copyWith(color: AppColors.primary)),
+                        Text(
+                          'Quizify',
+                          style: AppTextStyles.headingSmall
+                              .copyWith(color: AppColors.primary),
+                        ),
                       ],
                     ),
                     IconButton(
-                      icon: const Icon(Icons.notifications_outlined,
-                          color: AppColors.textPrimary),
+                      icon: const Icon(
+                        Icons.notifications_outlined,
+                        color: AppColors.textPrimary,
+                      ),
                       onPressed: () {},
                     ),
                   ],
                 ),
               ),
             ),
-
-            // Greeting card
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.25),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${_greeting()},\n$firstName!',
-                        style: AppTextStyles.displayMedium
-                            .copyWith(color: Colors.white),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Ready to master your knowledge today?',
-                        style:
-                            TextStyle(color: Colors.white70, fontSize: 14),
-                      ),
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.local_fire_department_rounded,
-                                color: AppColors.streakFire, size: 18),
-                            const SizedBox(width: 6),
-                            Text(
-                              streak == 0
-                                  ? 'Start your streak!'
-                                  : '$streak Day Streak 🔥',
-                              style: AppTextStyles.labelLarge
-                                  .copyWith(color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                child: _HeroCard(
+                  firstName: firstName,
+                  stats: statsAsync.valueOrNull,
+                  greeting: _greeting(),
                 ),
               ),
             ),
-
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
-
-            // Daily target
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Today\'s Mission',
+                  style: AppTextStyles.headingMedium,
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
+                child: statsAsync.when(
+                  loading: () => const _MissionSkeletonCard(),
+                  error: (error, _) => _MissionErrorCard(
+                    message: error.toString(),
+                    onTap: () => ref.invalidate(homeStatsProvider),
                   ),
-                  child: Row(
-                    children: [
-                      CircularPercentIndicator(
-                        radius: 42,
-                        lineWidth: 7,
-                        percent: targetPercent.clamp(0.0, 1.0),
-                        center: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '$readyCount/$dailyGoal',
-                              style: AppTextStyles.headingSmall
-                                  .copyWith(color: AppColors.primary),
-                            ),
-                            Text('READY',
-                                style: AppTextStyles.overline
-                                    .copyWith(color: AppColors.textMuted)),
-                          ],
-                        ),
-                        progressColor: AppColors.accent,
-                        backgroundColor: AppColors.surfaceVariant,
-                        circularStrokeCap: CircularStrokeCap.round,
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Materials Ready',
-                                style: AppTextStyles.headingSmall),
-                            const SizedBox(height: 6),
-                            Text(
-                              readyCount >= dailyGoal
-                                  ? 'All $dailyGoal materials processed! 🎉'
-                                  : '${dailyGoal - readyCount} more to reach your goal',
-                              style: AppTextStyles.bodySmall.copyWith(
-                                  color: AppColors.textSecondary),
-                            ),
-                            const SizedBox(height: 12),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: targetPercent.clamp(0.0, 1.0),
-                                minHeight: 6,
-                                backgroundColor: AppColors.surfaceVariant,
-                                valueColor: const AlwaysStoppedAnimation(
-                                    AppColors.accent),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  data: (stats) => _MissionCard(
+                    mission: stats.mission,
+                    streak: stats.streak,
+                    studiedToday: stats.studiedToday,
+                    onPrimaryTap: () => _openMission(context, stats.mission),
+                    onSecondaryTap:
+                        _secondaryAction(context, stats.mission.action),
                   ),
                 ),
               ),
             ),
-
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: statsAsync.when(
+                  loading: () => const _StatsRowSkeleton(),
+                  error: (_, __) => const SizedBox.shrink(),
+                  data: (stats) => _MomentumRow(stats: stats),
+                ),
+              ),
+            ),
             const SliverToBoxAdapter(child: SizedBox(height: 28)),
-
-            // Empty state CTA — shown only when there are no materials at all
-            if (materialsAsync.hasValue && allMaterials.isEmpty) ...[
+            if (materialsAsync.hasValue && materials.isEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -227,25 +141,25 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ] else ...[
-              // Upcoming Review
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Ready to Study',
-                          style: AppTextStyles.headingMedium),
+                      const Text(
+                        'Keep Going',
+                        style: AppTextStyles.headingMedium,
+                      ),
                       TextButton(
                         onPressed: () => context.go(AppRoutes.practice),
-                        child: const Text('View All'),
+                        child: const Text('Open Practice'),
                       ),
                     ],
                   ),
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -253,20 +167,23 @@ class HomeScreen extends ConsumerWidget {
                     loading: () => const _SectionSkeleton(),
                     error: (_, __) => const SizedBox.shrink(),
                     data: (_) {
-                      if (upcomingReview.isEmpty) {
+                      if (readyMaterials.isEmpty) {
                         return _EmptySection(
-                          message: 'Upload a document to start studying',
-                          onTap: () => context.push('/materials/add'),
+                          message: 'Your materials are still processing',
+                          onTap: () => context.go(AppRoutes.materials),
                         );
                       }
+
                       return Column(
                         children: [
-                          for (int i = 0; i < upcomingReview.length; i++) ...[
+                          for (int i = 0;
+                              i < readyMaterials.take(2).length;
+                              i++) ...[
                             if (i > 0) const SizedBox(height: 10),
-                            _ReviewCard(
-                              material: upcomingReview[i],
+                            _ContinueCard(
+                              material: readyMaterials[i],
                               onTap: () => context
-                                  .push('/materials/${upcomingReview[i].id}'),
+                                  .push('/materials/${readyMaterials[i].id}'),
                             ),
                           ],
                         ],
@@ -275,18 +192,17 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
-
-              // Recent Materials
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Recent Materials',
-                          style: AppTextStyles.headingMedium),
+                      const Text(
+                        'Recent Materials',
+                        style: AppTextStyles.headingMedium,
+                      ),
                       TextButton(
                         onPressed: () => context.go(AppRoutes.materials),
                         child: const Text('See All'),
@@ -296,22 +212,19 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: 180,
                   child: materialsAsync.when(
-                    loading: () => const Center(
-                        child: CircularProgressIndicator()),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
                     error: (_, __) => const SizedBox.shrink(),
                     data: (_) {
                       return ListView.separated(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         scrollDirection: Axis.horizontal,
                         itemCount: recentMaterials.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(width: 14),
+                        separatorBuilder: (_, __) => const SizedBox(width: 14),
                         itemBuilder: (ctx, i) => _MaterialCard(
                           material: recentMaterials[i],
                           onTap: () => context
@@ -323,7 +236,6 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
-
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
         ),
@@ -331,29 +243,446 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  String _greeting() {
+  static String _greeting() {
     final hour = DateTime.now().hour;
     if (hour < 12) return 'Good Morning';
     if (hour < 17) return 'Good Afternoon';
     return 'Good Evening';
   }
+
+  void _openMission(BuildContext context, HomeMission mission) {
+    switch (mission.action) {
+      case HomeMissionAction.reviewDueCards:
+        if (mission.materialId == null) {
+          context.go(AppRoutes.practice);
+          return;
+        }
+        final targetId = mission.flashcardSetId ?? mission.materialId!;
+        context.push(
+          '/practice/flashcards/$targetId',
+          extra: GenerateParams(
+            materialId: mission.materialId!,
+            studySetId: mission.flashcardSetId,
+            materialTitle: mission.materialTitle,
+            flashcardMode: FlashcardStudyMode.dueOnly,
+          ),
+        );
+        return;
+      case HomeMissionAction.studyAllCards:
+        if (mission.materialId == null) {
+          context.go(AppRoutes.practice);
+          return;
+        }
+        final targetId = mission.flashcardSetId ?? mission.materialId!;
+        context.push(
+          '/practice/flashcards/$targetId',
+          extra: GenerateParams(
+            materialId: mission.materialId!,
+            studySetId: mission.flashcardSetId,
+            materialTitle: mission.materialTitle,
+            flashcardMode: FlashcardStudyMode.allCards,
+          ),
+        );
+        return;
+      case HomeMissionAction.generateFlashcards:
+        if (mission.materialId == null) {
+          context.push('/materials/add');
+          return;
+        }
+        context.push(
+          '/practice/flashcards/${mission.materialId}',
+          extra: GenerateParams(
+            materialId: mission.materialId!,
+            materialTitle: mission.materialTitle,
+          ),
+        );
+        return;
+      case HomeMissionAction.openProcessingMaterial:
+        if (mission.materialId == null) {
+          context.go(AppRoutes.materials);
+          return;
+        }
+        context.push('/materials/${mission.materialId}');
+        return;
+      case HomeMissionAction.uploadMaterial:
+        context.push('/materials/add');
+        return;
+    }
+  }
+
+  VoidCallback? _secondaryAction(
+    BuildContext context,
+    HomeMissionAction action,
+  ) {
+    switch (action) {
+      case HomeMissionAction.reviewDueCards:
+      case HomeMissionAction.studyAllCards:
+        return () => context.go(AppRoutes.practice);
+      case HomeMissionAction.generateFlashcards:
+      case HomeMissionAction.openProcessingMaterial:
+        return () => context.go(AppRoutes.materials);
+      case HomeMissionAction.uploadMaterial:
+        return null;
+    }
+  }
 }
 
-// ── Subwidgets ────────────────────────────────────────────────────────────────
+class _HeroCard extends StatelessWidget {
+  final String firstName;
+  final HomeStats? stats;
+  final String greeting;
 
-class _ReviewCard extends StatelessWidget {
+  const _HeroCard({
+    required this.firstName,
+    required this.stats,
+    required this.greeting,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final streakLabel = stats == null
+        ? 'Loading your mission...'
+        : stats!.streak == 0
+            ? 'Start your streak'
+            : '${stats!.streak} day streak';
+
+    final badgeColor =
+        stats?.studiedToday == true ? AppColors.accent : AppColors.streakFire;
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: AppColors.primaryGradient,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.25),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$greeting,\n$firstName!',
+            style: AppTextStyles.displayMedium.copyWith(color: Colors.white),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            stats?.heroSubtitle ??
+                'Pulling together today\'s best study move...',
+            style: AppTextStyles.bodyMedium.copyWith(color: Colors.white70),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  stats?.studiedToday == true
+                      ? Icons.check_circle_rounded
+                      : Icons.local_fire_department_rounded,
+                  color: badgeColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  streakLabel,
+                  style: AppTextStyles.labelLarge.copyWith(color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MissionCard extends StatelessWidget {
+  final HomeMission mission;
+  final int streak;
+  final bool studiedToday;
+  final VoidCallback onPrimaryTap;
+  final VoidCallback? onSecondaryTap;
+
+  const _MissionCard({
+    required this.mission,
+    required this.streak,
+    required this.studiedToday,
+    required this.onPrimaryTap,
+    required this.onSecondaryTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final statusText = studiedToday
+        ? 'Study logged today'
+        : streak > 0
+            ? 'Streak protection active'
+            : 'Build day one';
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.08),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: AppColors.accentGradient,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.bolt_rounded,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'ONE CLEAR NEXT STEP',
+                      style: AppTextStyles.overline,
+                    ),
+                    Text(mission.title, style: AppTextStyles.headingSmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            mission.subtitle,
+            style: AppTextStyles.bodyMedium
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _MissionPill(
+                icon: Icons.schedule_rounded,
+                label:
+                    '${mission.estimatedMinutes} min ${mission.estimatedMinutes == 1 ? 'session' : 'session'}',
+              ),
+              _MissionPill(
+                icon: Icons.local_fire_department_rounded,
+                label: statusText,
+              ),
+              if (mission.materialTitle != null)
+                _MissionPill(
+                  icon: Icons.menu_book_rounded,
+                  label: mission.materialTitle!,
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: onPrimaryTap,
+              icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+              label: Text(
+                mission.ctaLabel,
+                style: AppTextStyles.buttonText.copyWith(color: Colors.white),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          ),
+          if (onSecondaryTap != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: onSecondaryTap,
+                child: Text(
+                  mission.action == HomeMissionAction.generateFlashcards ||
+                          mission.action ==
+                              HomeMissionAction.openProcessingMaterial
+                      ? 'See materials'
+                      : 'Open practice',
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MissionPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _MissionPill({
+    required this.icon,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  AppTextStyles.labelMedium.copyWith(color: AppColors.primary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MomentumRow extends StatelessWidget {
+  final HomeStats stats;
+
+  const _MomentumRow({required this.stats});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _MomentumTile(
+            label: 'Due Now',
+            value: stats.dueReviews == 0 ? '0' : '${stats.dueReviews}',
+            hint: stats.dueReviews == 0 ? 'caught up' : 'cards',
+            color: AppColors.primary,
+            icon: Icons.alarm_rounded,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _MomentumTile(
+            label: 'Streak',
+            value: '${stats.streak}',
+            hint: stats.streak == 1 ? 'day' : 'days',
+            color: AppColors.streakFire,
+            icon: Icons.local_fire_department_rounded,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _MomentumTile(
+            label: 'Ready',
+            value: '${stats.readyMaterials}',
+            hint: stats.readyMaterials == 1 ? 'material' : 'materials',
+            color: AppColors.info,
+            icon: Icons.menu_book_rounded,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MomentumTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String hint;
+  final Color color;
+  final IconData icon;
+
+  const _MomentumTile({
+    required this.label,
+    required this.value,
+    required this.hint,
+    required this.color,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style:
+                AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: AppTextStyles.headingSmall.copyWith(color: color),
+          ),
+          Text(
+            hint,
+            style: AppTextStyles.caption,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContinueCard extends StatelessWidget {
   final MaterialModel material;
   final VoidCallback onTap;
 
-  const _ReviewCard({required this.material, required this.onTap});
+  const _ContinueCard({
+    required this.material,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),
@@ -394,8 +723,11 @@ class _ReviewCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                color: AppColors.textMuted, size: 20),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textMuted,
+              size: 20,
+            ),
           ],
         ),
       ),
@@ -407,7 +739,10 @@ class _MaterialCard extends StatelessWidget {
   final MaterialModel material;
   final VoidCallback onTap;
 
-  const _MaterialCard({required this.material, required this.onTap});
+  const _MaterialCard({
+    required this.material,
+    required this.onTap,
+  });
 
   static const _colors = [
     AppColors.primaryLight,
@@ -449,8 +784,8 @@ class _MaterialCard extends StatelessWidget {
               height: 90,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.2),
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(16)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(16)),
               ),
               child: Center(
                 child: Icon(
@@ -491,15 +826,107 @@ class _MaterialCard extends StatelessWidget {
   }
 }
 
+class _MissionSkeletonCard extends StatelessWidget {
+  const _MissionSkeletonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 220,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+    );
+  }
+}
+
+class _MissionErrorCard extends StatelessWidget {
+  final String message;
+  final VoidCallback onTap;
+
+  const _MissionErrorCard({
+    required this.message,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'We couldn\'t load today\'s mission',
+            style: AppTextStyles.headingSmall,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            style: AppTextStyles.bodySmall
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: onTap,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatsRowSkeleton extends StatelessWidget {
+  const _StatsRowSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      children: [
+        Expanded(child: _SkeletonTile()),
+        SizedBox(width: 12),
+        Expanded(child: _SkeletonTile()),
+        SizedBox(width: 12),
+        Expanded(child: _SkeletonTile()),
+      ],
+    );
+  }
+}
+
+class _SkeletonTile extends StatelessWidget {
+  const _SkeletonTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 110,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+    );
+  }
+}
+
 class _SectionSkeleton extends StatelessWidget {
   const _SectionSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return const Column(
       children: [
         _SkeletonRow(),
-        const SizedBox(height: 10),
+        SizedBox(height: 10),
         _SkeletonRow(),
       ],
     );
@@ -507,6 +934,8 @@ class _SectionSkeleton extends StatelessWidget {
 }
 
 class _SkeletonRow extends StatelessWidget {
+  const _SkeletonRow();
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -521,6 +950,7 @@ class _SkeletonRow extends StatelessWidget {
 
 class _GetStartedCard extends StatelessWidget {
   final VoidCallback onTap;
+
   const _GetStartedCard({required this.onTap});
 
   @override
@@ -545,8 +975,11 @@ class _GetStartedCard extends StatelessWidget {
                 color: AppColors.primary.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.upload_file_rounded,
-                  color: AppColors.primary, size: 32),
+              child: const Icon(
+                Icons.upload_file_rounded,
+                color: AppColors.primary,
+                size: 32,
+              ),
             ),
             const SizedBox(height: 16),
             const Text(
@@ -563,8 +996,7 @@ class _GetStartedCard extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               decoration: BoxDecoration(
                 color: AppColors.primary,
                 borderRadius: BorderRadius.circular(12),
@@ -572,9 +1004,10 @@ class _GetStartedCard extends StatelessWidget {
               child: const Text(
                 'Get Started',
                 style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15),
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
               ),
             ),
           ],
@@ -587,7 +1020,11 @@ class _GetStartedCard extends StatelessWidget {
 class _EmptySection extends StatelessWidget {
   final String message;
   final VoidCallback onTap;
-  const _EmptySection({required this.message, required this.onTap});
+
+  const _EmptySection({
+    required this.message,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -599,18 +1036,23 @@ class _EmptySection extends StatelessWidget {
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-              color: AppColors.primary.withValues(alpha: 0.2),
-              style: BorderStyle.solid),
+            color: AppColors.primary.withValues(alpha: 0.2),
+          ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add_circle_outline_rounded,
-                color: AppColors.primary.withValues(alpha: 0.6), size: 20),
+            Icon(
+              Icons.add_circle_outline_rounded,
+              color: AppColors.primary.withValues(alpha: 0.6),
+              size: 20,
+            ),
             const SizedBox(width: 10),
-            Text(message,
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: AppColors.textSecondary)),
+            Text(
+              message,
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary),
+            ),
           ],
         ),
       ),

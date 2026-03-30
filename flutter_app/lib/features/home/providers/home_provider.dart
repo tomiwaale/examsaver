@@ -3,10 +3,103 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../materials/models/material_model.dart';
+import '../../materials/providers/materials_provider.dart';
+
+enum HomeMissionAction {
+  reviewDueCards,
+  studyAllCards,
+  generateFlashcards,
+  openProcessingMaterial,
+  uploadMaterial,
+}
+
+class HomeMission {
+  final HomeMissionAction action;
+  final String? materialId;
+  final String? materialTitle;
+  final String? flashcardSetId;
+  final int dueCards;
+  final int decksWithDueCards;
+  final int estimatedMinutes;
+
+  const HomeMission({
+    required this.action,
+    this.materialId,
+    this.materialTitle,
+    this.flashcardSetId,
+    this.dueCards = 0,
+    this.decksWithDueCards = 0,
+    required this.estimatedMinutes,
+  });
+
+  String get title => switch (action) {
+        HomeMissionAction.reviewDueCards =>
+          'Review $dueCards ${dueCards == 1 ? 'card' : 'cards'} today',
+        HomeMissionAction.studyAllCards => 'Nothing due. Keep the momentum.',
+        HomeMissionAction.generateFlashcards =>
+          'Turn your next note into a study win',
+        HomeMissionAction.openProcessingMaterial =>
+          'Your next session is almost ready',
+        HomeMissionAction.uploadMaterial => 'Start your first learning loop',
+      };
+
+  String get subtitle => switch (action) {
+        HomeMissionAction.reviewDueCards => decksWithDueCards > 1
+            ? 'Clear your queue across $decksWithDueCards decks and protect your streak.'
+            : 'Jump back into ${materialTitle ?? 'your deck'} and finish today\'s review.',
+        HomeMissionAction.studyAllCards =>
+          '${materialTitle ?? 'A saved deck'} is ready whenever you want a short recall session.',
+        HomeMissionAction.generateFlashcards =>
+          'Use ${materialTitle ?? 'a ready material'} to generate flashcards and start studying in minutes.',
+        HomeMissionAction.openProcessingMaterial => materialTitle == null
+            ? 'We\'re still preparing your material for practice.'
+            : '$materialTitle is still processing. Check in and you can start as soon as it finishes.',
+        HomeMissionAction.uploadMaterial =>
+          'Add a PDF, image, or note so Quizify can build your first daily study session.',
+      };
+
+  String get ctaLabel => switch (action) {
+        HomeMissionAction.reviewDueCards => 'Do Today\'s Review',
+        HomeMissionAction.studyAllCards => 'Study All Cards',
+        HomeMissionAction.generateFlashcards => 'Generate Flashcards',
+        HomeMissionAction.openProcessingMaterial => 'Check Progress',
+        HomeMissionAction.uploadMaterial => 'Add Material',
+      };
+}
 
 class HomeStats {
   final int streak;
-  const HomeStats({required this.streak});
+  final bool studiedToday;
+  final int dueReviews;
+  final int readyMaterials;
+  final int processingMaterials;
+  final HomeMission mission;
+
+  const HomeStats({
+    required this.streak,
+    required this.studiedToday,
+    required this.dueReviews,
+    required this.readyMaterials,
+    required this.processingMaterials,
+    required this.mission,
+  });
+
+  String get heroSubtitle {
+    if (studiedToday && dueReviews == 0) {
+      return 'You\'re caught up for now. A quick extra round keeps recall sharp.';
+    }
+    if (dueReviews > 0) {
+      return 'You\'re $dueReviews ${dueReviews == 1 ? 'card' : 'cards'} away from another daily win.';
+    }
+    if (readyMaterials > 0) {
+      return 'Your next session is ready. Keep the habit warm with a short burst.';
+    }
+    if (processingMaterials > 0) {
+      return 'Your next deck is cooking. We\'ll make sure you have something to return to.';
+    }
+    return 'Tiny study sessions compound fast. Let\'s make today count.';
+  }
 }
 
 /// Fetches profile-level stats (streak) for the current user.
@@ -14,16 +107,28 @@ class HomeStats {
 /// streak-related notifications on every app open.
 final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null) return const HomeStats(streak: 0);
+  if (user == null) {
+    return const HomeStats(
+      streak: 0,
+      studiedToday: false,
+      dueReviews: 0,
+      readyMaterials: 0,
+      processingMaterials: 0,
+      mission: HomeMission(
+        action: HomeMissionAction.uploadMaterial,
+        estimatedMinutes: 2,
+      ),
+    );
+  }
 
   final sb = Supabase.instance.client;
+  final materials = await ref.watch(materialsProvider.future);
+  final readyMaterials = materials.where((m) => m.isReady).toList();
+  final processingMaterials = materials.where((m) => m.isProcessing).toList();
 
   // Fetch streak before reset so we can detect a loss
-  final before = await sb
-      .from('profiles')
-      .select('streak')
-      .eq('id', user.id)
-      .single();
+  final before =
+      await sb.from('profiles').select('streak').eq('id', user.id).single();
   final streakBefore = (before['streak'] as int?) ?? 0;
 
   // Reset streak to 0 if user missed yesterday with no active freeze
@@ -50,10 +155,12 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
 
   // Schedule notifications for today
   final today = DateTime.now();
-  final studiedToday = lastDateRaw != null &&
-      DateTime.tryParse(lastDateRaw)?.day == today.day &&
-      DateTime.tryParse(lastDateRaw)?.month == today.month &&
-      DateTime.tryParse(lastDateRaw)?.year == today.year;
+  final parsedLastDate =
+      lastDateRaw == null ? null : DateTime.tryParse(lastDateRaw);
+  final studiedToday = parsedLastDate != null &&
+      parsedLastDate.day == today.day &&
+      parsedLastDate.month == today.month &&
+      parsedLastDate.year == today.year;
 
   if (streakNow > 0 && !studiedToday) {
     // Warn at 8 PM if user hasn't studied yet today
@@ -66,5 +173,135 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
     streak: streakNow,
   );
 
-  return HomeStats(streak: streakNow);
+  final mission = await _loadHomeMission(
+    sb: sb,
+    userId: user.id,
+    readyMaterials: readyMaterials,
+    processingMaterials: processingMaterials,
+  );
+
+  return HomeStats(
+    streak: streakNow,
+    studiedToday: studiedToday,
+    dueReviews: mission.dueCards,
+    readyMaterials: readyMaterials.length,
+    processingMaterials: processingMaterials.length,
+    mission: mission,
+  );
 });
+
+Future<HomeMission> _loadHomeMission({
+  required SupabaseClient sb,
+  required String userId,
+  required List<MaterialModel> readyMaterials,
+  required List<MaterialModel> processingMaterials,
+}) async {
+  if (readyMaterials.isEmpty) {
+    final processing =
+        processingMaterials.isEmpty ? null : processingMaterials.first;
+    if (processing != null) {
+      return HomeMission(
+        action: HomeMissionAction.openProcessingMaterial,
+        materialId: processing.id,
+        materialTitle: processing.title,
+        estimatedMinutes: 1,
+      );
+    }
+
+    return const HomeMission(
+      action: HomeMissionAction.uploadMaterial,
+      estimatedMinutes: 2,
+    );
+  }
+
+  final materialById = {
+    for (final material in readyMaterials) material.id: material,
+  };
+
+  final flashcardSets = await sb
+      .from('study_sets')
+      .select('id, material_id')
+      .inFilter('material_id', materialById.keys.toList())
+      .eq('type', 'flashcard');
+
+  final setIdByMaterialId = <String, String>{};
+  final materialIdBySetId = <String, String>{};
+
+  for (final row in flashcardSets as List) {
+    final data = Map<String, dynamic>.from(row as Map);
+    final setId = data['id'] as String;
+    final materialId = data['material_id'] as String;
+    setIdByMaterialId.putIfAbsent(materialId, () => setId);
+    materialIdBySetId[setId] = materialId;
+  }
+
+  final dueByMaterialId = <String, int>{};
+  if (materialIdBySetId.isNotEmpty) {
+    final dueRows = await sb
+        .from('card_reviews')
+        .select('study_set_id')
+        .eq('user_id', userId)
+        .inFilter('study_set_id', materialIdBySetId.keys.toList())
+        .lte('next_review_at', DateTime.now().toIso8601String());
+
+    for (final row in dueRows as List) {
+      final studySetId = (row as Map)['study_set_id'] as String;
+      final materialId = materialIdBySetId[studySetId];
+      if (materialId == null) continue;
+      dueByMaterialId.update(materialId, (count) => count + 1,
+          ifAbsent: () => 1);
+    }
+  }
+
+  if (dueByMaterialId.isNotEmpty) {
+    final sortedByPriority = readyMaterials.toList()
+      ..sort((a, b) {
+        final dueCompare =
+            (dueByMaterialId[b.id] ?? 0).compareTo(dueByMaterialId[a.id] ?? 0);
+        if (dueCompare != 0) return dueCompare;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+
+    final primary = sortedByPriority.firstWhere(
+      (material) => (dueByMaterialId[material.id] ?? 0) > 0,
+    );
+    final totalDue =
+        dueByMaterialId.values.fold<int>(0, (sum, count) => sum + count);
+
+    return HomeMission(
+      action: HomeMissionAction.reviewDueCards,
+      materialId: primary.id,
+      materialTitle: primary.title,
+      flashcardSetId: setIdByMaterialId[primary.id],
+      dueCards: totalDue,
+      decksWithDueCards: dueByMaterialId.length,
+      estimatedMinutes: _estimateMinutes(totalDue),
+    );
+  }
+
+  final flashcardReady =
+      readyMaterials.where((m) => setIdByMaterialId.containsKey(m.id));
+  if (flashcardReady.isNotEmpty) {
+    final primary = flashcardReady.first;
+    return HomeMission(
+      action: HomeMissionAction.studyAllCards,
+      materialId: primary.id,
+      materialTitle: primary.title,
+      flashcardSetId: setIdByMaterialId[primary.id],
+      estimatedMinutes: 5,
+    );
+  }
+
+  final primary = readyMaterials.first;
+  return HomeMission(
+    action: HomeMissionAction.generateFlashcards,
+    materialId: primary.id,
+    materialTitle: primary.title,
+    estimatedMinutes: 4,
+  );
+}
+
+int _estimateMinutes(int dueCards) {
+  if (dueCards <= 0) return 3;
+  return (dueCards / 6).ceil().clamp(3, 20);
+}

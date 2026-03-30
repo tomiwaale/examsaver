@@ -1,0 +1,29 @@
+name: flutter_timezone
+description: A local patched copy of flutter_timezone with Android embedding fixes.
+version: 1.0.8+local
+homepage: https://github.com/tjarvstrand/flutter_timezone
+publish_to: none
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: net.wolverinebeach.flutter_timezone
+        pluginClass: FlutterTimezonePlugin
+      ios:
+        pluginClass: FlutterTimezonePlugin
+      macos:
+        pluginClass: FlutterTimezonePlugin
+      web:
+        pluginClass: FlutterTimezonePlugin
+        fileName: flutter_timezone_web.dart
