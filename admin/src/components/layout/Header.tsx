@@ -24,6 +24,10 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
     title: "AI Activity Logs",
     subtitle: "OpenAI API calls, token usage, and cost tracking",
   },
+  "/dashboard/notifications": {
+    title: "Push Notifications",
+    subtitle: "Preview audience size and send admin broadcasts",
+  },
 };
 
 interface Props {

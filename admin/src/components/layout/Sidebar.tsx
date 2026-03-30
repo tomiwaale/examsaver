@@ -9,6 +9,7 @@ import {
   Shield,
   BarChart3,
   Zap,
+  BellRing,
   LogOut,
   BookOpen,
   X,
@@ -22,6 +23,7 @@ const navItems = [
   { label: "Content",   href: "/dashboard/moderation",  icon: Shield },
   { label: "Analytics", href: "/dashboard/analytics",   icon: BarChart3 },
   { label: "AI Logs",   href: "/dashboard/ai-logs",     icon: Zap },
+  { label: "Notifications", href: "/dashboard/notifications", icon: BellRing },
 ];
 
 interface Props {
