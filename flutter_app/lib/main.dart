@@ -40,6 +40,7 @@ class QuizifyApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
+    NotificationService.bindRouteHandler((route) => router.go(route));
 
     return MaterialApp.router(
       title: AppConstants.appName,

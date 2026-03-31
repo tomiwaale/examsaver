@@ -13,6 +13,11 @@ import '../../features/home/screens/home_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
+import '../../features/challenge/screens/challenge_invite_screen.dart';
+import '../../features/challenge/screens/challenge_live_screen.dart';
+import '../../features/challenge/screens/challenge_pending_screen.dart';
+import '../../features/challenge/screens/challenge_results_screen.dart';
+import '../../features/challenge/screens/challenge_setup_screen.dart';
 import '../../features/practice/screens/practice_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
@@ -43,7 +48,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     debugLogDiagnostics: true,
     refreshListenable: authListenable,
     redirect: (context, state) {
-      final isLoggedIn = ref.read(authProvider).user != null;
+      final authState = ref.read(authProvider);
+      final isLoggedIn = authState.user != null;
+      final hasPendingPhone = authState.pendingPhone != null;
       final loc = state.matchedLocation;
 
       final isAuthRoute = loc == AppRoutes.login ||
@@ -51,6 +58,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == AppRoutes.splash ||
           loc == AppRoutes.phoneVerify ||
           loc.startsWith('/onboarding');
+
+      // If phone verification is in progress, allow register and phoneVerify
+      // screens without redirecting — the register screen navigates itself.
+      if (isLoggedIn && isAuthRoute && hasPendingPhone) return null;
 
       // Logged-in user trying to visit auth/onboarding pages → send home
       if (isLoggedIn && isAuthRoute) return AppRoutes.home;
@@ -201,6 +212,43 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           materialId: state.pathParameters['materialId']!,
         ),
       ),
+      GoRoute(
+        path: AppRoutes.challengeSetup,
+        builder: (context, state) => ChallengeSetupScreen(
+          opponentId: state.uri.queryParameters['opponentId'] ?? '',
+          opponentName: Uri.decodeComponent(
+            state.uri.queryParameters['opponentName'] ?? 'Friend',
+          ),
+          materialId: state.uri.queryParameters['materialId'],
+          materialTitle: state.uri.queryParameters['materialTitle'] != null
+              ? Uri.decodeComponent(state.uri.queryParameters['materialTitle']!)
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.challengeInvite,
+        builder: (context, state) => ChallengeInviteScreen(
+          sessionId: state.pathParameters['sessionId']!,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.challengePending,
+        builder: (context, state) => ChallengePendingScreen(
+          sessionId: state.pathParameters['sessionId']!,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.challengeLive,
+        builder: (context, state) => ChallengeLiveScreen(
+          sessionId: state.pathParameters['sessionId']!,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.challengeResult,
+        builder: (context, state) => ChallengeResultsScreen(
+          sessionId: state.pathParameters['sessionId']!,
+        ),
+      ),
     ],
   );
 });
@@ -224,4 +272,9 @@ class AppRoutes {
   static const analytics = '/profile/analytics';
   static const export = '/profile/export';
   static const chat = '/chat/:materialId';
+  static const challengeSetup = '/challenge/setup';
+  static const challengeInvite = '/challenge/invite/:sessionId';
+  static const challengePending = '/challenge/pending/:sessionId';
+  static const challengeLive = '/challenge/live/:sessionId';
+  static const challengeResult = '/challenge/result/:sessionId';
 }

@@ -32,7 +32,8 @@ class _PhoneVerificationScreenState
   @override
   void initState() {
     super.initState();
-    _startCountdown();
+    // Trigger Firebase SMS on arrival — no countdown until SMS is dispatched.
+    _sendOtp();
   }
 
   @override
@@ -60,6 +61,28 @@ class _PhoneVerificationScreenState
     });
   }
 
+  Future<void> _sendOtp() async {
+    try {
+      await ref.read(authProvider.notifier).sendPhoneOtp(
+            widget.phone,
+            onAutoVerified: () {
+              // Android auto-verification — skip OTP entry.
+              if (mounted) context.go(AppRoutes.home);
+            },
+          );
+      _startCountdown();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to send code: ${e.toString()}'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   String get _otp => _controllers.map((c) => c.text).join();
 
   Future<void> _verify() async {
@@ -71,9 +94,9 @@ class _PhoneVerificationScreenState
     }
     setState(() => _loading = true);
     try {
-      await ref.read(authProvider.notifier).verifyPhone(
-            phone: widget.phone,
-            token: _otp,
+      await ref.read(authProvider.notifier).verifyPhoneOtp(
+            widget.phone,
+            _otp,
           );
       if (mounted) context.go(AppRoutes.home);
     } catch (e) {
@@ -97,8 +120,7 @@ class _PhoneVerificationScreenState
   Future<void> _resend() async {
     setState(() => _resending = true);
     try {
-      await ref.read(authProvider.notifier).resendPhoneOtp(widget.phone);
-      _startCountdown();
+      await _sendOtp();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Code resent!')),
@@ -125,7 +147,10 @@ class _PhoneVerificationScreenState
         automaticallyImplyLeading: false,
         actions: [
           TextButton(
-            onPressed: () => context.go(AppRoutes.home),
+            onPressed: () {
+              ref.read(authProvider.notifier).clearPendingPhone();
+              context.go(AppRoutes.home);
+            },
             child: Text(
               'Skip',
               style: AppTextStyles.bodyMedium

@@ -1,9 +1,11 @@
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/providers/auth_provider.dart';
+import '../../../core/constants/app_constants.dart';
 
 // ── Models ────────────────────────────────────────────────────────────────────
 
@@ -234,13 +236,27 @@ final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
   }).toList();
 });
 
+// ── IDs the current user follows ─────────────────────────────────────────────
+
+/// Set of user IDs that the current user is following. Used to show
+/// Follow vs Unfollow in the Discover / search results cards.
+final followingIdsProvider = FutureProvider<Set<String>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return {};
+  final response = await Supabase.instance.client
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', me.id);
+  return {for (final e in response as List) e['following_id'] as String};
+});
+
 // ── Follow / Unfollow ────────────────────────────────────────────────────────
 
 /// Tracks which userIds are currently being followed (in-flight).
 final _followingInProgressProvider =
     StateProvider<Set<String>>((_) => {});
 
-/// Follow a user and update in-progress state.
+/// Follow a user, refresh social providers, and notify the target via FCM.
 Future<void> followUser(String targetId, WidgetRef ref) async {
   final me = ref.read(currentUserProvider);
   if (me == null) return;
@@ -253,7 +269,11 @@ Future<void> followUser(String targetId, WidgetRef ref) async {
     });
     ref.read(contactSuggestionsProvider.notifier).removeSuggestion(targetId);
     ref.invalidate(followingUsersProvider);
+    ref.invalidate(followingIdsProvider);
     ref.invalidate(leaderboardProvider);
+
+    // Fire-and-forget: notify the followed user via edge function.
+    _sendFollowNotification(targetId);
   } finally {
     ref.read(_followingInProgressProvider.notifier).update((s) {
       final copy = {...s};
@@ -263,7 +283,26 @@ Future<void> followUser(String targetId, WidgetRef ref) async {
   }
 }
 
-/// Returns true while a follow request for [targetId] is in flight.
+Future<void> _sendFollowNotification(String targetId) async {
+  try {
+    final session = Supabase.instance.client.auth.currentSession;
+    if (session == null) return;
+    final url = Uri.parse(
+        '${AppConstants.supabaseUrl}/functions/v1/send-follow-notification');
+    await http.post(
+      url,
+      headers: {
+        'Authorization': 'Bearer ${session.accessToken}',
+        'Content-Type': 'application/json',
+      },
+      body: '{"target_user_id":"$targetId"}',
+    );
+  } catch (_) {
+    // Non-critical — notification failure should not surface to the user.
+  }
+}
+
+/// Returns true while a follow/unfollow request for [targetId] is in flight.
 bool isFollowingInProgress(String targetId, WidgetRef ref) =>
     ref.watch(_followingInProgressProvider).contains(targetId);
 
@@ -294,6 +333,7 @@ Future<void> unfollowUser(String targetId, WidgetRef ref) async {
         .eq('follower_id', me.id)
         .eq('following_id', targetId);
     ref.invalidate(followingUsersProvider);
+    ref.invalidate(followingIdsProvider);
     ref.invalidate(leaderboardProvider);
   } finally {
     ref.read(_followingInProgressProvider.notifier).update((s) {

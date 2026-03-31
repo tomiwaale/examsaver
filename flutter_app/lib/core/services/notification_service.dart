@@ -40,10 +40,13 @@ class NotificationService {
 
   static final _localNotifications = FlutterLocalNotificationsPlugin();
   static final _fcm = FirebaseMessaging.instance;
+  static void Function(String route)? _routeHandler;
+  static String? _pendingRoute;
 
   static const _channelId = 'quizify_notifications';
   static const _channelName = 'Quizify Notifications';
-  static const _channelDesc = 'Study reminders, streak alerts, and friend activity';
+  static const _channelDesc =
+      'Study reminders, streak alerts, and friend activity';
 
   // ── Initialise ─────────────────────────────────────────────────────────────
 
@@ -57,7 +60,8 @@ class NotificationService {
   }
 
   static Future<void> _initLocalNotifications() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -104,8 +108,9 @@ class NotificationService {
           ?.requestNotificationsPermission();
     }
 
-    final granted = settings.authorizationStatus == AuthorizationStatus.authorized ||
-        settings.authorizationStatus == AuthorizationStatus.provisional;
+    final granted =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
+            settings.authorizationStatus == AuthorizationStatus.provisional;
     debugPrint('[Notifications] Permission granted: $granted');
     return granted;
   }
@@ -131,6 +136,22 @@ class NotificationService {
         );
       }
     });
+
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      _dispatchRoute(message.data['route'] as String?);
+    });
+
+    final initialMessage = await _fcm.getInitialMessage();
+    _dispatchRoute(initialMessage?.data['route'] as String?);
+  }
+
+  static void bindRouteHandler(void Function(String route) handler) {
+    _routeHandler = handler;
+    if (_pendingRoute != null) {
+      final route = _pendingRoute!;
+      _pendingRoute = null;
+      handler(route);
+    }
   }
 
   // ── Show an immediate local notification ───────────────────────────────────
@@ -362,6 +383,16 @@ class NotificationService {
 
   static void _onNotificationTapped(NotificationResponse response) {
     debugPrint('[Notifications] Tapped: ${response.payload}');
-    // GoRouter deep-link routing wired up separately
+    _dispatchRoute(response.payload);
+  }
+
+  static void _dispatchRoute(String? route) {
+    if (route == null || route.isEmpty) return;
+    final handler = _routeHandler;
+    if (handler == null) {
+      _pendingRoute = route;
+      return;
+    }
+    handler(route);
   }
 }

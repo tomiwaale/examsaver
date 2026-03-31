@@ -1,0 +1,443 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../models/challenge_models.dart';
+import '../providers/challenge_provider.dart';
+
+class ChallengeLiveScreen extends ConsumerStatefulWidget {
+  final String sessionId;
+
+  const ChallengeLiveScreen({
+    super.key,
+    required this.sessionId,
+  });
+
+  @override
+  ConsumerState<ChallengeLiveScreen> createState() =>
+      _ChallengeLiveScreenState();
+}
+
+class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
+  Timer? _ticker;
+  bool _finishing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref
+          .read(challengeProvider.notifier)
+          .loadLiveSession(widget.sessionId),
+    );
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    ref.read(challengeProvider.notifier).unsubscribe();
+    super.dispose();
+  }
+
+  Future<void> _onTick() async {
+    if (!mounted) return;
+    setState(() {});
+
+    final state = ref.read(challengeProvider);
+    final session = state.session;
+    if (session == null || session.startedAt == null) return;
+
+    final totalDuration = Duration(
+      seconds: session.questionCount * session.timePerQuestion,
+    );
+    final endAt = session.startedAt!.add(totalDuration);
+
+    if (!_finishing && DateTime.now().toUtc().isAfter(endAt)) {
+      _finishing = true;
+      await ref
+          .read(challengeProvider.notifier)
+          .completeSessionIfFinished(session.id);
+      if (mounted) {
+        context.go('/challenge/result/${session.id}');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<ChallengeState>(challengeProvider, (previous, next) {
+      final session = next.session;
+      if (session == null || !mounted) return;
+      if (session.status == 'completed') {
+        context.go('/challenge/result/${session.id}');
+      }
+    });
+
+    final state = ref.watch(challengeProvider);
+    final session = state.session;
+
+    if (state.loading && session == null) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (session == null || session.startedAt == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Live Challenge')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              state.error ?? 'Challenge session is not ready yet.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final now = DateTime.now().toUtc();
+    final elapsed = now.difference(session.startedAt!);
+    final questionDuration = Duration(seconds: session.timePerQuestion);
+    final currentIndex = elapsed.inSeconds ~/ session.timePerQuestion;
+
+    if (currentIndex >= state.questions.length) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final question = state.questions[currentIndex];
+    final questionStart = session.startedAt!
+        .add(Duration(seconds: currentIndex * session.timePerQuestion));
+    final questionEnd = questionStart.add(questionDuration);
+    final secondsLeft =
+        questionEnd.difference(now).inSeconds.clamp(0, session.timePerQuestion);
+    final myAnswer = state.myAnswers[question.id];
+    final opponentAnswered = state.opponentAnswers.containsKey(question.id);
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(bottom: BorderSide(color: AppColors.border)),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => context.pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Text(
+                              session.displayTopic,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.headingSmall,
+                            ),
+                            Text(
+                              'Question ${currentIndex + 1} of ${state.questions.length}',
+                              style: AppTextStyles.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      _TimerBadge(secondsLeft: secondsLeft),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ScoreChip(
+                          label: 'You',
+                          score: state.myScore,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ScoreChip(
+                          label: _opponentName(session),
+                          score: state.opponentScore,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LinearProgressIndicator(
+                      value: (currentIndex + 1) / state.questions.length,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(999),
+                      backgroundColor: AppColors.surfaceVariant,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.primary),
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        question.question,
+                        style:
+                            AppTextStyles.headingMedium.copyWith(height: 1.35),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    ...List.generate(question.options.length, (index) {
+                      final isSelected = myAnswer?.selectedIndex == index;
+                      final disabled = myAnswer != null || secondsLeft == 0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _AnswerOption(
+                          label: question.options[index],
+                          selected: isSelected,
+                          disabled: disabled,
+                          onTap: () async {
+                            final spent = now
+                                .difference(questionStart)
+                                .inMilliseconds
+                                .clamp(0, session.timePerQuestion * 1000);
+                            await ref
+                                .read(challengeProvider.notifier)
+                                .submitAnswer(
+                                  sessionId: session.id,
+                                  question: question,
+                                  selectedIndex: index,
+                                  timeTakenMs: spent,
+                                  timeLimitSeconds: session.timePerQuestion,
+                                );
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    _LiveStatusCard(
+                      myAnswer: myAnswer,
+                      opponentAnswered: opponentAnswered,
+                      secondsLeft: secondsLeft,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? get _currentUserId => Supabase.instance.client.auth.currentUser?.id;
+
+  String _opponentName(ChallengeSession session) {
+    final me = _currentUserId;
+    if (me == session.challengerId) {
+      return session.opponentName ?? 'Opponent';
+    }
+    return session.challengerName ?? 'Opponent';
+  }
+}
+
+class _TimerBadge extends StatelessWidget {
+  final int secondsLeft;
+
+  const _TimerBadge({required this.secondsLeft});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = secondsLeft <= 5 ? AppColors.error : AppColors.warning;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, color: color, size: 16),
+          const SizedBox(width: 6),
+          Text(
+            '${secondsLeft}s',
+            style: AppTextStyles.labelLarge.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreChip extends StatelessWidget {
+  final String label;
+  final int score;
+  final Color color;
+
+  const _ScoreChip({
+    required this.label,
+    required this.score,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTextStyles.bodySmall),
+          const SizedBox(height: 4),
+          Text(
+            '$score pts',
+            style: AppTextStyles.headingSmall.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnswerOption extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  const _AnswerOption({
+    required this.label,
+    required this.selected,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = selected ? AppColors.primary : AppColors.border;
+    final bgColor = selected
+        ? AppColors.primary.withValues(alpha: 0.08)
+        : AppColors.surface;
+
+    return GestureDetector(
+      onTap: disabled ? null : onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: borderColor, width: selected ? 1.6 : 1),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: disabled && !selected
+                      ? AppColors.textSecondary
+                      : AppColors.textPrimary,
+                ),
+              ),
+            ),
+            if (selected)
+              const Icon(Icons.check_circle_rounded, color: AppColors.primary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveStatusCard extends StatelessWidget {
+  final ChallengeAnswer? myAnswer;
+  final bool opponentAnswered;
+  final int secondsLeft;
+
+  const _LiveStatusCard({
+    required this.myAnswer,
+    required this.opponentAnswered,
+    required this.secondsLeft,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = <String>[
+      if (myAnswer == null && secondsLeft > 0)
+        'Pick an answer before the timer hits zero.',
+      if (myAnswer != null)
+        myAnswer!.isCorrect
+            ? 'Locked in. Nice one, you earned ${myAnswer!.points} points.'
+            : 'Locked in. No points on this one.',
+      if (myAnswer == null && secondsLeft == 0)
+        'Time is up. Moving to the next question.',
+      opponentAnswered
+          ? 'Your opponent has already answered.'
+          : 'Your opponent is still thinking.',
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: lines
+            .map(
+              (line) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  line,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+}

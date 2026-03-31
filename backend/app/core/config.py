@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,7 +16,7 @@ class Settings(BaseSettings):
     # Supabase
     supabase_url: str
     supabase_service_role_key: str
-    supabase_jwt_secret: str          # Project Settings → API → JWT Secret
+    supabase_jwt_secret: str = ""     # Optional when using Supabase's server-side token lookup
 
     # AI keys
     openai_api_key: str
@@ -41,8 +42,9 @@ class Settings(BaseSettings):
     max_fill_blank_count: int = 20
 
     # Firebase / FCM
-    # Path to the Firebase Admin SDK service-account JSON file.
-    # Download from: Firebase Console → Project Settings → Service Accounts → Generate new private key
+    # Option A (cloud/Railway): set FIREBASE_CREDENTIALS_JSON to the full service-account JSON string.
+    # Option B (local): set FIREBASE_CREDENTIALS_PATH to the file path.
+    firebase_credentials_json: str = ""
     firebase_credentials_path: str = "./firebase-service-account.json"
 
     # Flutterwave
@@ -54,10 +56,47 @@ class Settings(BaseSettings):
     # App public URL (used for redirect after payment)
     app_base_url: str = "https://quizify.app"
 
+    @model_validator(mode="after")
+    def validate_required_settings(self) -> "Settings":
+        invalid_fields: list[str] = []
+
+        for field_name in (
+            "supabase_url",
+            "supabase_service_role_key",
+            "openai_api_key",
+        ):
+            value = getattr(self, field_name, "")
+            if _is_placeholder(value):
+                invalid_fields.append(field_name)
+
+        if invalid_fields:
+            missing = ", ".join(invalid_fields)
+            raise ValueError(
+                "Missing required backend configuration. "
+                "Set real values for: "
+                f"{missing} in backend/.env or the process environment."
+            )
+
+        return self
+
     @property
     def allowed_origins_list(self) -> list[str]:
         origins = [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
         return origins or ["*"]
+
+
+def _is_placeholder(value: str) -> bool:
+    stripped = value.strip()
+    if not stripped:
+        return True
+
+    placeholder_prefixes = (
+        "https://YOUR_PROJECT",
+        "YOUR_",
+        "sk-...",
+        "your-very-secret",
+    )
+    return any(stripped.startswith(prefix) for prefix in placeholder_prefixes)
 
 
 settings = Settings()

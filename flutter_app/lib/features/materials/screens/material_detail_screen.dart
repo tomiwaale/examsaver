@@ -490,6 +490,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         studySetId: rows['id'] as String,
         setType: setType,
         materialTitle: material.title,
+        materialId: material.id,
       );
     }
   }
@@ -594,7 +595,8 @@ class _ExtractedTextSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wordCount = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+    final wordCount =
+        text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -620,11 +622,13 @@ class _ExtractedTextSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
               child: Row(
                 children: [
-                  const Text('Extracted Text', style: AppTextStyles.headingSmall),
+                  const Text('Extracted Text',
+                      style: AppTextStyles.headingSmall),
                   const Spacer(),
                   Text(
                     '$wordCount words',
-                    style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+                    style: AppTextStyles.caption
+                        .copyWith(color: AppColors.textMuted),
                   ),
                 ],
               ),

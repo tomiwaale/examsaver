@@ -1,0 +1,538 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/constants/app_constants.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../models/challenge_models.dart';
+
+const _sessionSelect =
+    '*, challenger:challenger_id(display_name), opponent:opponent_id(display_name)';
+
+class ChallengeState {
+  final ChallengeSession? session;
+  final List<ChallengeQuestion> questions;
+  final Map<String, ChallengeAnswer> myAnswers;
+  final Map<String, ChallengeAnswer> opponentAnswers;
+  final bool loading;
+  final String? error;
+
+  const ChallengeState({
+    this.session,
+    this.questions = const [],
+    this.myAnswers = const {},
+    this.opponentAnswers = const {},
+    this.loading = false,
+    this.error,
+  });
+
+  ChallengeState copyWith({
+    ChallengeSession? session,
+    List<ChallengeQuestion>? questions,
+    Map<String, ChallengeAnswer>? myAnswers,
+    Map<String, ChallengeAnswer>? opponentAnswers,
+    bool? loading,
+    String? error,
+    bool clearError = false,
+  }) {
+    return ChallengeState(
+      session: session ?? this.session,
+      questions: questions ?? this.questions,
+      myAnswers: myAnswers ?? this.myAnswers,
+      opponentAnswers: opponentAnswers ?? this.opponentAnswers,
+      loading: loading ?? this.loading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+
+  int get myScore =>
+      myAnswers.values.fold(0, (sum, answer) => sum + answer.points);
+  int get opponentScore =>
+      opponentAnswers.values.fold(0, (sum, answer) => sum + answer.points);
+}
+
+class ChallengeNotifier extends StateNotifier<ChallengeState> {
+  ChallengeNotifier() : super(const ChallengeState());
+
+  RealtimeChannel? _channel;
+
+  SupabaseClient get _sb => Supabase.instance.client;
+
+  Future<String> createSession({
+    required String opponentId,
+    required int questionCount,
+    required int timePerQuestion,
+    String? topic,
+    String? materialId,
+    String? materialTitle,
+  }) async {
+    state = state.copyWith(loading: true, clearError: true);
+    String? sessionId;
+
+    try {
+      final me = _sb.auth.currentUser;
+      if (me == null) {
+        throw Exception('You need to be signed in to start a challenge.');
+      }
+
+      final row = await _sb
+          .from('challenge_sessions')
+          .insert({
+            'challenger_id': me.id,
+            'opponent_id': opponentId,
+            'topic': topic,
+            'material_id': materialId,
+            'material_title': materialTitle,
+            'question_count': questionCount,
+            'time_per_question': timePerQuestion,
+          })
+          .select(_sessionSelect)
+          .single();
+
+      final session =
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+      sessionId = session.id;
+
+      await _generateQuestions(session.id);
+      await _sendChallengeNotification(session.id);
+
+      state = state.copyWith(
+        session: session,
+        questions: const [],
+        myAnswers: const {},
+        opponentAnswers: const {},
+        loading: false,
+      );
+      return session.id;
+    } catch (e) {
+      if (sessionId != null) {
+        await _sb.from('challenge_sessions').delete().eq('id', sessionId);
+      }
+      state = state.copyWith(loading: false, error: e.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> _generateQuestions(String sessionId) async {
+    final session = _sb.auth.currentSession;
+    if (session == null) {
+      throw Exception('Missing auth session for challenge generation.');
+    }
+
+    final url = Uri.parse(
+        '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/challenges/generate');
+    final response = await http.post(
+      url,
+      headers: {
+        'Authorization': 'Bearer ${session.accessToken}',
+        'Content-Type': 'application/json',
+      },
+      body: json.encode({'session_id': sessionId}),
+    );
+
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Failed to generate challenge questions: ${response.body}');
+    }
+  }
+
+  Future<void> _sendChallengeNotification(String sessionId) async {
+    try {
+      final session = _sb.auth.currentSession;
+      if (session == null) return;
+
+      final url = Uri.parse(
+          '${AppConstants.supabaseUrl}/functions/v1/send-challenge-notification');
+      await http.post(
+        url,
+        headers: {
+          'Authorization': 'Bearer ${session.accessToken}',
+          'Content-Type': 'application/json',
+        },
+        body: json.encode({'session_id': sessionId}),
+      );
+    } catch (_) {
+      // Push delivery is best-effort. The invite still exists in-app.
+    }
+  }
+
+  Future<void> loadInvite(String sessionId) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await _expirePendingSessions();
+      final session = await _fetchSession(sessionId);
+      state = state.copyWith(
+        session: session,
+        questions: const [],
+        myAnswers: const {},
+        opponentAnswers: const {},
+        loading: false,
+      );
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+    }
+  }
+
+  Future<void> watchPendingSession(String sessionId) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await _expirePendingSessions();
+      final results = await Future.wait([
+        _fetchSession(sessionId),
+        _fetchQuestions(sessionId),
+      ]);
+
+      state = state.copyWith(
+        session: results[0] as ChallengeSession,
+        questions: results[1] as List<ChallengeQuestion>,
+        myAnswers: const {},
+        opponentAnswers: const {},
+        loading: false,
+      );
+
+      await unsubscribe();
+      _subscribe(sessionId, includeAnswers: false);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+    }
+  }
+
+  Future<void> loadLiveSession(String sessionId) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await _expirePendingSessions();
+      final results = await Future.wait([
+        _fetchSession(sessionId),
+        _fetchQuestions(sessionId),
+        _fetchAnswers(sessionId),
+      ]);
+
+      final session = results[0] as ChallengeSession;
+      final answers = results[2] as List<ChallengeAnswer>;
+
+      state = state.copyWith(
+        session: session,
+        questions: results[1] as List<ChallengeQuestion>,
+        myAnswers: _answersForCurrentUser(answers),
+        opponentAnswers: _answersForOpponent(answers),
+        loading: false,
+      );
+
+      await unsubscribe();
+      _subscribe(sessionId, includeAnswers: true);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+    }
+  }
+
+  Future<void> acceptChallenge(String sessionId) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await _expirePendingSessions();
+      final currentSession = await _fetchSession(sessionId);
+      if (currentSession.isExpired || currentSession.status == 'expired') {
+        throw Exception('This challenge invite has expired.');
+      }
+      if (currentSession.status == 'declined') {
+        throw Exception('This challenge was already declined.');
+      }
+
+      final now = DateTime.now().toUtc().toIso8601String();
+      final row = await _sb
+          .from('challenge_sessions')
+          .update({
+            'status': 'active',
+            'started_at': now,
+            'current_question_index': 0,
+          })
+          .eq('id', sessionId)
+          .eq('status', 'pending')
+          .select(_sessionSelect)
+          .single();
+
+      final session =
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+      final questions = await _fetchQuestions(sessionId);
+
+      state = state.copyWith(
+        session: session,
+        questions: questions,
+        myAnswers: const {},
+        opponentAnswers: const {},
+        loading: false,
+      );
+
+      await unsubscribe();
+      _subscribe(sessionId, includeAnswers: true);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> declineChallenge(String sessionId) async {
+    await _sb
+        .from('challenge_sessions')
+        .update({'status': 'declined'})
+        .eq('id', sessionId)
+        .eq('status', 'pending');
+  }
+
+  Future<void> submitAnswer({
+    required String sessionId,
+    required ChallengeQuestion question,
+    required int selectedIndex,
+    required int timeTakenMs,
+    required int timeLimitSeconds,
+  }) async {
+    final me = _sb.auth.currentUser;
+    if (me == null) {
+      throw Exception('You need to be signed in to answer a challenge.');
+    }
+    if (state.myAnswers.containsKey(question.id)) {
+      return;
+    }
+
+    final isCorrect = selectedIndex == question.correctIndex;
+    final points =
+        ChallengeAnswer.calcPoints(isCorrect, timeTakenMs, timeLimitSeconds);
+
+    await _sb.from('challenge_answers').insert({
+      'session_id': sessionId,
+      'question_id': question.id,
+      'user_id': me.id,
+      'selected_index': selectedIndex,
+      'is_correct': isCorrect,
+      'time_taken_ms': timeTakenMs,
+      'points': points,
+    });
+
+    final answer = ChallengeAnswer(
+      sessionId: sessionId,
+      questionId: question.id,
+      userId: me.id,
+      selectedIndex: selectedIndex,
+      isCorrect: isCorrect,
+      timeTakenMs: timeTakenMs,
+      points: points,
+    );
+
+    state = state.copyWith(
+      myAnswers: {...state.myAnswers, question.id: answer},
+    );
+
+    await completeSessionIfFinished(sessionId);
+  }
+
+  Future<void> refreshSession(String sessionId) async {
+    try {
+      final session = await _fetchSession(sessionId);
+      state = state.copyWith(session: session);
+    } catch (_) {
+      // Best-effort refresh only.
+    }
+  }
+
+  Future<void> completeSessionIfFinished(String sessionId) async {
+    final session = state.session;
+    if (session == null ||
+        session.status == 'completed' ||
+        session.status == 'expired') {
+      return;
+    }
+
+    final totalQuestions = state.questions.length;
+    final everyoneAnswered = totalQuestions > 0 &&
+        state.myAnswers.length >= totalQuestions &&
+        state.opponentAnswers.length >= totalQuestions;
+    final timedOut =
+        session.endAt != null && DateTime.now().toUtc().isAfter(session.endAt!);
+
+    if (!everyoneAnswered && !timedOut) return;
+
+    final updates = <String, dynamic>{
+      'status': 'completed',
+      'completed_at': DateTime.now().toUtc().toIso8601String(),
+      'current_question_index': totalQuestions,
+    };
+
+    final row = await _sb
+        .from('challenge_sessions')
+        .update(updates)
+        .eq('id', sessionId)
+        .eq('status', 'active')
+        .select(_sessionSelect)
+        .maybeSingle();
+
+    if (row != null) {
+      state = state.copyWith(
+        session:
+            ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map)),
+      );
+    } else {
+      await refreshSession(sessionId);
+    }
+  }
+
+  Future<void> unsubscribe() async {
+    if (_channel != null) {
+      await _channel!.unsubscribe();
+      _channel = null;
+    }
+  }
+
+  Future<void> reset() async {
+    await unsubscribe();
+    state = const ChallengeState();
+  }
+
+  Future<void> _expirePendingSessions() async {
+    try {
+      await _sb.rpc('expire_challenge_sessions');
+    } catch (_) {
+      // If the RPC is unavailable, the client still guards using expires_at.
+    }
+  }
+
+  Future<ChallengeSession> _fetchSession(String sessionId) async {
+    final row = await _sb
+        .from('challenge_sessions')
+        .select(_sessionSelect)
+        .eq('id', sessionId)
+        .single();
+    return ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+  }
+
+  Future<List<ChallengeQuestion>> _fetchQuestions(String sessionId) async {
+    final rows = await _sb
+        .from('challenge_questions')
+        .select()
+        .eq('session_id', sessionId)
+        .order('index');
+
+    return (rows as List)
+        .map((row) =>
+            ChallengeQuestion.fromJson(Map<String, dynamic>.from(row as Map)))
+        .toList();
+  }
+
+  Future<List<ChallengeAnswer>> _fetchAnswers(String sessionId) async {
+    final rows = await _sb
+        .from('challenge_answers')
+        .select()
+        .eq('session_id', sessionId);
+
+    return (rows as List)
+        .map((row) =>
+            ChallengeAnswer.fromJson(Map<String, dynamic>.from(row as Map)))
+        .toList();
+  }
+
+  Map<String, ChallengeAnswer> _answersForCurrentUser(
+      List<ChallengeAnswer> answers) {
+    final me = _sb.auth.currentUser?.id;
+    return {
+      for (final answer in answers)
+        if (answer.userId == me) answer.questionId: answer,
+    };
+  }
+
+  Map<String, ChallengeAnswer> _answersForOpponent(
+      List<ChallengeAnswer> answers) {
+    final me = _sb.auth.currentUser?.id;
+    return {
+      for (final answer in answers)
+        if (answer.userId != me) answer.questionId: answer,
+    };
+  }
+
+  void _subscribe(String sessionId, {required bool includeAnswers}) {
+    _channel = _sb.channel('challenge:$sessionId')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'challenge_sessions',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'id',
+          value: sessionId,
+        ),
+        callback: (payload) {
+          final updated = ChallengeSession.fromJson(
+            Map<String, dynamic>.from(payload.newRecord),
+          );
+          state = state.copyWith(session: updated);
+        },
+      );
+
+    if (includeAnswers) {
+      _channel!.onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'challenge_answers',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'session_id',
+          value: sessionId,
+        ),
+        callback: (payload) {
+          final answer = ChallengeAnswer.fromJson(
+            Map<String, dynamic>.from(payload.newRecord),
+          );
+          final me = _sb.auth.currentUser?.id;
+          if (answer.userId == me) {
+            state = state.copyWith(
+              myAnswers: {...state.myAnswers, answer.questionId: answer},
+            );
+            return;
+          }
+
+          state = state.copyWith(
+            opponentAnswers: {
+              ...state.opponentAnswers,
+              answer.questionId: answer,
+            },
+          );
+        },
+      );
+    }
+
+    _channel!.subscribe();
+  }
+
+  @override
+  void dispose() {
+    unsubscribe();
+    super.dispose();
+  }
+}
+
+final challengeProvider =
+    StateNotifierProvider<ChallengeNotifier, ChallengeState>(
+        (_) => ChallengeNotifier());
+
+final pendingChallengesProvider =
+    FutureProvider<List<ChallengeSession>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final client = Supabase.instance.client;
+  try {
+    await client.rpc('expire_challenge_sessions');
+  } catch (_) {}
+
+  final rows = await client
+      .from('challenge_sessions')
+      .select(_sessionSelect)
+      .eq('opponent_id', me.id)
+      .eq('status', 'pending')
+      .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+      .order('created_at', ascending: false);
+
+  return (rows as List)
+      .map((row) =>
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map)))
+      .toList();
+});

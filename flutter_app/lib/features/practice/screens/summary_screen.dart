@@ -64,6 +64,7 @@ class _SummaryBody extends ConsumerWidget {
       studySetId: studySetId,
       setType: 'summary',
       materialTitle: materialTitle,
+      materialId: params.materialId,
     );
   }
 

@@ -231,6 +231,47 @@ def _generation_rules(
     return "Generation requirements:\n- " + "\n- ".join(rules)
 
 
+async def generate_mcqs_from_topic(topic: str, count: int) -> list[dict]:
+    """Generate MCQs from a free-text topic (no source document)."""
+    prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
+
+Return ONLY valid JSON in this exact format:
+{{
+  "questions": [
+    {{
+      "question": "...",
+      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
+      "correct_index": 0,
+      "explanation": "..."
+    }}
+  ]
+}}
+
+Make questions clear, factual, and educational. Vary difficulty slightly across questions."""
+
+    t0 = time.monotonic()
+    response = await _client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.7,
+    )
+    elapsed = time.monotonic() - t0
+    raw = response.choices[0].message.content or "{}"
+    data = json.loads(raw)
+    questions = data.get("questions", [])
+
+    tokens_used = response.usage.total_tokens if response.usage else 0
+    log_ai_call(
+        action_type="challenge_topic_mcq",
+        model="gpt-4o-mini",
+        tokens_used=tokens_used,
+        duration_ms=int(elapsed * 1000),
+        material_id=None,
+    )
+    return questions
+
+
 def _difficulty_rule(difficulty: Difficulty, kind: str) -> str:
     if difficulty == "basic":
         return ""

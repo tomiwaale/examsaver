@@ -37,21 +37,24 @@ logger = logging.getLogger(__name__)
 @lru_cache(maxsize=1)
 def _get_fcm_app():
     """Initialise Firebase Admin SDK once and return the messaging module."""
+    import json
     import firebase_admin
     from firebase_admin import credentials, messaging
 
-    creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "./firebase-service-account.json")
-
-    if not os.path.exists(creds_path):
-        raise FileNotFoundError(
-            f"Firebase credentials not found at '{creds_path}'. "
-            "Download the service-account JSON from Firebase Console → "
-            "Project Settings → Service Accounts → Generate new private key, "
-            "then set FIREBASE_CREDENTIALS_PATH in your .env file."
-        )
-
     if not firebase_admin._apps:
-        cred = credentials.Certificate(creds_path)
+        # Prefer inline JSON (for Railway / any cloud host that can't mount files)
+        creds_json = os.getenv("FIREBASE_CREDENTIALS_JSON")
+        if creds_json:
+            cred = credentials.Certificate(json.loads(creds_json))
+        else:
+            creds_path = os.getenv("FIREBASE_CREDENTIALS_PATH", "./firebase-service-account.json")
+            if not os.path.exists(creds_path):
+                raise FileNotFoundError(
+                    f"Firebase credentials not found at '{creds_path}'. "
+                    "Set FIREBASE_CREDENTIALS_JSON (full JSON string) or "
+                    "FIREBASE_CREDENTIALS_PATH in your environment."
+                )
+            cred = credentials.Certificate(creds_path)
         firebase_admin.initialize_app(cred)
 
     return messaging

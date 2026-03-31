@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class AppConstants {
   AppConstants._();
 
@@ -12,17 +14,37 @@ class AppConstants {
 
   // Backend API
   // Defaults:
-  // - Debug + Release:   https://giving-courtesy-production.up.railway.app
+  // - Debug Android emulator: http://10.0.2.2:8000
+  // - Debug iOS/macOS/Linux/Windows: http://127.0.0.1:8000
+  // - Release: https://giving-courtesy-production.up.railway.app
   //
   // Override anytime with:
   // flutter run --dart-define=API_BASE_URL=http://<your-machine-local-ip>:8000
   // flutter run --dart-define=API_BASE_URL=https://giving-courtesy-production.up.railway.app
   static const String _liveApiBaseUrl =
       'https://giving-courtesy-production.up.railway.app';
-  static const String apiBaseUrl = String.fromEnvironment(
+  static const String _overrideApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: _liveApiBaseUrl,
+    defaultValue: '',
   );
+  static String get apiBaseUrl {
+    if (_overrideApiBaseUrl.isNotEmpty) return _overrideApiBaseUrl;
+    if (!kDebugMode) return _liveApiBaseUrl;
+    if (kIsWeb) return 'http://127.0.0.1:8000';
+
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'http://10.0.2.2:8000';
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+      case TargetPlatform.linux:
+      case TargetPlatform.windows:
+        return 'http://127.0.0.1:8000';
+      case TargetPlatform.fuchsia:
+        return 'http://127.0.0.1:8000';
+    }
+  }
+
   static const String apiVersion = '/api/v1';
 
   // Supabase Storage buckets
@@ -31,7 +53,7 @@ class AppConstants {
 
   // Spaced Repetition — SM-2 intervals (in days)
   static const Map<String, int> srIntervals = {
-    'again': 0,   // < 1 min — re-queued immediately
+    'again': 0, // < 1 min — re-queued immediately
     'hard': 1,
     'good': 3,
     'easy': 7,

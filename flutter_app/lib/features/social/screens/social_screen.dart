@@ -5,6 +5,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../challenge/models/challenge_models.dart';
+import '../../challenge/providers/challenge_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
@@ -33,9 +35,12 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
   }
 
   void _shareInvite(BuildContext context) {
-    Share.share(
-      'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
-      subject: 'Join me on Quizify',
+    SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
+        subject: 'Join me on Quizify',
+      ),
     );
   }
 
@@ -431,7 +436,8 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                   )
                 : null,
           ),
-          onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+          onChanged: (v) =>
+              setState(() => _searchQuery = v.trim().toLowerCase()),
         ),
 
         // ── Search results ───────────────────────────────────────────────
@@ -556,9 +562,12 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                     style: TextStyle(color: AppColors.textSecondary)),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
-                  onPressed: () => Share.share(
-                    'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
-                    subject: 'Join me on Quizify',
+                  onPressed: () => SharePlus.instance.share(
+                    ShareParams(
+                      text:
+                          'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
+                      subject: 'Join me on Quizify',
+                    ),
                   ),
                   icon: const Icon(Icons.share_rounded, size: 18),
                   label: const Text('Invite Friends'),
@@ -624,6 +633,8 @@ class _SuggestedUserCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inProgress = isFollowingInProgress(user.id, ref);
+    final followingIds = ref.watch(followingIdsProvider).valueOrNull ?? {};
+    final isFollowing = followingIds.contains(user.id);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -673,25 +684,35 @@ class _SuggestedUserCard extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           SizedBox(
-            width: 80,
+            width: 88,
             child: ElevatedButton(
-              onPressed: inProgress ? null : () => followUser(user.id, ref),
+              onPressed: inProgress
+                  ? null
+                  : () => isFollowing
+                      ? unfollowUser(user.id, ref)
+                      : followUser(user.id, ref),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor:
+                    isFollowing ? AppColors.surfaceVariant : AppColors.primary,
+                foregroundColor:
+                    isFollowing ? AppColors.textSecondary : Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 textStyle: AppTextStyles.labelMedium,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),
               ),
               child: inProgress
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                        strokeWidth: 2,
+                        color: isFollowing
+                            ? AppColors.textSecondary
+                            : Colors.white,
+                      ),
                     )
-                  : const Text('Follow'),
+                  : Text(isFollowing ? 'Unfollow' : 'Follow'),
             ),
           ),
         ],
@@ -706,6 +727,7 @@ class _SharedTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inboxAsync = ref.watch(inboxProvider);
+    final challengesAsync = ref.watch(pendingChallengesProvider);
 
     return inboxAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -715,34 +737,140 @@ class _SharedTab extends ConsumerWidget {
                 .copyWith(color: AppColors.textSecondary)),
       ),
       data: (items) {
-        if (items.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.share_outlined,
-                    color: AppColors.textMuted, size: 48),
-                SizedBox(height: 12),
-                Text('No shared sets yet.',
-                    style: TextStyle(color: AppColors.textSecondary)),
-                SizedBox(height: 6),
-                Text(
-                  'When a mutual friend shares flashcards or a quiz,\nit will appear here.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+        return challengesAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: Text('Error: $e',
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary)),
+          ),
+          data: (challenges) {
+            if (items.isEmpty && challenges.isEmpty) {
+              return const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.share_outlined,
+                        color: AppColors.textMuted, size: 48),
+                    SizedBox(height: 12),
+                    Text('No shared sets yet.',
+                        style: TextStyle(color: AppColors.textSecondary)),
+                    SizedBox(height: 6),
+                    Text(
+                      'Challenges and shared study sets from friends will appear here.',
+                      textAlign: TextAlign.center,
+                      style:
+                          TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          );
-        }
+              );
+            }
 
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: items.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (ctx, i) => _SharedItemCard(item: items[i]),
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (challenges.isNotEmpty) ...[
+                  const Text('Live Challenges',
+                      style: AppTextStyles.headingSmall),
+                  const SizedBox(height: 12),
+                  ...challenges.map(
+                    (challenge) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _PendingChallengeCard(challenge: challenge),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (items.isNotEmpty) ...[
+                  const Text('Shared Sets', style: AppTextStyles.headingSmall),
+                  const SizedBox(height: 12),
+                  ...items.map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _SharedItemCard(item: item),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         );
       },
+    );
+  }
+}
+
+class _PendingChallengeCard extends StatelessWidget {
+  final ChallengeSession challenge;
+
+  const _PendingChallengeCard({required this.challenge});
+
+  @override
+  Widget build(BuildContext context) {
+    final secondsLeft = challenge.expiresAt
+        .difference(DateTime.now().toUtc())
+        .inSeconds
+        .clamp(0, 240);
+
+    return GestureDetector(
+      onTap: () => context.push('/challenge/invite/${challenge.id}'),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.warning.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.warning.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.warning.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.bolt_rounded,
+                color: AppColors.warning,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    challenge.displayTopic,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.labelLarge,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${challenge.challengerName ?? 'A friend'} challenged you · ${challenge.questionCount} questions · ${challenge.timePerQuestion}s each',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Expires in ${_formatSeconds(secondsLeft)}',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.warning,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                color: AppColors.textMuted, size: 20),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -899,4 +1027,11 @@ class _ErrorBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatSeconds(int seconds) {
+  final safe = seconds < 0 ? 0 : seconds;
+  final minutes = safe ~/ 60;
+  final remainder = safe % 60;
+  return '$minutes:${remainder.toString().padLeft(2, '0')}';
 }

@@ -62,9 +62,18 @@ async def get_current_user(
             user_response = await sb.auth.get_user(token)
             user = user_response.user if user_response else None
         except Exception as exc:
+            detail = "Invalid token"
+            if _looks_like_backend_config_error(exc):
+                detail = (
+                    "Backend auth is misconfigured. "
+                    "Check SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and "
+                    "SUPABASE_JWT_SECRET in backend/.env."
+                )
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Invalid token: {exc}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
+                if detail != "Invalid token"
+                else status.HTTP_401_UNAUTHORIZED,
+                detail=detail,
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
@@ -92,4 +101,19 @@ async def get_current_user(
         id=user_id,
         email=payload.get("email"),
         role=payload.get("role", "authenticated"),
+    )
+
+
+def _looks_like_backend_config_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "your_project",
+            "your_service_role_key",
+            "invalid url",
+            "name or service not known",
+            "nodename nor servname provided",
+            "temporary failure in name resolution",
+        )
     )

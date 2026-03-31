@@ -588,6 +588,7 @@ class QuizResultScreen extends ConsumerWidget {
       studySetId: studySetId,
       setType: config.setType,
       materialTitle: materialTitle,
+      materialId: config.materialId,
       initialShareKind: shareKind,
     );
   }

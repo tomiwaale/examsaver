@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../providers/share_provider.dart';
+import '../providers/social_provider.dart';
 
 /// Shows a bottom sheet to share a study set with a mutual follower.
 ///
@@ -12,6 +14,7 @@ Future<void> showShareBottomSheet({
   required String studySetId,
   required String setType,
   required String materialTitle,
+  String? materialId,
   String initialShareKind = 'share',
 }) async {
   await showModalBottomSheet(
@@ -22,6 +25,7 @@ Future<void> showShareBottomSheet({
       studySetId: studySetId,
       setType: setType,
       materialTitle: materialTitle,
+      materialId: materialId,
       initialShareKind: initialShareKind,
     ),
   );
@@ -31,12 +35,14 @@ class _ShareSheet extends ConsumerStatefulWidget {
   final String studySetId;
   final String setType;
   final String materialTitle;
+  final String? materialId;
   final String initialShareKind;
 
   const _ShareSheet({
     required this.studySetId,
     required this.setType,
     required this.materialTitle,
+    this.materialId,
     required this.initialShareKind,
   });
 
@@ -47,6 +53,7 @@ class _ShareSheet extends ConsumerStatefulWidget {
 class _ShareSheetState extends ConsumerState<_ShareSheet> {
   final _messageCtrl = TextEditingController();
   String? _selectedUserId;
+  String? _selectedUserName;
   late String _shareKind;
   bool _sending = false;
 
@@ -105,28 +112,44 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
     if (_selectedUserId == null) return;
     setState(() => _sending = true);
     try {
-      await sendShare(
-        recipientId: _selectedUserId!,
-        studySetId: widget.studySetId,
-        setType: widget.setType,
-        shareKind: _shareKind,
-        materialTitle: widget.materialTitle,
-        message:
-            _messageCtrl.text.trim().isEmpty ? null : _messageCtrl.text.trim(),
-      );
-      if (mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _shareKind == 'challenge'
-                  ? 'Challenge sent successfully!'
-                  : 'Shared successfully!',
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
+      if (_shareKind == 'challenge') {
+        final materialId = widget.materialId;
+        if (materialId == null || materialId.isEmpty) {
+          throw Exception('This challenge needs a source material.');
+        }
+        if (mounted) {
+          Navigator.of(context).pop();
+          context.push(
+            '/challenge/setup'
+            '?opponentId=${_selectedUserId!}'
+            '&opponentName=${Uri.encodeComponent(_selectedUserName ?? 'Friend')}'
+            '&materialId=$materialId'
+            '&materialTitle=${Uri.encodeComponent(widget.materialTitle)}',
+          );
+        }
+      } else {
+        await sendShare(
+          recipientId: _selectedUserId!,
+          studySetId: widget.studySetId,
+          setType: widget.setType,
+          shareKind: _shareKind,
+          materialTitle: widget.materialTitle,
+          message: _messageCtrl.text.trim().isEmpty
+              ? null
+              : _messageCtrl.text.trim(),
         );
+      }
+      if (mounted) {
+        if (_shareKind != 'challenge') {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Shared successfully!'),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -145,7 +168,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final mutualsAsync = ref.watch(mutualFollowersProvider);
+    final mutualsAsync = ref.watch(followingUsersProvider);
     final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
 
     return Container(
@@ -237,7 +260,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
           const Text('SEND TO', style: AppTextStyles.overline),
           const SizedBox(height: 10),
 
-          // Mutual followers list
+          // People you follow
           mutualsAsync.when(
             loading: () => const Center(
               child: Padding(
@@ -263,7 +286,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'You need mutual followers to share. Follow someone back to unlock sharing.',
+                          'Follow someone to share or challenge them.',
                           style: AppTextStyles.bodySmall
                               .copyWith(color: AppColors.textSecondary),
                         ),
@@ -283,7 +306,10 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                     final u = mutuals[i];
                     final selected = _selectedUserId == u.id;
                     return GestureDetector(
-                      onTap: () => setState(() => _selectedUserId = u.id),
+                      onTap: () => setState(() {
+                        _selectedUserId = u.id;
+                        _selectedUserName = u.displayName;
+                      }),
                       child: Column(
                         children: [
                           AnimatedContainer(
@@ -394,7 +420,11 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : Text(_shareKind == 'challenge' ? 'Send Challenge' : 'Send'),
+                  : Text(
+                      _shareKind == 'challenge'
+                          ? 'Continue to Challenge'
+                          : 'Send',
+                    ),
             ),
           ),
         ],

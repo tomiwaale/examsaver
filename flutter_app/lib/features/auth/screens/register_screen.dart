@@ -54,15 +54,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             email: _emailCtrl.text.trim(),
             password: _passwordCtrl.text,
             displayName: _nameCtrl.text.trim(),
-            phone: phone.isNotEmpty ? phone : null,
+            phone: phone,
             username: username.isNotEmpty ? username : null,
           );
-      // If phone was entered, navigate to verification screen
-      if (mounted && phone.isNotEmpty) {
+      if (mounted) {
         context.push(
             '${AppRoutes.phoneVerify}?phone=${Uri.encodeComponent(phone)}');
       }
-      // Otherwise router redirect guard handles navigation to home
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -185,13 +183,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
-                    labelText: 'Phone Number (optional)',
+                    labelText: 'Phone Number',
                     hintText: '+1 555 000 0000',
                     prefixIcon: Icon(Icons.phone_outlined),
                     helperText: 'Used for account verification & friend discovery',
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return null;
+                    if (v == null || v.trim().isEmpty) return 'Enter your phone number';
                     if (v.trim().length < 7) return 'Enter a valid phone number';
                     return null;
                   },
