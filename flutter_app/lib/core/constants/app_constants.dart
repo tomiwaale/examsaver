@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 class AppConstants {
   AppConstants._();
 
@@ -14,18 +12,16 @@ class AppConstants {
 
   // Backend API
   // Defaults:
-  // - Debug:             http://10.0.2.2:8000
-  // - Release:           https://giving-courtesy-production.up.railway.app
+  // - Debug + Release:   https://giving-courtesy-production.up.railway.app
   //
   // Override anytime with:
   // flutter run --dart-define=API_BASE_URL=http://<your-machine-local-ip>:8000
   // flutter run --dart-define=API_BASE_URL=https://giving-courtesy-production.up.railway.app
-  static const String _localApiBaseUrl = 'http://10.0.2.2:8000';
   static const String _liveApiBaseUrl =
       'https://giving-courtesy-production.up.railway.app';
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: kReleaseMode ? _liveApiBaseUrl : _localApiBaseUrl,
+    defaultValue: _liveApiBaseUrl,
   );
   static const String apiVersion = '/api/v1';
 

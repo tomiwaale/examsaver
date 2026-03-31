@@ -76,21 +76,20 @@ flutter run
 
 Backend URL behavior:
 
-- Debug builds default to local backend: `http://10.0.2.2:8000`
-- Release builds default to live backend: `https://giving-courtesy-production.up.railway.app`
-- Override either one with `--dart-define=API_BASE_URL=...`
+- Debug and release builds default to the live Railway backend: `https://giving-courtesy-production.up.railway.app`
+- Override anytime with `--dart-define=API_BASE_URL=...`
 
 Examples:
 
 ```bash
-# Android emulator -> local backend
-flutter run
-
-# Physical device -> local backend on your laptop IP
+# Android emulator or physical device -> local backend on your laptop IP
 flutter run --dart-define=API_BASE_URL=http://192.168.1.100:8000
 
-# Use live Railway backend
+# Use live Railway backend explicitly
 flutter run --dart-define=API_BASE_URL=https://giving-courtesy-production.up.railway.app
+
+# Default behavior now also uses live Railway
+flutter run
 
 # Release build using live backend
 flutter build apk
