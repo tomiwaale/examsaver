@@ -62,10 +62,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (client == null) return;
       final session = client.auth.currentSession;
       state = AuthState(user: session?.user);
+      if (session?.user != null) {
+        unawaited(NotificationService.syncTokenForCurrentUser());
+      }
       client.auth.onAuthStateChange.listen((data) {
         // Preserve pendingPhone so a mid-signup auth event doesn't clear it
         // and trigger the router redirect before we reach the verify screen.
         state = state.copyWith(user: data.session?.user, loading: false);
+        if (data.session?.user != null) {
+          unawaited(NotificationService.syncTokenForCurrentUser());
+        }
       });
     } catch (e) {
       debugPrint('[AuthNotifier] init error: $e');
@@ -102,8 +108,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         if (username != null && username.isNotEmpty) {
           await client
               .from('profiles')
-              .update({'username': username.trim()})
-              .eq('id', res.user!.id);
+              .update({'username': username.trim()}).eq('id', res.user!.id);
         }
         await NotificationService.requestPermission();
         await NotificationService.registerToken();

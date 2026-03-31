@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/challenge_models.dart';
 
@@ -512,6 +515,85 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
 final challengeProvider =
     StateNotifierProvider<ChallengeNotifier, ChallengeState>(
         (_) => ChallengeNotifier());
+
+final challengeInviteSyncProvider = Provider<void>((ref) {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return;
+
+  final client = Supabase.instance.client;
+  final channel = client.channel('challenge-invite-sync:${me.id}')
+    ..onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'challenge_sessions',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'opponent_id',
+        value: me.id,
+      ),
+      callback: (payload) {
+        final session = ChallengeSession.fromJson(
+          Map<String, dynamic>.from(payload.newRecord),
+        );
+        if (session.status == 'pending' && !session.isExpired) {
+          unawaited(_showChallengeInviteBanner(client, session.id));
+        }
+        ref.invalidate(pendingChallengesProvider);
+      },
+    )
+    ..onPostgresChanges(
+      event: PostgresChangeEvent.update,
+      schema: 'public',
+      table: 'challenge_sessions',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'opponent_id',
+        value: me.id,
+      ),
+      callback: (_) {
+        ref.invalidate(pendingChallengesProvider);
+      },
+    )
+    ..subscribe();
+
+  ref.onDispose(() {
+    unawaited(channel.unsubscribe());
+  });
+});
+
+Future<void> _showChallengeInviteBanner(
+  SupabaseClient client,
+  String sessionId,
+) async {
+  ChallengeSession? session;
+
+  try {
+    final row = await client
+        .from('challenge_sessions')
+        .select(_sessionSelect)
+        .eq('id', sessionId)
+        .maybeSingle();
+    if (row != null) {
+      session =
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+  } catch (_) {
+    // If the relational fetch fails, we'll quietly skip the richer banner.
+  }
+
+  if (session == null || session.status != 'pending' || session.isExpired) {
+    return;
+  }
+
+  final challengerName = session.challengerName ?? 'Someone';
+  NotificationService.showInAppBanner(
+    title: '$challengerName challenged you',
+    body:
+        '${session.questionCount} questions on ${session.displayTopic} · ${session.timePerQuestion}s each',
+    route: '/challenge/invite/${session.id}',
+    icon: Icons.bolt_rounded,
+  );
+}
 
 final pendingChallengesProvider =
     FutureProvider<List<ChallengeSession>>((ref) async {

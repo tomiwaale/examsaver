@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../theme/app_colors.dart';
 import 'haptic_service.dart';
 import 'notification_copy.dart';
 
@@ -38,8 +41,10 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 class NotificationService {
   NotificationService._();
 
+  static final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   static final _localNotifications = FlutterLocalNotificationsPlugin();
   static final _fcm = FirebaseMessaging.instance;
+  static StreamSubscription<String>? _tokenRefreshSubscription;
   static void Function(String route)? _routeHandler;
   static String? _pendingRoute;
 
@@ -139,6 +144,11 @@ class NotificationService {
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       _dispatchRoute(message.data['route'] as String?);
+    });
+
+    await _tokenRefreshSubscription?.cancel();
+    _tokenRefreshSubscription = _fcm.onTokenRefresh.listen((token) {
+      unawaited(_persistToken(token));
     });
 
     final initialMessage = await _fcm.getInitialMessage();
@@ -335,22 +345,105 @@ class NotificationService {
       final token = await _fcm.getToken();
       if (token == null) return null;
 
-      final userId = Supabase.instance.client.auth.currentUser?.id;
-      if (userId == null) return token;
-
-      await Supabase.instance.client.from('device_tokens').upsert({
-        'user_id': userId,
-        'token': token,
-        'platform': Platform.isAndroid ? 'android' : 'ios',
-        'updated_at': DateTime.now().toIso8601String(),
-      }, onConflict: 'user_id, token');
-
+      await _persistToken(token);
       debugPrint('[FCM] Token registered: ${token.substring(0, 20)}...');
       return token;
     } catch (e) {
       debugPrint('[FCM] Token registration failed: $e');
       return null;
     }
+  }
+
+  static Future<void> _persistToken(String token) async {
+    if (token.isEmpty) return;
+
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    await Supabase.instance.client.from('device_tokens').upsert({
+      'user_id': userId,
+      'token': token,
+      'platform': Platform.isAndroid ? 'android' : 'ios',
+      'updated_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'user_id, token');
+  }
+
+  static Future<void> syncTokenForCurrentUser() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      await registerToken();
+    } catch (e) {
+      debugPrint('[FCM] Token sync failed: $e');
+    }
+  }
+
+  static void showInAppBanner({
+    required String title,
+    required String body,
+    String? route,
+    String actionLabel = 'Open',
+    IconData? icon,
+  }) {
+    final messenger = scaffoldMessengerKey.currentState;
+    if (messenger == null) return;
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          duration: const Duration(seconds: 6),
+          backgroundColor: AppColors.textPrimary,
+          content: Row(
+            children: [
+              if (icon != null) ...[
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: AppColors.warning, size: 22),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: route == null || route.isEmpty
+              ? null
+              : SnackBarAction(
+                  label: actionLabel,
+                  onPressed: () => _dispatchRoute(route),
+                ),
+        ),
+      );
   }
 
   static Future<void> removeToken() async {
