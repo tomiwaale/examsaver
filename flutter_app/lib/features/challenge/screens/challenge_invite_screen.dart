@@ -139,8 +139,7 @@ class _InviteBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final challengerName = session.challengerName ?? 'Your friend';
-    final remaining = session.expiresAt.difference(DateTime.now().toUtc());
-    final secondsLeft = remaining.inSeconds.clamp(0, 240);
+    final secondsLeft = session.secondsUntilExpiry ?? 240;
     final expired = session.isExpired;
 
     return SafeArea(
@@ -184,7 +183,7 @@ class _InviteBody extends StatelessWidget {
                   Text(
                     expired
                         ? 'This invite expired before it was accepted.'
-                        : 'Open the duel, answer at the same time, and race for the higher score.',
+                        : 'The 4-minute accept window starts as soon as you open the invite. Jump in and race for the higher score.',
                     style: AppTextStyles.bodyMedium.copyWith(
                       color: Colors.white.withValues(alpha: 0.92),
                     ),
@@ -213,9 +212,9 @@ class _InviteBody extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _StatTile(
-                    label: 'Timer',
-                    value: '${session.timePerQuestion}s',
-                    icon: Icons.timer_outlined,
+                    label: 'Accept Window',
+                    value: expired ? 'Closed' : _formatSeconds(secondsLeft),
+                    icon: Icons.hourglass_top_rounded,
                   ),
                 ),
               ],

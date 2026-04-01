@@ -165,7 +165,10 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
     state = state.copyWith(loading: true, clearError: true);
     try {
       await _expirePendingSessions();
-      final session = await _fetchSession(sessionId);
+      var session = await _fetchSession(sessionId);
+      if (session.status == 'pending' && !session.isExpired) {
+        session = await _markInviteSeen(sessionId);
+      }
       state = state.copyWith(
         session: session,
         questions: const [],
@@ -173,6 +176,8 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
         opponentAnswers: const {},
         loading: false,
       );
+      await unsubscribe();
+      _subscribe(sessionId, includeAnswers: false);
     } catch (e) {
       state = state.copyWith(loading: false, error: e.toString());
     }
@@ -389,6 +394,23 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
   Future<void> reset() async {
     await unsubscribe();
     state = const ChallengeState();
+  }
+
+  Future<ChallengeSession> _markInviteSeen(String sessionId) async {
+    final me = _sb.auth.currentUser;
+    if (me == null) {
+      return _fetchSession(sessionId);
+    }
+
+    try {
+      await _sb.rpc('mark_challenge_invite_seen', params: {
+        'p_session_id': sessionId,
+      });
+    } catch (_) {
+      // Fallback to the freshly fetched session below.
+    }
+
+    return _fetchSession(sessionId);
   }
 
   Future<void> _expirePendingSessions() async {
@@ -610,11 +632,11 @@ final pendingChallengesProvider =
       .select(_sessionSelect)
       .eq('opponent_id', me.id)
       .eq('status', 'pending')
-      .gt('expires_at', DateTime.now().toUtc().toIso8601String())
       .order('created_at', ascending: false);
 
   return (rows as List)
       .map((row) =>
           ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map)))
+      .where((session) => !session.isExpired)
       .toList();
 });

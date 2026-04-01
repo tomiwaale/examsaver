@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -44,6 +45,12 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
     ),
   ];
 
+  Future<void> _skipToLogin() async {
+    await OnboardingService.markCompleted();
+    if (!mounted) return;
+    context.go(AppRoutes.login);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -64,6 +71,13 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
                   ),
                   Text('25%', style: AppTextStyles.overline),
                 ],
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _skipToLogin,
+                  child: const Text('Already have an account? Sign in'),
+                ),
               ),
               const SizedBox(height: 8),
               ClipRRect(
@@ -106,9 +120,8 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
                               : AppColors.surface,
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: selected
-                                ? AppColors.primary
-                                : AppColors.border,
+                            color:
+                                selected ? AppColors.primary : AppColors.border,
                             width: selected ? 2 : 1,
                           ),
                         ),
@@ -128,11 +141,12 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(g.title, style: AppTextStyles.headingSmall),
+                                  Text(g.title,
+                                      style: AppTextStyles.headingSmall),
                                   const SizedBox(height: 4),
                                   Text(g.subtitle,
-                                      style: AppTextStyles.bodySmall
-                                          .copyWith(color: AppColors.textSecondary)),
+                                      style: AppTextStyles.bodySmall.copyWith(
+                                          color: AppColors.textSecondary)),
                                 ],
                               ),
                             ),

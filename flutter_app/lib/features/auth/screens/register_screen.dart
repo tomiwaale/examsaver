@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -57,6 +58,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             phone: phone,
             username: username.isNotEmpty ? username : null,
           );
+      await OnboardingService.markCompleted();
       if (mounted) {
         context.push(
             '${AppRoutes.phoneVerify}?phone=${Uri.encodeComponent(phone)}');
@@ -105,11 +107,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                 ),
                 const SizedBox(height: 36),
-                const Text('Create your\naccount', style: AppTextStyles.displayMedium),
+                const Text('Create your\naccount',
+                    style: AppTextStyles.displayMedium),
                 const SizedBox(height: 8),
                 Text(
                   'Join thousands of students levelling up their study game.',
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                  style: AppTextStyles.bodyMedium
+                      .copyWith(color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 36),
                 // Name
@@ -134,12 +138,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Username',
                     prefixIcon: Icon(Icons.alternate_email_rounded),
-                    helperText: '3–20 characters, letters, numbers, underscores',
+                    helperText:
+                        '3–20 characters, letters, numbers, underscores',
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Choose a username';
-                    if (v.trim().length < 3) return 'At least 3 characters';
-                    if (v.trim().length > 20) return 'Max 20 characters';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Choose a username';
+                    }
+                    if (v.trim().length < 3) {
+                      return 'At least 3 characters';
+                    }
+                    if (v.trim().length > 20) {
+                      return 'Max 20 characters';
+                    }
                     if (!RegExp(r'^[a-z0-9_]+$').hasMatch(v.trim())) {
                       return 'Only lowercase letters, numbers, underscores';
                     }
@@ -155,8 +166,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     labelText: 'Email Address',
                     prefixIcon: Icon(Icons.email_outlined),
                   ),
-                  validator: (v) =>
-                      v != null && v.contains('@') ? null : 'Enter a valid email',
+                  validator: (v) => v != null && v.contains('@')
+                      ? null
+                      : 'Enter a valid email',
                 ),
                 const SizedBox(height: 16),
                 // Password
@@ -168,7 +180,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        _obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                         color: AppColors.textMuted,
                       ),
                       onPressed: () => setState(() => _obscure = !_obscure),
@@ -186,11 +200,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     labelText: 'Phone Number',
                     hintText: '+1 555 000 0000',
                     prefixIcon: Icon(Icons.phone_outlined),
-                    helperText: 'Used for account verification & friend discovery',
+                    helperText:
+                        'Used for account verification & friend discovery',
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Enter your phone number';
-                    if (v.trim().length < 7) return 'Enter a valid phone number';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Enter your phone number';
+                    }
+                    if (v.trim().length < 7) {
+                      return 'Enter a valid phone number';
+                    }
                     return null;
                   },
                 ),
@@ -206,8 +225,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   children: [
                     Text(
                       'Already have an account? ',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textSecondary),
+                      style: AppTextStyles.bodyMedium
+                          .copyWith(color: AppColors.textSecondary),
                     ),
                     GestureDetector(
                       onTap: () => context.go(AppRoutes.login),

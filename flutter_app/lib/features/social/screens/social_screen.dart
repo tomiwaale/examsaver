@@ -808,10 +808,7 @@ class _PendingChallengeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondsLeft = challenge.expiresAt
-        .difference(DateTime.now().toUtc())
-        .inSeconds
-        .clamp(0, 240);
+    final secondsLeft = challenge.secondsUntilExpiry;
 
     return GestureDetector(
       onTap: () => context.push('/challenge/invite/${challenge.id}'),
@@ -856,7 +853,9 @@ class _PendingChallengeCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Expires in ${_formatSeconds(secondsLeft)}',
+                    secondsLeft == null
+                        ? 'Tap to open. Your 4-minute accept window starts then.'
+                        : 'Expires in ${_formatSeconds(secondsLeft)}',
                     style: AppTextStyles.bodySmall.copyWith(
                       color: AppColors.warning,
                       fontWeight: FontWeight.w700,

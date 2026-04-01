@@ -95,10 +95,7 @@ class _PendingBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final opponentName = session.opponentName ?? 'your friend';
-    final secondsLeft = session.expiresAt
-        .difference(DateTime.now().toUtc())
-        .inSeconds
-        .clamp(0, 240);
+    final secondsLeft = session.secondsUntilExpiry;
 
     final (headline, detail, accent) = switch (session.status) {
       'active' => (
@@ -113,12 +110,17 @@ class _PendingBody extends StatelessWidget {
         ),
       'expired' => (
           'Invite expired',
-          'The invite timed out after 4 minutes.',
+          'They opened the invite, but the 4-minute accept window ran out.',
           AppColors.error
+        ),
+      _ when !session.hasBeenSeen => (
+          'Waiting for $opponentName',
+          'We\'re still nudging them. Their 4-minute accept window starts the moment they open the invite.',
+          AppColors.warning
         ),
       _ => (
           'Waiting for $opponentName',
-          'They have ${_formatSeconds(secondsLeft)} left to accept the challenge.',
+          'They have ${_formatSeconds(secondsLeft ?? 0)} left to accept the challenge.',
           AppColors.warning
         ),
     };
@@ -196,7 +198,7 @@ class _PendingBody extends StatelessWidget {
 
 class _PendingStatRow extends StatelessWidget {
   final ChallengeSession session;
-  final int secondsLeft;
+  final int? secondsLeft;
 
   const _PendingStatRow({
     required this.session,
@@ -219,11 +221,15 @@ class _PendingStatRow extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: _PendingStatTile(
-            label: session.status == 'pending' ? 'Expiry' : 'Timer',
+            label: session.status == 'pending' ? 'Window' : 'Timer',
             value: session.status == 'pending'
-                ? _formatSeconds(secondsLeft)
+                ? (secondsLeft == null
+                    ? 'Starts on open'
+                    : _formatSeconds(secondsLeft!))
                 : '${session.timePerQuestion}s',
-            icon: Icons.timer_outlined,
+            icon: session.status == 'pending' && secondsLeft == null
+                ? Icons.visibility_outlined
+                : Icons.timer_outlined,
           ),
         ),
       ],

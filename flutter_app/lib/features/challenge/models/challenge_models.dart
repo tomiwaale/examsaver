@@ -11,10 +11,13 @@ class ChallengeSession {
   final int timePerQuestion;
   final String status; // pending | active | completed | expired | declined
   final int currentQuestionIndex;
+  final DateTime? seenAt;
   final DateTime? startedAt;
-  final DateTime expiresAt;
+  final DateTime? expiresAt;
   final DateTime? completedAt;
   final DateTime createdAt;
+  final int notificationAttempts;
+  final DateTime? lastNotificationAttemptAt;
 
   const ChallengeSession({
     required this.id,
@@ -29,10 +32,13 @@ class ChallengeSession {
     required this.timePerQuestion,
     required this.status,
     required this.currentQuestionIndex,
+    this.seenAt,
     this.startedAt,
-    required this.expiresAt,
+    this.expiresAt,
     this.completedAt,
     required this.createdAt,
+    this.notificationAttempts = 0,
+    this.lastNotificationAttemptAt,
   });
 
   factory ChallengeSession.fromJson(Map<String, dynamic> j) => ChallengeSession(
@@ -50,20 +56,39 @@ class ChallengeSession {
         timePerQuestion: j['time_per_question'] as int,
         status: j['status'] as String,
         currentQuestionIndex: (j['current_question_index'] as int?) ?? 0,
+        seenAt: j['seen_at'] != null
+            ? DateTime.parse(j['seen_at'] as String)
+            : null,
         startedAt: j['started_at'] != null
             ? DateTime.parse(j['started_at'] as String)
             : null,
-        expiresAt: DateTime.parse(j['expires_at'] as String),
+        expiresAt: j['expires_at'] != null
+            ? DateTime.parse(j['expires_at'] as String)
+            : null,
         completedAt: j['completed_at'] != null
             ? DateTime.parse(j['completed_at'] as String)
             : null,
         createdAt: DateTime.parse(j['created_at'] as String),
+        notificationAttempts: (j['notification_attempts'] as int?) ?? 0,
+        lastNotificationAttemptAt: j['last_notification_attempt_at'] != null
+            ? DateTime.parse(j['last_notification_attempt_at'] as String)
+            : null,
       );
 
   String get displayTopic => topic ?? materialTitle ?? 'Quiz Challenge';
+  bool get hasBeenSeen => seenAt != null;
+  bool get acceptWindowStarted => expiresAt != null;
   bool get isExpired =>
       status == 'expired' ||
-      (status == 'pending' && DateTime.now().toUtc().isAfter(expiresAt));
+      (status == 'pending' &&
+          expiresAt != null &&
+          DateTime.now().toUtc().isAfter(expiresAt!));
+  int? get secondsUntilExpiry {
+    final deadline = expiresAt;
+    if (deadline == null) return null;
+    return deadline.difference(DateTime.now().toUtc()).inSeconds.clamp(0, 240);
+  }
+
   DateTime? get endAt =>
       startedAt?.add(Duration(seconds: questionCount * timePerQuestion));
   String? displayNameFor(String userId) {

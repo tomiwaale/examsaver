@@ -4,7 +4,10 @@ POST /api/v1/challenges/generate  — generate questions for a challenge session
 """
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
+from openai import OpenAIError
 from pydantic import BaseModel
 from supabase import acreate_client
 
@@ -12,6 +15,7 @@ from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator.generator import generate_mcqs_from_topic, generate_mcqs
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -52,24 +56,33 @@ async def generate_challenge_questions(
     topic = session.get("topic")
 
     # Generate from topic or material
-    if material_id:
-        mat = await sb.table("materials") \
-            .select("raw_text, status, user_id") \
-            .eq("id", material_id) \
-            .single() \
-            .execute()
-        row = mat.data
-        if not row:
-            raise HTTPException(404, "Material not found")
-        if row["user_id"] != current_user.id:
-            raise HTTPException(403, "Access denied")
-        if row["status"] != "ready":
-            raise HTTPException(409, f"Material not ready (status: {row['status']})")
-        questions = await generate_mcqs(row["raw_text"], count, material_id=material_id)
-    elif topic:
-        questions = await generate_mcqs_from_topic(topic, count)
-    else:
-        raise HTTPException(400, "Challenge session is missing a topic or material")
+    try:
+        if material_id:
+            mat = await sb.table("materials") \
+                .select("raw_text, status, user_id") \
+                .eq("id", material_id) \
+                .single() \
+                .execute()
+            row = mat.data
+            if not row:
+                raise HTTPException(404, "Material not found")
+            if row["user_id"] != current_user.id:
+                raise HTTPException(403, "Access denied")
+            if row["status"] != "ready":
+                raise HTTPException(409, f"Material not ready (status: {row['status']})")
+            questions = await generate_mcqs(row["raw_text"], count, material_id=material_id)
+        elif topic:
+            questions = await generate_mcqs_from_topic(topic, count)
+        else:
+            raise HTTPException(400, "Challenge session is missing a topic or material")
+    except HTTPException:
+        raise
+    except OpenAIError as exc:
+        logger.error("OpenAI error generating challenge questions: %s", exc)
+        raise HTTPException(502, f"AI generation failed: {exc}")
+    except Exception as exc:
+        logger.exception("Unexpected error generating challenge questions")
+        raise HTTPException(500, f"Question generation failed: {exc}")
 
     # Store questions
     rows = [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -15,7 +16,8 @@ class OnboardingSubjectScreen extends StatefulWidget {
   const OnboardingSubjectScreen({super.key});
 
   @override
-  State<OnboardingSubjectScreen> createState() => _OnboardingSubjectScreenState();
+  State<OnboardingSubjectScreen> createState() =>
+      _OnboardingSubjectScreenState();
 }
 
 class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
@@ -43,6 +45,18 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
     return _allSubjects.where((s) => s.name.toLowerCase().contains(q)).toList();
   }
 
+  Future<void> _goToRegister() async {
+    await OnboardingService.markCompleted();
+    if (!mounted) return;
+    context.go(AppRoutes.register);
+  }
+
+  Future<void> _skipToLogin() async {
+    await OnboardingService.markCompleted();
+    if (!mounted) return;
+    context.go(AppRoutes.login);
+  }
+
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -66,6 +80,13 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                   Text('50%', style: AppTextStyles.overline),
                 ],
               ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _skipToLogin,
+                  child: const Text('Already have an account? Sign in'),
+                ),
+              ),
               const SizedBox(height: 8),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
@@ -77,11 +98,13 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                 ),
               ),
               const SizedBox(height: 36),
-              const Text('What are you\nstudying?', style: AppTextStyles.displayMedium),
+              const Text('What are you\nstudying?',
+                  style: AppTextStyles.displayMedium),
               const SizedBox(height: 8),
               Text(
                 'Select your subjects to help our AI craft a personalised curriculum.',
-                style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                style: AppTextStyles.bodyMedium
+                    .copyWith(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 24),
               // Search
@@ -89,8 +112,10 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                 controller: _searchCtrl,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Search subjects (e.g. Quantum Physics, Literature)',
-                  prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textMuted),
+                  hintText:
+                      'Search subjects (e.g. Quantum Physics, Literature)',
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      color: AppColors.textMuted),
                   filled: true,
                   fillColor: AppColors.surfaceVariant,
                   border: OutlineInputBorder(
@@ -109,7 +134,9 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                       final sel = _selected.contains(s.name);
                       return GestureDetector(
                         onTap: () => setState(() {
-                          sel ? _selected.remove(s.name) : _selected.add(s.name);
+                          sel
+                              ? _selected.remove(s.name)
+                              : _selected.add(s.name);
                         }),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
@@ -131,12 +158,16 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                               if (sel) const SizedBox(width: 4),
                               Icon(s.icon,
                                   size: 14,
-                                  color: sel ? Colors.white : AppColors.textSecondary),
+                                  color: sel
+                                      ? Colors.white
+                                      : AppColors.textSecondary),
                               const SizedBox(width: 6),
                               Text(
                                 s.name,
                                 style: AppTextStyles.labelLarge.copyWith(
-                                  color: sel ? Colors.white : AppColors.textPrimary,
+                                  color: sel
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
                                 ),
                               ),
                             ],
@@ -171,9 +202,7 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                     flex: 2,
                     child: QuizifyButton(
                       label: 'Continue →',
-                      onTap: _selected.isNotEmpty
-                          ? () => context.go(AppRoutes.register)
-                          : null,
+                      onTap: _selected.isNotEmpty ? _goToRegister : null,
                     ),
                   ),
                 ],

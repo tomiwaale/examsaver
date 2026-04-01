@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 
@@ -27,7 +28,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       duration: const Duration(milliseconds: 1200),
     );
     _fadeAnim = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _ctrl, curve: const Interval(0, 0.6, curve: Curves.easeOut)),
+      CurvedAnimation(
+          parent: _ctrl, curve: const Interval(0, 0.6, curve: Curves.easeOut)),
     );
     _scaleAnim = Tween<double>(begin: 0.8, end: 1).animate(
       CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut),
@@ -42,6 +44,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {
       context.go(AppRoutes.home);
+      return;
+    }
+
+    final hasCompletedOnboarding = await OnboardingService.hasCompleted();
+    if (!mounted) return;
+
+    if (hasCompletedOnboarding) {
+      context.go(AppRoutes.login);
     } else {
       context.go(AppRoutes.onboardingGoal);
     }
