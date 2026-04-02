@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # AI keys
     openai_api_key: str
     anthropic_api_key: str = ""
+    gemini_api_key: str = ""
 
     # App
     app_env: str = "development"
