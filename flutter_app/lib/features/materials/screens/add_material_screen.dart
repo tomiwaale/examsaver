@@ -28,7 +28,16 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
 
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['pdf', 'pptx', 'ppt', 'txt', 'png', 'jpg', 'jpeg'],
+      allowedExtensions: [
+        'pdf',
+        'pptx',
+        'ppt',
+        'docx',
+        'txt',
+        'png',
+        'jpg',
+        'jpeg'
+      ],
     );
 
     if (result != null && result.files.single.path != null) {
@@ -312,7 +321,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                   const Text('Drop your study files here',
                       style: TextStyle(color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
-                  const Text('PDF, PPTX, TXT, JPEG, or PNG (Max 50MB)'),
+                  const Text('PDF, PPTX, DOCX, TXT, JPEG, or PNG (Max 50MB)'),
                   const SizedBox(height: 16),
                   QuizifyButton(
                     label: 'Browse Files',

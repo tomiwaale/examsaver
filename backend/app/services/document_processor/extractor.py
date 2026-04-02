@@ -27,6 +27,8 @@ def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -
         return path.read_text(encoding="utf-8", errors="ignore")
     elif ext == ".pptx":
         return _extract_pptx(path)
+    elif ext == ".docx":
+        return _extract_docx(path)
     elif ext == ".ppt":
         raise ValueError(
             "Old-format .ppt files are not supported. Please open the file in PowerPoint or LibreOffice "
@@ -46,7 +48,7 @@ def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -
             return text
 
         raise ValueError(
-            "This file type is not supported. Please upload a PDF, PowerPoint (.pptx), text file, PNG, or JPG."
+            "This file type is not supported. Please upload a PDF, PowerPoint (.pptx), Word (.docx), text file, PNG, or JPG."
         )
 
 
@@ -78,6 +80,27 @@ def _extract_image(path: Path) -> str:
     """Extract text from image using Tesseract OCR."""
     img = Image.open(path)
     return pytesseract.image_to_string(img)
+
+
+def _extract_docx(path: Path) -> str:
+    """Extract text from a Word .docx file."""
+    from docx import Document
+
+    doc = Document(str(path))
+    parts: list[str] = []
+
+    for para in doc.paragraphs:
+        text = para.text.strip()
+        if text:
+            parts.append(text)
+
+    for table in doc.tables:
+        for row in table.rows:
+            row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+            if row_text:
+                parts.append(row_text)
+
+    return "\n\n".join(parts)
 
 
 def _extract_pptx(path: Path) -> str:

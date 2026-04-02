@@ -1,6 +1,6 @@
 """
 Embedding service — generates vector embeddings for text chunks and
-stores them in Supabase (pgvector).
+stores them in Supabase (pgvector) using Gemini text-embedding-004.
 """
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ from supabase import AClient
 
 from app.core.config import settings
 
-_openai = AsyncOpenAI(api_key=settings.openai_api_key)
+_openai = AsyncOpenAI(
+    api_key=settings.gemini_api_key,
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+)
 
 
 async def embed_chunks(

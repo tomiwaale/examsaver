@@ -1,7 +1,7 @@
 """
 RAG-based chat engine.
 Uses similarity search to retrieve relevant document chunks, then
-feeds them as context to GPT-4o for grounded Q&A.
+feeds them as context to Gemini for grounded Q&A.
 """
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ from app.core.config import settings
 from app.services.document_processor.embedder import similarity_search
 from app.services.ai_logger import log_ai_call
 
-_client = AsyncOpenAI(api_key=settings.openai_api_key)
+_client = AsyncOpenAI(
+    api_key=settings.gemini_api_key,
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+)
 
 _SYSTEM_PROMPT = """You are Quizify AI, a helpful study assistant.
 You answer questions ONLY based on the provided document context.

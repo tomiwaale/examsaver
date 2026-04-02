@@ -19,9 +19,9 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""     # Optional when using Supabase's server-side token lookup
 
     # AI keys
-    openai_api_key: str
+    gemini_api_key: str                 # Required — used for generation, chat, and embeddings
+    openai_api_key: str = ""            # Unused — kept for backwards compatibility
     anthropic_api_key: str = ""
-    gemini_api_key: str = ""
 
     # App
     app_env: str = "development"
@@ -33,11 +33,11 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 50
 
     # Embeddings
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = 1536
+    embedding_model: str = "text-embedding-004"
+    embedding_dimensions: int = 768
 
     # Generation
-    generation_model: str = "gpt-4o"
+    generation_model: str = "gemini-2.5-flash-lite"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20
@@ -64,7 +64,7 @@ class Settings(BaseSettings):
         for field_name in (
             "supabase_url",
             "supabase_service_role_key",
-            "openai_api_key",
+            "gemini_api_key",
         ):
             value = getattr(self, field_name, "")
             if _is_placeholder(value):

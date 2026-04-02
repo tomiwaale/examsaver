@@ -1,7 +1,7 @@
 """
 AI generation service.
 Produces MCQs, flashcards, fill-in-the-blank questions, and summaries
-from document text using GPT-4o.
+from document text using Gemini.
 """
 from __future__ import annotations
 
@@ -19,12 +19,10 @@ from openai import AsyncOpenAI
 from app.core.config import settings
 from app.services.ai_logger import log_ai_call
 
-_client = AsyncOpenAI(api_key=settings.openai_api_key)
-
-_gemini_client = AsyncOpenAI(
-    api_key=settings.gemini_api_key or "placeholder",
+_client = AsyncOpenAI(
+    api_key=settings.gemini_api_key,
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-) if settings.gemini_api_key else None
+)
 
 Difficulty = Literal["basic", "easy", "medium", "hard"]
 
@@ -170,7 +168,12 @@ async def generate_summary(text: str, material_id: Optional[str] = None) -> str:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-async def _chat(prompt: str, action_type: str, material_id: Optional[str] = None) -> tuple[str, int]:
+async def _chat(
+    prompt: str,
+    action_type: str,
+    material_id: Optional[str] = None,
+    temperature: float = 0.4,
+) -> tuple[str, int]:
     start = time.monotonic()
     response = await _client.chat.completions.create(
         model=settings.generation_model,
@@ -178,7 +181,7 @@ async def _chat(prompt: str, action_type: str, material_id: Optional[str] = None
         response_format={"type": "json_object"}
         if "JSON" in prompt
         else {"type": "text"},
-        temperature=0.4,
+        temperature=temperature,
     )
     duration_ms = int((time.monotonic() - start) * 1000)
     tokens = response.usage.total_tokens if response.usage else 0
@@ -189,7 +192,9 @@ async def _chat(prompt: str, action_type: str, material_id: Optional[str] = None
         duration_ms=duration_ms,
         material_id=material_id,
     )
-    return response.choices[0].message.content or "", tokens
+    # Gemini may wrap JSON in markdown fences even in json_object mode — strip defensively
+    content = response.choices[0].message.content or ""
+    return _extract_json(content), tokens
 
 
 def _truncate(text: str, max_tokens: int = 8000) -> str:
@@ -248,10 +253,7 @@ def _extract_json(raw: str) -> str:
 
 
 async def generate_mcqs_from_topic(topic: str, count: int) -> list[dict]:
-    """Generate MCQs from a free-text topic (no source document).
-
-    Uses Gemini Flash as the primary model with OpenAI gpt-4o-mini as fallback.
-    """
+    """Generate MCQs from a free-text topic (no source document)."""
     prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
 
 Return ONLY valid JSON in this exact format:
@@ -268,50 +270,8 @@ Return ONLY valid JSON in this exact format:
 
 Make questions clear, factual, and educational. Vary difficulty slightly across questions."""
 
-    if _gemini_client is not None:
-        try:
-            t0 = time.monotonic()
-            response = await _gemini_client.chat.completions.create(
-                model="gemini-2.0-flash",
-                messages=[{"role": "user", "content": prompt}],
-                response_format={"type": "json_object"},
-                temperature=0.7,
-            )
-            elapsed = time.monotonic() - t0
-            raw = response.choices[0].message.content or "{}"
-            questions = json.loads(_extract_json(raw)).get("questions", [])
-            tokens_used = response.usage.total_tokens if response.usage else 0
-            log_ai_call(
-                action_type="challenge_topic_mcq",
-                model="gemini-2.0-flash",
-                tokens_used=tokens_used,
-                duration_ms=int(elapsed * 1000),
-                material_id=None,
-            )
-            return questions
-        except Exception as exc:
-            logger.warning("Gemini generation failed, falling back to OpenAI: %s", exc)
-
-    # Fallback: OpenAI gpt-4o-mini
-    t0 = time.monotonic()
-    response = await _client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-        temperature=0.7,
-    )
-    elapsed = time.monotonic() - t0
-    raw = response.choices[0].message.content or "{}"
-    questions = json.loads(raw).get("questions", [])
-    tokens_used = response.usage.total_tokens if response.usage else 0
-    log_ai_call(
-        action_type="challenge_topic_mcq",
-        model="gpt-4o-mini",
-        tokens_used=tokens_used,
-        duration_ms=int(elapsed * 1000),
-        material_id=None,
-    )
-    return questions
+    raw, _tokens = await _chat(prompt, "challenge_topic_mcq", temperature=0.7)
+    return json.loads(raw).get("questions", [])
 
 
 def _difficulty_rule(difficulty: Difficulty, kind: str) -> str:
