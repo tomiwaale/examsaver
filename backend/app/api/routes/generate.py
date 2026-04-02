@@ -149,7 +149,7 @@ async def create_summary(
     await sb.table("summaries").upsert({
         "material_id": req.material_id,
         "content": summary,
-    }).execute()
+    }, on_conflict="material_id").execute()
     set_id = await _upsert_study_set(
         sb,
         req.material_id,

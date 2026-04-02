@@ -175,14 +175,14 @@ async def _chat(
     temperature: float = 0.4,
 ) -> tuple[str, int]:
     start = time.monotonic()
-    response = await _client.chat.completions.create(
+    kwargs: dict = dict(
         model=settings.generation_model,
         messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_object"}
-        if "JSON" in prompt
-        else {"type": "text"},
         temperature=temperature,
     )
+    if "JSON" in prompt:
+        kwargs["response_format"] = {"type": "json_object"}
+    response = await _client.chat.completions.create(**kwargs)
     duration_ms = int((time.monotonic() - start) * 1000)
     tokens = response.usage.total_tokens if response.usage else 0
     log_ai_call(
