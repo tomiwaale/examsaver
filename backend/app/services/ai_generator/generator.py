@@ -6,9 +6,13 @@ from document text using GPT-4o.
 from __future__ import annotations
 
 import json
+import logging
+import re
 import time
 import uuid
 from typing import Any, Literal, Optional
+
+logger = logging.getLogger(__name__)
 
 from openai import AsyncOpenAI
 
@@ -16,6 +20,11 @@ from app.core.config import settings
 from app.services.ai_logger import log_ai_call
 
 _client = AsyncOpenAI(api_key=settings.openai_api_key)
+
+_gemini_client = AsyncOpenAI(
+    api_key=settings.gemini_api_key or "placeholder",
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+) if settings.gemini_api_key else None
 
 Difficulty = Literal["basic", "easy", "medium", "hard"]
 
@@ -231,8 +240,18 @@ def _generation_rules(
     return "Generation requirements:\n- " + "\n- ".join(rules)
 
 
+def _extract_json(raw: str) -> str:
+    """Strip markdown code fences that Gemini occasionally wraps around JSON."""
+    raw = raw.strip()
+    match = re.search(r"```(?:json)?\s*([\s\S]+?)\s*```", raw)
+    return match.group(1) if match else raw
+
+
 async def generate_mcqs_from_topic(topic: str, count: int) -> list[dict]:
-    """Generate MCQs from a free-text topic (no source document)."""
+    """Generate MCQs from a free-text topic (no source document).
+
+    Uses Gemini Flash as the primary model with OpenAI gpt-4o-mini as fallback.
+    """
     prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
 
 Return ONLY valid JSON in this exact format:
@@ -249,6 +268,31 @@ Return ONLY valid JSON in this exact format:
 
 Make questions clear, factual, and educational. Vary difficulty slightly across questions."""
 
+    if _gemini_client is not None:
+        try:
+            t0 = time.monotonic()
+            response = await _gemini_client.chat.completions.create(
+                model="gemini-2.0-flash",
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"},
+                temperature=0.7,
+            )
+            elapsed = time.monotonic() - t0
+            raw = response.choices[0].message.content or "{}"
+            questions = json.loads(_extract_json(raw)).get("questions", [])
+            tokens_used = response.usage.total_tokens if response.usage else 0
+            log_ai_call(
+                action_type="challenge_topic_mcq",
+                model="gemini-2.0-flash",
+                tokens_used=tokens_used,
+                duration_ms=int(elapsed * 1000),
+                material_id=None,
+            )
+            return questions
+        except Exception as exc:
+            logger.warning("Gemini generation failed, falling back to OpenAI: %s", exc)
+
+    # Fallback: OpenAI gpt-4o-mini
     t0 = time.monotonic()
     response = await _client.chat.completions.create(
         model="gpt-4o-mini",
@@ -258,9 +302,7 @@ Make questions clear, factual, and educational. Vary difficulty slightly across 
     )
     elapsed = time.monotonic() - t0
     raw = response.choices[0].message.content or "{}"
-    data = json.loads(raw)
-    questions = data.get("questions", [])
-
+    questions = json.loads(raw).get("questions", [])
     tokens_used = response.usage.total_tokens if response.usage else 0
     log_ai_call(
         action_type="challenge_topic_mcq",
