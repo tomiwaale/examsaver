@@ -5,9 +5,12 @@ DELETE /api/v1/documents/{material_id}
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse
@@ -158,6 +161,7 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
         ).execute()
 
     except Exception as exc:
+        logger.exception("❌ Document processing failed [material_id=%s]: %s", material_id, exc)
         error_message = _friendly_processing_error(exc)
         await sb.table("materials").update({
             "status": "error",
@@ -177,5 +181,10 @@ def _friendly_processing_error(exc: Exception) -> str:
         )
     if "password" in lowered and "pdf" in lowered:
         return "This PDF appears to be password-protected and could not be opened."
+    if "embedding" in lowered and ("not found" in lowered or "not_found" in lowered):
+        return (
+            "The configured Gemini embedding model is unavailable. "
+            "Set EMBEDDING_MODEL=gemini-embedding-001 and restart the backend."
+        )
 
     return message

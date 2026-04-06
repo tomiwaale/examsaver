@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 50
 
     # Embeddings
-    embedding_model: str = "text-embedding-004"
+    embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
 
     # Generation
