@@ -210,7 +210,12 @@ async def create_room(
     if material_title:
         room_payload["material_title"] = material_title
 
-    await sb.table("quiz_rooms").insert(room_payload).execute()
+    try:
+        await sb.table("quiz_rooms").insert(room_payload).execute()
+    except Exception as exc:
+        logger.exception("Failed to insert quiz_room: %s", exc)
+        raise HTTPException(500, f"Could not create room: {exc}")
+
     room = await _get_room_by_id(room_id, sb)
 
     # Fetch host display name
@@ -225,12 +230,16 @@ async def create_room(
     host_avatar = profile.data.get("avatar_url") if profile.data else None
 
     # Add host as first player
-    await sb.table("quiz_room_players").insert({
-        "room_id": room["id"],
-        "user_id": current_user.id,
-        "display_name": host_name,
-        "avatar_url": host_avatar,
-    }).execute()
+    try:
+        await sb.table("quiz_room_players").insert({
+            "room_id": room["id"],
+            "user_id": current_user.id,
+            "display_name": host_name,
+            "avatar_url": host_avatar,
+        }).execute()
+    except Exception as exc:
+        logger.exception("Failed to insert host into quiz_room_players: %s", exc)
+        raise HTTPException(500, f"Could not add host as player: {exc}")
 
     share_url = f"{_BASE_URL}/room/{room['share_token']}"
     return {
