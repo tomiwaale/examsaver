@@ -1,0 +1,717 @@
+"""
+Multiplayer Quiz Room endpoints.
+
+Authenticated (requires JWT):
+  POST   /api/v1/rooms                    — host creates a room
+  GET    /api/v1/rooms/{code}             — get room + players
+  POST   /api/v1/rooms/{code}/invite      — host invites followers (sends push notifications)
+  POST   /api/v1/rooms/{code}/start       — host starts the room (generates questions)
+  POST   /api/v1/rooms/{code}/join        — authenticated user joins by code
+  POST   /api/v1/rooms/{code}/answer      — authenticated player submits an answer
+  POST   /api/v1/rooms/{code}/complete    — mark room completed (host only)
+
+Public (no JWT — identified by share_token / guest_player_token):
+  GET    /api/v1/rooms/guest/{share_token}         — get room info for guests
+  POST   /api/v1/rooms/guest/{share_token}/join    — guest joins with a name
+  POST   /api/v1/rooms/guest/answer                — guest submits an answer
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from google.genai import errors as genai_errors
+from pydantic import BaseModel
+from supabase import acreate_client
+
+from app.api.dependencies import AuthUser, get_current_user
+from app.core.config import settings
+from app.services.ai_generator.generator import generate_mcqs, generate_mcqs_from_topic
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+_BASE_URL = "https://quizify.app"   # update if your domain differs
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+class CreateRoomRequest(BaseModel):
+    topic: Optional[str] = None
+    material_id: Optional[str] = None
+    material_title: Optional[str] = None
+    question_count: int = 5
+    time_per_question: int = 15
+    max_players: int = 20
+
+
+class InviteRequest(BaseModel):
+    invitee_ids: list[str]
+
+
+class StartRoomRequest(BaseModel):
+    code: str  # path param repeated in body so the start endpoint is self-contained
+
+
+class AnswerRequest(BaseModel):
+    player_id: str          # quiz_room_players.id for the current user
+    question_index: int
+    selected_index: int
+    time_taken_ms: int
+    time_limit_seconds: int
+
+
+class GuestJoinRequest(BaseModel):
+    guest_name: str
+
+
+class GuestAnswerRequest(BaseModel):
+    guest_player_token: str  # returned by /guest/{token}/join
+    question_index: int
+    selected_index: int
+    time_taken_ms: int
+    time_limit_seconds: int
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _calc_points(is_correct: bool, time_taken_ms: int, time_limit_seconds: int) -> int:
+    if not is_correct:
+        return 0
+    base = 100
+    penalty = int((time_taken_ms / 1000) / time_limit_seconds * 50)
+    return max(10, min(100, base - penalty))
+
+
+async def _get_room_by_code(code: str, sb):
+    res = await sb.table("quiz_rooms").select("*").eq("code", code).maybe_single().execute()
+    if not res.data:
+        raise HTTPException(404, "Room not found")
+    return res.data
+
+
+async def _get_room_by_id(room_id: str, sb):
+    res = await sb.table("quiz_rooms").select("*").eq("id", room_id).maybe_single().execute()
+    if not res.data:
+        raise HTTPException(404, "Room not found")
+    return res.data
+
+
+async def _get_my_player(room_id: str, user_id: str, sb):
+    res = (
+        await sb.table("quiz_room_players")
+        .select("*")
+        .eq("room_id", room_id)
+        .eq("user_id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    return res.data
+
+
+async def _generate_and_store_questions(room: dict, sb) -> None:
+    """Call Gemini, then insert questions into quiz_room_questions."""
+    material_id = room.get("material_id")
+    topic = room.get("topic")
+    count = room["question_count"]
+    room_id = room["id"]
+
+    try:
+        if material_id:
+            mat = (
+                await sb.table("materials")
+                .select("raw_text, status")
+                .eq("id", material_id)
+                .single()
+                .execute()
+            )
+            row = mat.data
+            if not row or row["status"] != "ready":
+                raise HTTPException(409, "Material is not ready yet")
+            questions = await generate_mcqs(row["raw_text"], count, material_id=material_id)
+        elif topic:
+            questions = await generate_mcqs_from_topic(topic, count)
+        else:
+            raise HTTPException(400, "Room has neither a topic nor a material")
+    except HTTPException:
+        raise
+    except genai_errors.APIError as exc:
+        logger.error("Gemini error generating room questions: %s", exc)
+        raise HTTPException(502, f"AI generation failed: {exc}")
+
+    rows = [
+        {
+            "room_id": room_id,
+            "index": i,
+            "question": q["question"],
+            "options": q["options"],
+            "correct_index": q["correct_index"],
+            "explanation": q.get("explanation", ""),
+        }
+        for i, q in enumerate(questions)
+    ]
+    await sb.table("quiz_room_questions").insert(rows).execute()
+
+
+# ── Authenticated endpoints ───────────────────────────────────────────────────
+
+@router.post("")
+async def create_room(
+    req: CreateRoomRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Host creates a new quiz room and is automatically added as the first player."""
+    if not req.topic and not req.material_id:
+        raise HTTPException(400, "Provide either a topic or a material_id")
+    if req.topic and req.material_id:
+        raise HTTPException(400, "Provide either a topic or a material_id, not both")
+    if req.question_count < 1 or req.question_count > 20:
+        raise HTTPException(400, "question_count must be between 1 and 20")
+    if req.time_per_question < 5 or req.time_per_question > 60:
+        raise HTTPException(400, "time_per_question must be between 5 and 60 seconds")
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    # Verify material ownership if material-based
+    if req.material_id:
+        mat = (
+            await sb.table("materials")
+            .select("user_id, status, title")
+            .eq("id", req.material_id)
+            .maybe_single()
+            .execute()
+        )
+        if not mat.data:
+            raise HTTPException(404, "Material not found")
+        if mat.data["user_id"] != current_user.id:
+            raise HTTPException(403, "Access denied")
+        if mat.data["status"] != "ready":
+            raise HTTPException(409, f"Material is not ready (status: {mat.data['status']})")
+        material_title = req.material_title or mat.data.get("title", "")
+    else:
+        material_title = None
+
+    # Create room (DB auto-generates code and share_token)
+    room_id = str(uuid.uuid4())
+    room_payload = {
+        "id": room_id,
+        "host_id": current_user.id,
+        "question_count": req.question_count,
+        "time_per_question": req.time_per_question,
+        "max_players": req.max_players,
+    }
+    if req.topic:
+        room_payload["topic"] = req.topic
+    if req.material_id:
+        room_payload["material_id"] = req.material_id
+    if material_title:
+        room_payload["material_title"] = material_title
+
+    await sb.table("quiz_rooms").insert(room_payload).execute()
+    room = await _get_room_by_id(room_id, sb)
+
+    # Fetch host display name
+    profile = (
+        await sb.table("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", current_user.id)
+        .single()
+        .execute()
+    )
+    host_name = profile.data.get("display_name", "Host") if profile.data else "Host"
+    host_avatar = profile.data.get("avatar_url") if profile.data else None
+
+    # Add host as first player
+    await sb.table("quiz_room_players").insert({
+        "room_id": room["id"],
+        "user_id": current_user.id,
+        "display_name": host_name,
+        "avatar_url": host_avatar,
+    }).execute()
+
+    share_url = f"{_BASE_URL}/room/{room['share_token']}"
+    return {
+        "id": room["id"],
+        "code": room["code"],
+        "share_token": room["share_token"],
+        "share_url": share_url,
+        "status": room["status"],
+    }
+
+
+@router.post("/{code}/invite")
+async def invite_to_room(
+    code: str,
+    req: InviteRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Host invites one or more followers into a lobby room and pushes a notification to each."""
+    from app.services.notification_service import send_notification
+
+    if not req.invitee_ids:
+        return {"invited": 0}
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+
+    if room["host_id"] != current_user.id:
+        raise HTTPException(403, "Only the host can invite people")
+    if room["status"] != "lobby":
+        raise HTTPException(409, "Room is no longer accepting invites")
+
+    # Fetch host display name once
+    host_profile = (
+        await sb.table("profiles")
+        .select("display_name")
+        .eq("id", current_user.id)
+        .single()
+        .execute()
+    )
+    host_name = host_profile.data.get("display_name", "Someone") if host_profile.data else "Someone"
+    topic = room.get("material_title") or room.get("topic") or "a quiz"
+
+    # Deduplicate and exclude the host themselves
+    unique_ids = list({uid.strip() for uid in req.invitee_ids if uid.strip() and uid.strip() != current_user.id})
+
+    # Upsert invite rows (ignore duplicates)
+    invite_rows = [
+        {
+            "room_id": room["id"],
+            "inviter_id": current_user.id,
+            "invitee_id": invitee_id,
+        }
+        for invitee_id in unique_ids
+    ]
+    if invite_rows:
+        await sb.table("quiz_room_invites").upsert(
+            invite_rows,
+            on_conflict="room_id,invitee_id",
+            ignore_duplicates=True,
+        ).execute()
+
+    # Fire push notifications — fetch FCM tokens for all invitees in one query
+    tokens_res = (
+        await sb.table("device_tokens")
+        .select("user_id, token")
+        .in_("user_id", unique_ids)
+        .execute()
+    )
+    # Group tokens by user_id so we respect per-user notification preferences later
+    user_tokens: dict[str, list[str]] = {}
+    for row in tokens_res.data or []:
+        user_tokens.setdefault(row["user_id"], []).append(row["token"])
+
+    sent = 0
+    for invitee_id in unique_ids:
+        for token in user_tokens.get(invitee_id, []):
+            ok = await send_notification(
+                token=token,
+                title=f"{host_name} challenged you!",
+                body=f"{host_name} invited you to a quiz on \"{topic}\"",
+                data={
+                    "type": "room_invite",
+                    "route": f"/room/lobby/{room['code']}?join=1",
+                    "room_code": room["code"],
+                },
+            )
+            if ok:
+                sent += 1
+
+    return {"invited": len(unique_ids), "notifications_sent": sent}
+
+
+@router.get("/{code}")
+async def get_room(
+    code: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Get room state, players, and (if active/completed) questions."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+    room_id = room["id"]
+
+    # Ensure caller is the host or a player
+    player = await _get_my_player(room_id, current_user.id, sb)
+    if not player and room["host_id"] != current_user.id:
+        raise HTTPException(403, "You are not part of this room")
+
+    players_res = (
+        await sb.table("quiz_room_players")
+        .select("*")
+        .eq("room_id", room_id)
+        .order("score", desc=True)
+        .execute()
+    )
+    players = players_res.data or []
+
+    questions = []
+    if room["status"] in ("active", "completed"):
+        q_res = (
+            await sb.table("quiz_room_questions")
+            .select("*")
+            .eq("room_id", room_id)
+            .order("index")
+            .execute()
+        )
+        questions = q_res.data or []
+
+    return {
+        "room": room,
+        "players": players,
+        "questions": questions,
+        "my_player_id": player["id"] if player else None,
+    }
+
+
+@router.post("/{code}/join")
+async def join_room(
+    code: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Authenticated user joins a room by its code."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+    joined_at = datetime.now(timezone.utc).isoformat()
+
+    if room["status"] != "lobby":
+        raise HTTPException(409, f"Room is already {room['status']} — you can no longer join")
+
+    # Already in the room?
+    existing = await _get_my_player(room["id"], current_user.id, sb)
+    if existing:
+        await sb.table("quiz_room_invites").update({
+            "status": "joined",
+            "joined_at": joined_at,
+        }).eq("room_id", room["id"]).eq("invitee_id", current_user.id).execute()
+        return {"player_id": existing["id"], "room": room}
+
+    # Check capacity
+    count_res = (
+        await sb.table("quiz_room_players")
+        .select("id", count="exact")
+        .eq("room_id", room["id"])
+        .execute()
+    )
+    if (count_res.count or 0) >= room["max_players"]:
+        raise HTTPException(409, "Room is full")
+
+    profile = (
+        await sb.table("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", current_user.id)
+        .single()
+        .execute()
+    )
+    display_name = profile.data.get("display_name", "Player") if profile.data else "Player"
+    avatar_url = profile.data.get("avatar_url") if profile.data else None
+
+    player_id = str(uuid.uuid4())
+    await sb.table("quiz_room_players").insert({
+        "id": player_id,
+        "room_id": room["id"],
+        "user_id": current_user.id,
+        "display_name": display_name,
+        "avatar_url": avatar_url,
+    }).execute()
+
+    await sb.table("quiz_room_invites").update({
+        "status": "joined",
+        "joined_at": joined_at,
+    }).eq("room_id", room["id"]).eq("invitee_id", current_user.id).execute()
+
+    return {"player_id": player_id, "room": room}
+
+
+@router.post("/{code}/start")
+async def start_room(
+    code: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Host starts the room — generates questions and flips status to 'active'."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+
+    if room["host_id"] != current_user.id:
+        raise HTTPException(403, "Only the host can start the room")
+    if room["status"] != "lobby":
+        raise HTTPException(409, f"Room is already {room['status']}")
+
+    # Check at least 1 player beyond the host
+    count_res = (
+        await sb.table("quiz_room_players")
+        .select("id", count="exact")
+        .eq("room_id", room["id"])
+        .execute()
+    )
+    if (count_res.count or 0) < 2:
+        raise HTTPException(409, "Need at least one other player to start")
+
+    # Generate and store questions (raises HTTPException on failure)
+    await _generate_and_store_questions(room, sb)
+
+    # Flip room to active
+    started_at = datetime.now(timezone.utc).isoformat()
+    await sb.table("quiz_rooms").update({
+        "status": "active",
+        "started_at": started_at,
+    }).eq("id", room["id"]).eq("status", "lobby").execute()
+
+    current_room = await _get_room_by_id(room["id"], sb)
+    if current_room["status"] != "active":
+        raise HTTPException(409, "Room was already started by another request")
+
+    return {"ok": True, "started_at": current_room.get("started_at") or started_at}
+
+
+@router.post("/{code}/answer")
+async def submit_answer(
+    code: str,
+    req: AnswerRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Authenticated player submits an answer."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+
+    if room["status"] != "active":
+        raise HTTPException(409, "Room is not active")
+
+    # Verify the player_id belongs to this user in this room
+    player_res = (
+        await sb.table("quiz_room_players")
+        .select("id, score")
+        .eq("id", req.player_id)
+        .eq("room_id", room["id"])
+        .eq("user_id", current_user.id)
+        .maybe_single()
+        .execute()
+    )
+    if not player_res.data:
+        raise HTTPException(403, "Player record not found for this user in this room")
+
+    # Idempotency — ignore duplicate submissions
+    existing = (
+        await sb.table("quiz_room_answers")
+        .select("id")
+        .eq("room_id", room["id"])
+        .eq("player_id", req.player_id)
+        .eq("question_index", req.question_index)
+        .maybe_single()
+        .execute()
+    )
+    if existing.data:
+        return {"ok": True, "duplicate": True}
+
+    # Fetch the correct answer
+    q_res = (
+        await sb.table("quiz_room_questions")
+        .select("correct_index")
+        .eq("room_id", room["id"])
+        .eq("index", req.question_index)
+        .single()
+        .execute()
+    )
+    is_correct = req.selected_index == q_res.data["correct_index"]
+    points = _calc_points(is_correct, req.time_taken_ms, req.time_limit_seconds)
+
+    await sb.table("quiz_room_answers").insert({
+        "room_id": room["id"],
+        "player_id": req.player_id,
+        "question_index": req.question_index,
+        "selected_index": req.selected_index,
+        "is_correct": is_correct,
+        "time_taken_ms": req.time_taken_ms,
+        "points": points,
+    }).execute()
+
+    # Update cumulative score on the player row (drives live leaderboard via Realtime)
+    await sb.rpc("refresh_room_player_score", {"p_player_id": req.player_id}).execute()
+
+    return {"ok": True, "is_correct": is_correct, "points": points}
+
+
+@router.post("/{code}/complete")
+async def complete_room(
+    code: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Host explicitly marks the room as completed and finalises ranks."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+
+    if room["host_id"] != current_user.id:
+        raise HTTPException(403, "Only the host can complete the room")
+    if room["status"] not in ("active", "lobby"):
+        raise HTTPException(409, f"Room is already {room['status']}")
+
+    from datetime import datetime, timezone
+    completed_at = datetime.now(timezone.utc).isoformat()
+
+    await sb.table("quiz_rooms").update({
+        "status": "completed",
+        "completed_at": completed_at,
+    }).eq("id", room["id"]).execute()
+
+    await sb.rpc("finalize_room_ranks", {"p_room_id": room["id"]}).execute()
+
+    return {"ok": True, "completed_at": completed_at}
+
+
+# ── Guest (public) endpoints ──────────────────────────────────────────────────
+
+@router.get("/guest/{share_token}")
+async def guest_get_room(share_token: str):
+    """Return room info for a guest (no auth required)."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    res = (
+        await sb.table("quiz_rooms")
+        .select("id, code, status, topic, material_title, question_count, time_per_question, started_at")
+        .eq("share_token", share_token)
+        .maybe_single()
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(404, "Room not found")
+    room = res.data
+
+    players_res = (
+        await sb.table("quiz_room_players")
+        .select("id, display_name, avatar_url, score, rank, finished")
+        .eq("room_id", room["id"])
+        .order("score", desc=True)
+        .execute()
+    )
+
+    questions = []
+    if room["status"] in ("active", "completed"):
+        q_res = (
+            await sb.table("quiz_room_questions")
+            .select("index, question, options, correct_index, explanation")
+            .eq("room_id", room["id"])
+            .order("index")
+            .execute()
+        )
+        questions = q_res.data or []
+
+    return {
+        "room": room,
+        "players": players_res.data or [],
+        "questions": questions,
+    }
+
+
+@router.post("/guest/{share_token}/join")
+async def guest_join_room(share_token: str, req: GuestJoinRequest):
+    """Guest joins a room by its share link — no account needed."""
+    guest_name = req.guest_name.strip()
+    if not guest_name or len(guest_name) > 30:
+        raise HTTPException(400, "guest_name must be 1–30 characters")
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    res = (
+        await sb.table("quiz_rooms")
+        .select("id, status, max_players")
+        .eq("share_token", share_token)
+        .maybe_single()
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(404, "Room not found")
+    room = res.data
+
+    if room["status"] != "lobby":
+        raise HTTPException(409, f"Room is already {room['status']} — you can no longer join")
+
+    count_res = (
+        await sb.table("quiz_room_players")
+        .select("id", count="exact")
+        .eq("room_id", room["id"])
+        .execute()
+    )
+    if (count_res.count or 0) >= room["max_players"]:
+        raise HTTPException(409, "Room is full")
+
+    player_id = str(uuid.uuid4())
+    guest_token = str(uuid.uuid4())
+    await sb.table("quiz_room_players").insert({
+        "id": player_id,
+        "room_id": room["id"],
+        "guest_name": guest_name,
+        "guest_token": guest_token,
+        "display_name": guest_name,
+    }).execute()
+    return {
+        "player_id": player_id,
+        "guest_token": guest_token,
+        "room_id": room["id"],
+    }
+
+
+@router.post("/guest/answer")
+async def guest_submit_answer(req: GuestAnswerRequest):
+    """Guest submits an answer identified by their personal guest_token."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    # Identify the guest player
+    player_res = (
+        await sb.table("quiz_room_players")
+        .select("id, room_id")
+        .eq("guest_token", req.guest_player_token)
+        .maybe_single()
+        .execute()
+    )
+    if not player_res.data:
+        raise HTTPException(404, "Guest player not found — invalid token")
+    player = player_res.data
+
+    room_res = (
+        await sb.table("quiz_rooms")
+        .select("id, status, question_count")
+        .eq("id", player["room_id"])
+        .single()
+        .execute()
+    )
+    room = room_res.data
+    if room["status"] != "active":
+        raise HTTPException(409, "Room is not active")
+
+    # Idempotency
+    existing = (
+        await sb.table("quiz_room_answers")
+        .select("id")
+        .eq("room_id", room["id"])
+        .eq("player_id", player["id"])
+        .eq("question_index", req.question_index)
+        .maybe_single()
+        .execute()
+    )
+    if existing.data:
+        return {"ok": True, "duplicate": True}
+
+    q_res = (
+        await sb.table("quiz_room_questions")
+        .select("correct_index")
+        .eq("room_id", room["id"])
+        .eq("index", req.question_index)
+        .single()
+        .execute()
+    )
+    is_correct = req.selected_index == q_res.data["correct_index"]
+    points = _calc_points(is_correct, req.time_taken_ms, req.time_limit_seconds)
+
+    await sb.table("quiz_room_answers").insert({
+        "room_id": room["id"],
+        "player_id": player["id"],
+        "question_index": req.question_index,
+        "selected_index": req.selected_index,
+        "is_correct": is_correct,
+        "time_taken_ms": req.time_taken_ms,
+        "points": points,
+    }).execute()
+
+    await sb.rpc("refresh_room_player_score", {"p_player_id": player["id"]}).execute()
+
+    return {"ok": True, "is_correct": is_correct, "points": points}

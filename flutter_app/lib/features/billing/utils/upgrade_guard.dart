@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +49,17 @@ class UpgradeGuard {
     WidgetRef ref,
     File file,
   ) async {
-    final limits = ref.read(planLimitsProvider);
     final sizeMb = file.lengthSync() / (1024 * 1024);
+    return checkFileSizeMb(context, ref, sizeMb);
+  }
+
+  /// Check a pre-computed file size in MB (useful on web where dart:io is unavailable).
+  static Future<bool> checkFileSizeMb(
+    BuildContext context,
+    WidgetRef ref,
+    double sizeMb,
+  ) async {
+    final limits = ref.read(planLimitsProvider);
     if (sizeMb <= limits.maxFileSizeMb) return true;
 
     final nextPlan = limits.maxFileSizeMb <= 5 ? 'Standard (25MB)' : 'Premium (100MB)';

@@ -120,9 +120,9 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
         if (mounted) {
           Navigator.of(context).pop();
           context.push(
-            '/challenge/setup'
-            '?opponentId=${_selectedUserId!}'
-            '&opponentName=${Uri.encodeComponent(_selectedUserName ?? 'Friend')}'
+            '/room/setup'
+            '?inviteeId=${_selectedUserId!}'
+            '&inviteeName=${Uri.encodeComponent(_selectedUserName ?? 'Friend')}'
             '&materialId=$materialId'
             '&materialTitle=${Uri.encodeComponent(widget.materialTitle)}',
           );

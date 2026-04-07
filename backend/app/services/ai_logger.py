@@ -1,5 +1,5 @@
 """
-Utility to log every OpenAI API call to the ai_logs table.
+Utility to log every Gemini API call to the ai_logs table.
 Import and call `log_ai_call()` after each generation.
 """
 
@@ -10,11 +10,12 @@ from typing import Optional
 from supabase import create_client
 from app.core.config import settings
 
-# Rough cost per 1K tokens (update as OpenAI pricing changes)
+# Rough cost per 1K tokens (Gemini pricing — update as pricing changes)
 COST_PER_1K = {
-    "gpt-4o": {"input": 0.005, "output": 0.015},
-    "gpt-4o-mini": {"input": 0.00015, "output": 0.0006},
-    "text-embedding-3-small": {"input": 0.00002, "output": 0},
+    "gemini-2.5-flash-lite": {"input": 0.000075, "output": 0.0003},
+    "gemini-2.5-flash": {"input": 0.000075, "output": 0.0003},
+    "gemini-2.0-flash": {"input": 0.0001, "output": 0.0004},
+    "gemini-embedding-001": {"input": 0.0000025, "output": 0},
 }
 
 

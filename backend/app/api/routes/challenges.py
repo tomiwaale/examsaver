@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from openai import OpenAIError
+from google.genai import errors as genai_errors
 from pydantic import BaseModel
 from supabase import acreate_client
 
@@ -77,8 +77,8 @@ async def generate_challenge_questions(
             raise HTTPException(400, "Challenge session is missing a topic or material")
     except HTTPException:
         raise
-    except OpenAIError as exc:
-        logger.error("OpenAI error generating challenge questions: %s", exc)
+    except genai_errors.APIError as exc:
+        logger.error("Gemini API error generating challenge questions: %s", exc)
         raise HTTPException(502, f"AI generation failed: {exc}")
     except Exception as exc:
         logger.exception("Unexpected error generating challenge questions")

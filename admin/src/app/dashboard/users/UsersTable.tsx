@@ -58,7 +58,7 @@ export default function UsersTable({ initialUsers }: Props) {
     setActionLoading(user.id);
     const { error } = await supabase
       .from("profiles")
-      .update({ is_banned: true, ban_reason: banReason || "Violated community guidelines" })
+      .update({ is_banned: true, ban_reason: banReason || "Violated community guidelines" } as never)
       .eq("id", user.id);
 
     if (!error) {
@@ -77,7 +77,7 @@ export default function UsersTable({ initialUsers }: Props) {
     setActionLoading(userId);
     const { error } = await supabase
       .from("profiles")
-      .update({ is_banned: false, ban_reason: null })
+      .update({ is_banned: false, ban_reason: null } as never)
       .eq("id", userId);
 
     if (!error) {
@@ -93,7 +93,7 @@ export default function UsersTable({ initialUsers }: Props) {
     setActionLoading(user.id);
     const { error } = await supabase
       .from("profiles")
-      .update({ role: newRole })
+      .update({ role: newRole } as never)
       .eq("id", user.id);
 
     if (!error) {

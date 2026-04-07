@@ -81,6 +81,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(fresh_settings.allowed_origins, "*")
         self.assertEqual(fresh_settings.allowed_origins_list, ["*"])
 
+    def test_settings_normalize_legacy_embedding_model_names(self):
+        legacy_settings = Settings(embedding_model="text-embedding-004")
+        prefixed_legacy_settings = Settings(embedding_model="models/text-embedding-004")
+        prefixed_supported_settings = Settings(embedding_model="models/gemini-embedding-001")
+
+        self.assertEqual(legacy_settings.embedding_model, "gemini-embedding-001")
+        self.assertEqual(prefixed_legacy_settings.embedding_model, "gemini-embedding-001")
+        self.assertEqual(prefixed_supported_settings.embedding_model, "gemini-embedding-001")
+
 
 if __name__ == "__main__":
     unittest.main()

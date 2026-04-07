@@ -1,10 +1,14 @@
 from pathlib import Path
+from typing import Any
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+_LEGACY_EMBEDDING_MODEL_ALIASES = {
+    "text-embedding-004": "gemini-embedding-001",
+}
 
 
 class Settings(BaseSettings):
@@ -57,6 +61,13 @@ class Settings(BaseSettings):
     # App public URL (used for redirect after payment)
     app_base_url: str = "https://quizify.app"
 
+    @field_validator("embedding_model", mode="before")
+    @classmethod
+    def normalize_embedding_model(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        return _normalize_embedding_model(value)
+
     @model_validator(mode="after")
     def validate_required_settings(self) -> "Settings":
         invalid_fields: list[str] = []
@@ -98,6 +109,14 @@ def _is_placeholder(value: str) -> bool:
         "your-very-secret",
     )
     return any(stripped.startswith(prefix) for prefix in placeholder_prefixes)
+
+
+def _normalize_embedding_model(value: str) -> str:
+    normalized = value.strip().strip('"').strip("'")
+    if normalized.lower().startswith("models/"):
+        normalized = normalized.split("/", 1)[1]
+
+    return _LEGACY_EMBEDDING_MODEL_ALIASES.get(normalized.lower(), normalized)
 
 
 settings = Settings()

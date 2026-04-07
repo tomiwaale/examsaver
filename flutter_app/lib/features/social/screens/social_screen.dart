@@ -6,7 +6,9 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../challenge/models/challenge_models.dart';
+import '../../challenge/models/quiz_room_models.dart';
 import '../../challenge/providers/challenge_provider.dart';
+import '../../challenge/providers/room_invites_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
@@ -81,7 +83,11 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                 Tab(
                   child: Consumer(builder: (ctx, ref, _) {
                     final count =
-                        ref.watch(unreadShareCountProvider).valueOrNull ?? 0;
+                        (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
+                            (ref
+                                    .watch(unreadRoomInviteCountProvider)
+                                    .valueOrNull ??
+                                0);
                     return count == 0
                         ? const Text('Shared')
                         : Badge.count(
@@ -728,6 +734,7 @@ class _SharedTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final inboxAsync = ref.watch(inboxProvider);
     final challengesAsync = ref.watch(pendingChallengesProvider);
+    final roomInvitesAsync = ref.watch(pendingRoomInvitesProvider);
 
     return inboxAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -744,59 +751,182 @@ class _SharedTab extends ConsumerWidget {
                 style: AppTextStyles.bodySmall
                     .copyWith(color: AppColors.textSecondary)),
           ),
-          data: (challenges) {
-            if (items.isEmpty && challenges.isEmpty) {
-              return const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.share_outlined,
-                        color: AppColors.textMuted, size: 48),
-                    SizedBox(height: 12),
-                    Text('No shared sets yet.',
-                        style: TextStyle(color: AppColors.textSecondary)),
-                    SizedBox(height: 6),
-                    Text(
-                      'Challenges and shared study sets from friends will appear here.',
-                      textAlign: TextAlign.center,
-                      style:
-                          TextStyle(color: AppColors.textMuted, fontSize: 12),
+          data: (challenges) => roomInvitesAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(
+              child: Text('Error: $e',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.textSecondary)),
+            ),
+            data: (roomInvites) {
+              if (items.isEmpty && challenges.isEmpty && roomInvites.isEmpty) {
+                return const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.share_outlined,
+                          color: AppColors.textMuted, size: 48),
+                      SizedBox(height: 12),
+                      Text('No invites yet.',
+                          style: TextStyle(color: AppColors.textSecondary)),
+                      SizedBox(height: 6),
+                      Text(
+                        'Quiz room invites, live challenges, and shared study sets from friends will appear here.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (roomInvites.isNotEmpty) ...[
+                    const Text('Quiz Room Invites',
+                        style: AppTextStyles.headingSmall),
+                    const SizedBox(height: 12),
+                    ...roomInvites.map(
+                      (invite) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _RoomInviteCard(invite: invite),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (challenges.isNotEmpty) ...[
+                    const Text('Live Challenges',
+                        style: AppTextStyles.headingSmall),
+                    const SizedBox(height: 12),
+                    ...challenges.map(
+                      (challenge) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _PendingChallengeCard(challenge: challenge),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (items.isNotEmpty) ...[
+                    const Text('Shared Sets',
+                        style: AppTextStyles.headingSmall),
+                    const SizedBox(height: 12),
+                    ...items.map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _SharedItemCard(item: item),
+                      ),
                     ),
                   ],
-                ),
+                ],
               );
-            }
-
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (challenges.isNotEmpty) ...[
-                  const Text('Live Challenges',
-                      style: AppTextStyles.headingSmall),
-                  const SizedBox(height: 12),
-                  ...challenges.map(
-                    (challenge) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _PendingChallengeCard(challenge: challenge),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (items.isNotEmpty) ...[
-                  const Text('Shared Sets', style: AppTextStyles.headingSmall),
-                  const SizedBox(height: 12),
-                  ...items.map(
-                    (item) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _SharedItemCard(item: item),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
+            },
+          ),
         );
       },
+    );
+  }
+}
+
+class _RoomInviteCard extends ConsumerWidget {
+  final QuizRoomInvite invite;
+
+  const _RoomInviteCard({required this.invite});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GestureDetector(
+      onTap: () async {
+        if (!invite.isRead) {
+          await markRoomInviteRead(invite.id, ref);
+        }
+        if (!context.mounted) return;
+        context.push('/room/lobby/${invite.room.code}?join=1');
+      },
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: invite.isRead
+              ? AppColors.surface
+              : AppColors.primary.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: invite.isRead
+                ? AppColors.border
+                : AppColors.primary.withValues(alpha: 0.22),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.groups_rounded,
+                color: AppColors.primary,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          invite.room.displayTopic,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.labelLarge,
+                        ),
+                      ),
+                      if (!invite.isRead)
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${invite.inviterName} invited you · ${invite.room.questionCount} questions · ${invite.room.timePerQuestion}s each',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Up to ${invite.room.maxPlayers} players can join',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textMuted,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

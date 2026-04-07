@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../challenge/widgets/challenge_entry_sheet.dart';
 import '../../../shared/widgets/quizify_button.dart';
 import '../providers/social_provider.dart';
 import '../providers/user_profile_provider.dart';
@@ -140,10 +140,10 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                         label: 'Challenge',
                         variant: QuizifyButtonVariant.outline,
                         icon: Icons.sports_esports_rounded,
-                        onTap: () => showChallengeEntrySheet(
-                          context: context,
-                          opponentId: widget.userId,
-                          opponentName: p.displayName,
+                        onTap: () => context.push(
+                          '/room/setup'
+                          '?inviteeId=${widget.userId}'
+                          '&inviteeName=${Uri.encodeComponent(p.displayName)}',
                         ),
                       ),
                     ),

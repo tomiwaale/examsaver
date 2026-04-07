@@ -1,5 +1,5 @@
 -- Switch embedding vectors from OpenAI text-embedding-3-small (1536 dims)
--- to Gemini text-embedding-004 (768 dims).
+-- to Gemini embeddings at 768 dims. Runtime config should use gemini-embedding-001.
 -- Existing embeddings are wiped — users must re-upload materials.
 
 -- 1. Drop the old ivfflat index (cannot alter in-place)

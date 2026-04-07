@@ -18,6 +18,10 @@ import '../../features/challenge/screens/challenge_live_screen.dart';
 import '../../features/challenge/screens/challenge_pending_screen.dart';
 import '../../features/challenge/screens/challenge_results_screen.dart';
 import '../../features/challenge/screens/challenge_setup_screen.dart';
+import '../../features/challenge/screens/room_setup_screen.dart';
+import '../../features/challenge/screens/room_lobby_screen.dart';
+import '../../features/challenge/screens/room_live_screen.dart';
+import '../../features/challenge/screens/room_results_screen.dart';
 import '../../features/practice/screens/practice_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
@@ -249,6 +253,40 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           sessionId: state.pathParameters['sessionId']!,
         ),
       ),
+
+      // ── Multiplayer Quiz Rooms ──────────────────────────────────────────
+      GoRoute(
+        path: AppRoutes.roomSetup,
+        builder: (context, state) => RoomSetupScreen(
+          materialId: state.uri.queryParameters['materialId'],
+          materialTitle: state.uri.queryParameters['materialTitle'] != null
+              ? Uri.decodeComponent(state.uri.queryParameters['materialTitle']!)
+              : null,
+          initialInviteeId: state.uri.queryParameters['inviteeId'],
+          initialInviteeName: state.uri.queryParameters['inviteeName'] != null
+              ? Uri.decodeComponent(state.uri.queryParameters['inviteeName']!)
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.roomLobby,
+        builder: (context, state) => RoomLobbyScreen(
+          code: state.pathParameters['code']!,
+          autoJoin: state.uri.queryParameters['join'] == '1',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.roomLive,
+        builder: (context, state) => RoomLiveScreen(
+          code: state.pathParameters['code']!,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.roomResults,
+        builder: (context, state) => RoomResultsScreen(
+          code: state.pathParameters['code']!,
+        ),
+      ),
     ],
   );
 });
@@ -277,4 +315,9 @@ class AppRoutes {
   static const challengePending = '/challenge/pending/:sessionId';
   static const challengeLive = '/challenge/live/:sessionId';
   static const challengeResult = '/challenge/result/:sessionId';
+
+  static const roomSetup = '/room/setup';
+  static const roomLobby = '/room/lobby/:code';
+  static const roomLive = '/room/live/:code';
+  static const roomResults = '/room/results/:code';
 }

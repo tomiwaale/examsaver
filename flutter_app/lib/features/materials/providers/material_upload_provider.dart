@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -133,6 +134,111 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         if (DateTime.now().isAfter(deadline)) {
           _fail('Processing timed out. The file may still be processing — '
               'check your materials list.');
+          return;
+        }
+
+        final row = await Supabase.instance.client
+            .from('materials')
+            .select('status, error_message')
+            .eq('id', materialId)
+            .single();
+
+        final status = (row)['status'] as String?;
+        final errorMessage = (row)['error_message'] as String?;
+
+        switch (status) {
+          case 'processing':
+            _setProgress(0.6, 'Extracting text…');
+          case 'embedding':
+            _setProgress(0.8, 'Building search index…');
+          case 'ready':
+            if (!_cancelled) {
+              _ref.invalidate(materialsProvider);
+              state = MaterialUploadState(
+                isUploading: false,
+                isSuccess: true,
+                materialId: materialId,
+                progress: 1.0,
+                statusLabel: 'Done!',
+              );
+            }
+            return;
+          case 'error':
+            _fail(
+              (errorMessage != null && errorMessage.trim().isNotEmpty)
+                  ? errorMessage.trim()
+                  : 'Processing failed. Try uploading the file again.',
+            );
+            return;
+        }
+      }
+    } catch (e) {
+      _fail('Error: $e\nEnsure the backend is running.');
+    }
+  }
+
+  /// Upload raw bytes (used on web where dart:io File paths are unavailable).
+  Future<void> uploadBytes(Uint8List bytes, String filename) async {
+    final user = _ref.read(currentUserProvider);
+    if (user == null) {
+      state = state.copyWith(error: 'Not logged in.', isUploading: false);
+      return;
+    }
+
+    _cancelled = false;
+    state = const MaterialUploadState(
+      isUploading: true,
+      progress: 0.1,
+      statusLabel: 'Preparing upload…',
+    );
+
+    try {
+      final session = Supabase.instance.client.auth.currentSession;
+      if (session == null) {
+        _fail('Session expired. Please log in again.');
+        return;
+      }
+
+      final uri = Uri.parse(
+          '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload');
+      final request = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer ${session.accessToken}'
+        ..fields['title'] = filename
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+
+      _setProgress(0.35, 'Uploading file…');
+      final streamed = await request.send();
+      final body = await streamed.stream.bytesToString();
+
+      if (streamed.statusCode == 402) {
+        final detail = _parse402(body);
+        if (!_cancelled) {
+          state = MaterialUploadState(isUploading: false, upgradeRequired: detail);
+        }
+        return;
+      }
+
+      if (streamed.statusCode != 200 && streamed.statusCode != 201) {
+        _fail('Upload failed (${streamed.statusCode}):\n$body');
+        return;
+      }
+
+      final Map<String, dynamic> json = jsonDecode(body) as Map<String, dynamic>;
+      final materialId = json['material_id'] as String?;
+      if (materialId == null) {
+        _fail('Server returned no material ID.');
+        return;
+      }
+
+      _setProgress(0.5, 'Upload complete — processing…');
+
+      final deadline = DateTime.now().add(_pollTimeout);
+
+      while (!_cancelled) {
+        await Future.delayed(_pollInterval);
+        if (_cancelled) break;
+        if (DateTime.now().isAfter(deadline)) {
+          _fail('Processing timed out.');
           return;
         }
 

@@ -4,10 +4,11 @@ Supports PDF (via pdfplumber / PyMuPDF), plain text, and images (OCR via Tessera
 """
 from __future__ import annotations
 
-import io
-import os
+import re
+import zipfile
 from pathlib import Path
 from typing import Optional, Union
+from xml.etree import ElementTree as ET
 
 import pytesseract
 from PIL import Image
@@ -53,26 +54,32 @@ def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -
 
 
 def _extract_pdf(path: Path) -> str:
-    """Extract text from PDF, falling back to OCR for image-based pages."""
-    import fitz  # PyMuPDF
+    """Extract text from PDF.
+
+    Uses pdfplumber for text-layer PDFs. For pages with no extractable text
+    (scanned/image-only), falls back to pypdfium2 rendering + Tesseract OCR.
+    """
+    import pdfplumber
+    import pypdfium2 as pdfium
 
     text_parts: list[str] = []
-    doc = fitz.open(str(path))
+    pdf_doc = pdfium.PdfDocument(str(path))
 
-    for page in doc:
-        # Try native text layer first
-        t = page.get_text().strip()
-        if t:
-            text_parts.append(t)
-        else:
-            # Page has no text layer (e.g. a photo/scan) — OCR it
-            pix = page.get_pixmap(dpi=200)
-            img = Image.open(io.BytesIO(pix.tobytes("png")))
-            ocr_text = pytesseract.image_to_string(img).strip()
-            if ocr_text:
-                text_parts.append(ocr_text)
+    with pdfplumber.open(str(path)) as pdf:
+        for i, page in enumerate(pdf.pages):
+            t = page.extract_text()
+            if t and t.strip():
+                text_parts.append(t.strip())
+            else:
+                # Scanned page — render to image and OCR
+                pdfium_page = pdf_doc[i]
+                bitmap = pdfium_page.render(scale=200 / 72)  # ~200 dpi
+                img = bitmap.to_pil()
+                ocr_text = pytesseract.image_to_string(img).strip()
+                if ocr_text:
+                    text_parts.append(ocr_text)
 
-    doc.close()
+    pdf_doc.close()
     return "\n\n".join(text_parts)
 
 
@@ -104,8 +111,15 @@ def _extract_docx(path: Path) -> str:
 
 
 def _extract_pptx(path: Path) -> str:
-    """Extract text from a PowerPoint .pptx file."""
-    from pptx import Presentation
+    """Extract text from a PowerPoint .pptx file.
+
+    Uses python-pptx when available, but falls back to parsing the OpenXML
+    zip contents directly so uploads still work in lighter environments.
+    """
+    try:
+        from pptx import Presentation
+    except ModuleNotFoundError:
+        return _extract_pptx_from_xml(path)
 
     prs = Presentation(str(path))
     parts: list[str] = []
@@ -120,5 +134,33 @@ def _extract_pptx(path: Path) -> str:
                         slide_texts.append(line)
         if slide_texts:
             parts.append("\n".join(slide_texts))
+
+    return "\n\n".join(parts)
+
+
+def _extract_pptx_from_xml(path: Path) -> str:
+    """Extract text from a .pptx by reading slide XML directly."""
+    slide_pattern = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
+    namespaces = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    parts: list[str] = []
+
+    with zipfile.ZipFile(path) as archive:
+        slide_names = sorted(
+            (
+                name for name in archive.namelist()
+                if slide_pattern.match(name)
+            ),
+            key=lambda name: int(slide_pattern.match(name).group(1)),
+        )
+
+        for slide_name in slide_names:
+            root = ET.fromstring(archive.read(slide_name))
+            slide_texts = [
+                node.text.strip()
+                for node in root.findall(".//a:t", namespaces)
+                if node.text and node.text.strip()
+            ]
+            if slide_texts:
+                parts.append("\n".join(slide_texts))
 
     return "\n\n".join(parts)

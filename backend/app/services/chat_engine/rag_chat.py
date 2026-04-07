@@ -7,17 +7,15 @@ from __future__ import annotations
 
 import time
 
-from openai import AsyncOpenAI
+from google import genai
+from google.genai import types
 from supabase import AClient
 
 from app.core.config import settings
 from app.services.document_processor.embedder import similarity_search
 from app.services.ai_logger import log_ai_call
 
-_client = AsyncOpenAI(
-    api_key=settings.gemini_api_key,
-    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-)
+_client = genai.Client(api_key=settings.gemini_api_key)
 
 _SYSTEM_PROMPT = """You are Quizify AI, a helpful study assistant.
 You answer questions ONLY based on the provided document context.
@@ -42,29 +40,26 @@ async def chat_with_document(
     )
     context = "\n\n---\n\n".join(relevant_chunks)
 
-    # 2. Build messages
-    messages = [
-        {"role": "system", "content": _SYSTEM_PROMPT},
-        {
-            "role": "system",
-            "content": f"Document context:\n\n{context}",
-        },
-    ]
-    # Append recent history (last 10 turns)
+    # 2. Build contents (multi-turn history + current question)
+    contents: list[types.Content] = []
     for turn in chat_history[-10:]:
-        messages.append({"role": turn["role"], "content": turn["content"]})
-    messages.append({"role": "user", "content": question})
+        role = "user" if turn["role"] == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part(text=turn["content"])]))
+    contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
 
     # 3. Generate answer
     start = time.monotonic()
-    response = await _client.chat.completions.create(
+    response = await _client.aio.models.generate_content(
         model=settings.generation_model,
-        messages=messages,
-        temperature=0.3,
-        max_tokens=1024,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=f"{_SYSTEM_PROMPT}\n\nDocument context:\n\n{context}",
+            temperature=0.3,
+            max_output_tokens=1024,
+        ),
     )
     duration_ms = int((time.monotonic() - start) * 1000)
-    tokens = response.usage.total_tokens if response.usage else 0
+    tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
     log_ai_call(
         action_type="chat",
         model=settings.generation_model,
@@ -72,4 +67,4 @@ async def chat_with_document(
         duration_ms=duration_ms,
         material_id=material_id,
     )
-    return response.choices[0].message.content or "Sorry, I couldn't generate a response."
+    return response.text or "Sorry, I couldn't generate a response."

@@ -14,15 +14,13 @@ from typing import Any, Literal, Optional
 
 logger = logging.getLogger(__name__)
 
-from openai import AsyncOpenAI
+from google import genai
+from google.genai import types
 
 from app.core.config import settings
 from app.services.ai_logger import log_ai_call
 
-_client = AsyncOpenAI(
-    api_key=settings.gemini_api_key,
-    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-)
+_client = genai.Client(api_key=settings.gemini_api_key)
 
 Difficulty = Literal["basic", "easy", "medium", "hard"]
 
@@ -175,16 +173,18 @@ async def _chat(
     temperature: float = 0.4,
 ) -> tuple[str, int]:
     start = time.monotonic()
-    kwargs: dict = dict(
-        model=settings.generation_model,
-        messages=[{"role": "user", "content": prompt}],
+    json_mode = "JSON" in prompt
+    config = types.GenerateContentConfig(
         temperature=temperature,
+        response_mime_type="application/json" if json_mode else "text/plain",
     )
-    if "JSON" in prompt:
-        kwargs["response_format"] = {"type": "json_object"}
-    response = await _client.chat.completions.create(**kwargs)
+    response = await _client.aio.models.generate_content(
+        model=settings.generation_model,
+        contents=prompt,
+        config=config,
+    )
     duration_ms = int((time.monotonic() - start) * 1000)
-    tokens = response.usage.total_tokens if response.usage else 0
+    tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
     log_ai_call(
         action_type=action_type,
         model=settings.generation_model,
@@ -192,8 +192,7 @@ async def _chat(
         duration_ms=duration_ms,
         material_id=material_id,
     )
-    # Gemini may wrap JSON in markdown fences even in json_object mode — strip defensively
-    content = response.choices[0].message.content or ""
+    content = response.text or ""
     return _extract_json(content), tokens
 
 

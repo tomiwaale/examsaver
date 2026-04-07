@@ -31,6 +31,9 @@ export async function updateSession(request: NextRequest) {
 
   const isAuthPage = request.nextUrl.pathname.startsWith("/login");
   const isDashboard = request.nextUrl.pathname.startsWith("/dashboard");
+  // /room/* is the public guest quiz page — skip all auth checks
+  const isPublicRoom = request.nextUrl.pathname.startsWith("/room");
+  if (isPublicRoom) return supabaseResponse;
 
   if (!user && isDashboard) {
     const url = request.nextUrl.clone();

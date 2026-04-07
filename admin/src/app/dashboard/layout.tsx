@@ -18,7 +18,7 @@ export default async function DashboardLayout({
     .eq("id", user.id)
     .single();
 
-  if (profile?.role !== "admin") redirect("/login");
+  if ((profile as { role: string } | null)?.role !== "admin") redirect("/login");
 
   return <DashboardShell>{children}</DashboardShell>;
 }

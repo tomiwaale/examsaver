@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,12 +9,15 @@ import 'core/router/app_router.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/challenge/providers/challenge_provider.dart';
+import 'features/challenge/providers/room_invites_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ── Firebase ──────────────────────────────────────────────────────────────
-  await Firebase.initializeApp();
+  // ── Firebase (mobile/desktop only — not needed for web) ───────────────────
+  if (!kIsWeb) {
+    await Firebase.initializeApp();
+  }
 
   // ── Supabase ──────────────────────────────────────────────────────────────
   try {
@@ -25,7 +29,7 @@ Future<void> main() async {
     debugPrint('[Quizify] Supabase init skipped: $e');
   }
 
-  // ── Notifications ─────────────────────────────────────────────────────────
+  // ── Notifications (no-op on web via conditional export) ───────────────────
   await NotificationService.init();
 
   runApp(
@@ -42,6 +46,7 @@ class QuizifyApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     ref.watch(challengeInviteSyncProvider);
+    ref.watch(roomInviteSyncProvider);
     NotificationService.bindRouteHandler((route) => router.go(route));
 
     return MaterialApp.router(

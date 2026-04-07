@@ -1,9 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -38,18 +39,32 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
         'jpg',
         'jpeg'
       ],
+      withData: kIsWeb,
     );
 
-    if (result != null && result.files.single.path != null) {
-      final file = File(result.files.single.path!);
+    if (result == null) return;
+    final picked = result.files.single;
 
-      // Check file size against plan limit
+    if (kIsWeb) {
+      // Web: path is unavailable — use in-memory bytes instead
+      final bytes = picked.bytes;
+      if (bytes == null) return;
+
+      if (!mounted) return;
+      final sizeMb = bytes.length / (1024 * 1024);
+      final sizeOk = await UpgradeGuard.checkFileSizeMb(context, ref, sizeMb);
+      if (!sizeOk) return;
+
+      ref.read(materialUploadProvider.notifier).uploadBytes(bytes, picked.name);
+    } else {
+      if (picked.path == null) return;
+      final file = File(picked.path!);
+
       if (!mounted) return;
       final sizeOk = await UpgradeGuard.checkFileSize(context, ref, file);
       if (!sizeOk) return;
 
-      final title = result.files.single.name;
-      ref.read(materialUploadProvider.notifier).uploadFile(file, title);
+      ref.read(materialUploadProvider.notifier).uploadFile(file, picked.name);
     }
   }
 
