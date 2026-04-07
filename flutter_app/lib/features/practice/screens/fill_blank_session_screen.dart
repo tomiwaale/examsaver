@@ -168,6 +168,17 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
             .rpc('update_streak', params: {'p_user_id': userId});
         await Supabase.instance.client
             .rpc('award_xp', params: {'p_user_id': userId, 'p_amount': 5});
+        await Supabase.instance.client.rpc('log_activity', params: {
+          'p_user_id': userId,
+          'p_type': 'quiz_completed',
+          'p_metadata': {
+            'title': widget.params.materialTitle?.isNotEmpty == true
+                ? widget.params.materialTitle
+                : 'Fill-in-the-blank Quiz',
+            'score': _score,
+            'total': widget.items.length,
+          },
+        });
         final row = await Supabase.instance.client
             .from('profiles')
             .select('streak')

@@ -7,6 +7,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
 import '../providers/social_provider.dart';
 import '../providers/user_profile_provider.dart';
+import '../../challenge/widgets/challenge_entry_sheet.dart';
 
 class UserProfileScreen extends ConsumerWidget {
   final String userId;
@@ -64,6 +65,75 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
   void initState() {
     super.initState();
     _isFollowing = widget.profile.isFollowing;
+  }
+
+  void _showChallengeModeSheet(
+    BuildContext context, {
+    required String userId,
+    required String displayName,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        decoration: const BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text('Challenge $displayName',
+                  style: AppTextStyles.headingMedium),
+              const SizedBox(height: 6),
+              Text('Choose a challenge mode',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.textSecondary)),
+              const SizedBox(height: 24),
+              _ChallengeModeOption(
+                icon: Icons.person_rounded,
+                title: '1-on-1 Challenge',
+                subtitle: 'Private duel — sends them a direct invite',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  showChallengeEntrySheet(
+                    context: context,
+                    opponentId: userId,
+                    opponentName: displayName,
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              _ChallengeModeOption(
+                icon: Icons.groups_rounded,
+                title: 'Multiplayer Room',
+                subtitle: 'Create a room — others can join too',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  context.push(
+                    '/room/setup'
+                    '?inviteeId=$userId'
+                    '&inviteeName=${Uri.encodeComponent(displayName)}',
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleFollow() async {
@@ -140,10 +210,10 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                         label: 'Challenge',
                         variant: QuizifyButtonVariant.outline,
                         icon: Icons.sports_esports_rounded,
-                        onTap: () => context.push(
-                          '/room/setup'
-                          '?inviteeId=${widget.userId}'
-                          '&inviteeName=${Uri.encodeComponent(p.displayName)}',
+                        onTap: () => _showChallengeModeSheet(
+                          context,
+                          userId: widget.userId,
+                          displayName: p.displayName,
                         ),
                       ),
                     ),
@@ -288,6 +358,69 @@ class _StatItem extends StatelessWidget {
         const SizedBox(height: 2),
         Text(label, style: AppTextStyles.caption),
       ],
+    );
+  }
+}
+
+// ── Challenge mode picker tile ─────────────────────────────────────────────────
+
+class _ChallengeModeOption extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ChallengeModeOption({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: AppColors.primary, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTextStyles.headingSmall),
+                    const SizedBox(height: 3),
+                    Text(subtitle,
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

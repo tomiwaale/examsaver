@@ -90,6 +90,11 @@ async def review_flashcard(
     await sb.table("card_review_events").insert(state_payload).execute()
     await sb.rpc("update_streak", {"p_user_id": current_user.id}).execute()
     await sb.rpc("award_xp", {"p_user_id": current_user.id, "p_amount": 1}).execute()
+    await sb.rpc("log_activity", {
+        "p_user_id": current_user.id,
+        "p_type": "flashcard_completed",
+        "p_metadata": {"title": study_set.get("material_title", "")},
+    }).execute()
 
     return FlashcardReviewResponse(
         card_id=canonical_card_id,
@@ -113,14 +118,14 @@ async def _get_owned_flashcard_set(sb, study_set_id: str, user_id: str) -> dict[
     if study_set["type"] != "flashcard":
         raise HTTPException(400, "Study set is not a flashcard set")
 
-    material_resp = await sb.table("materials").select("user_id").eq(
+    material_resp = await sb.table("materials").select("user_id, title").eq(
         "id", study_set["material_id"]
     ).maybe_single().execute()
     material = _response_data(material_resp)
     if not material or material["user_id"] != user_id:
         raise HTTPException(403, "Access denied")
 
-    return study_set
+    return {**study_set, "material_title": material.get("title", "")}
 
 
 def _response_data(response: Any) -> Any:

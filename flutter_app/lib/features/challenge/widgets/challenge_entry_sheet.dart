@@ -72,7 +72,7 @@ class _ChallengeEntrySheet extends ConsumerWidget {
                 ),
               ),
               child: Text(
-                'Gizmo Live',
+                'Quizify Live',
                 style: AppTextStyles.labelLarge.copyWith(
                   color: AppColors.warning,
                 ),

@@ -84,6 +84,8 @@ async def upload_document(
         file_path=str(file_path),
         material_id=material_id,
         mime_type=file.content_type,
+        user_id=current_user.id,
+        title=title,
     )
 
     return JSONResponse({"material_id": material_id, "status": "processing"})
@@ -134,7 +136,7 @@ async def _increment_upload_count(user_id: str, sb) -> None:
         pass  # Never block an upload over a counter failure
 
 
-async def _process_document(file_path: str, material_id: str, mime_type: Optional[str]):
+async def _process_document(file_path: str, material_id: str, mime_type: Optional[str], user_id: str = "", title: str = ""):
     """Background task: extract text, chunk, embed, store."""
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
     try:
@@ -159,6 +161,13 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
         await sb.table("materials").update({"status": "ready"}).eq(
             "id", material_id
         ).execute()
+
+        if user_id:
+            await sb.rpc("log_activity", {
+                "p_user_id": user_id,
+                "p_type": "material_uploaded",
+                "p_metadata": {"title": title},
+            }).execute()
 
     except Exception as exc:
         logger.exception("❌ Document processing failed [material_id=%s]: %s", material_id, exc)
