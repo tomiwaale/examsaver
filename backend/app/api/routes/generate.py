@@ -57,6 +57,8 @@ async def _get_material_text(material_id: str, user_id: str) -> str:
         raise HTTPException(403, "Access denied")
     if row["status"] != "ready":
         raise HTTPException(409, f"Material is not ready yet (status: {row['status']})")
+    if not row.get("raw_text"):
+        raise HTTPException(422, "Material has no extractable text. Please re-upload the document.")
     return row["raw_text"]
 
 

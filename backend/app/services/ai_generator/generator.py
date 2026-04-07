@@ -160,7 +160,7 @@ async def generate_fill_blank(
 
 async def generate_summary(text: str, material_id: Optional[str] = None) -> str:
     prompt = _SUMMARY_PROMPT.format(text=_truncate(text, max_tokens=12000))
-    raw, tokens = await _chat(prompt, "generate_summary", material_id)
+    raw, tokens = await _chat(prompt, "generate_summary", material_id, json_output=False)
     return raw
 
 
@@ -171,12 +171,12 @@ async def _chat(
     action_type: str,
     material_id: Optional[str] = None,
     temperature: float = 0.4,
+    json_output: bool = True,
 ) -> tuple[str, int]:
     start = time.monotonic()
-    json_mode = "JSON" in prompt
     config = types.GenerateContentConfig(
         temperature=temperature,
-        response_mime_type="application/json" if json_mode else "text/plain",
+        response_mime_type="application/json" if json_output else "text/plain",
     )
     response = await _client.aio.models.generate_content(
         model=settings.generation_model,
@@ -193,7 +193,8 @@ async def _chat(
         material_id=material_id,
     )
     content = response.text or ""
-    return _extract_json(content), tokens
+    # Only strip JSON code-fences for JSON responses; return plain text as-is.
+    return _extract_json(content) if json_output else content, tokens
 
 
 def _truncate(text: str, max_tokens: int = 8000) -> str:

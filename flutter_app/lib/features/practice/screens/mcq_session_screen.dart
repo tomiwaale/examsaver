@@ -180,6 +180,8 @@ class _McqSessionState extends State<_McqSession> {
       if (userId != null) {
         await Supabase.instance.client
             .rpc('update_streak', params: {'p_user_id': userId});
+        await Supabase.instance.client
+            .rpc('award_xp', params: {'p_user_id': userId, 'p_amount': 5});
         final row = await Supabase.instance.client
             .from('profiles')
             .select('streak')

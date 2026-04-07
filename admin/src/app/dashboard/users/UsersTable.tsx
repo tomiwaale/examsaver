@@ -8,7 +8,7 @@ import { formatDate, cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import type { PlanTier, PlanStatus, Profile } from "@/types/database";
 
-type UserRow = Profile & { email: string; streak: number };
+type UserRow = Profile & { email: string; streak: number; xp: number };
 
 interface Props {
   initialUsers: UserRow[];
@@ -196,6 +196,7 @@ export default function UsersTable({ initialUsers }: Props) {
                   <th className="px-6 py-3 font-medium text-gray-500">Role</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Plan</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Streak</th>
+                  <th className="px-6 py-3 font-medium text-gray-500">XP</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Joined</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Status</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Actions</th>
@@ -229,6 +230,11 @@ export default function UsersTable({ initialUsers }: Props) {
                     <td className="px-6 py-4">
                       <span className="flex items-center gap-1 text-orange-500 font-medium">
                         🔥 {user.streak ?? 0}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="flex items-center gap-1 text-yellow-600 font-medium">
+                        ⭐ {user.xp ?? 0}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-gray-500">{formatDate(user.created_at)}</td>
@@ -294,6 +300,9 @@ export default function UsersTable({ initialUsers }: Props) {
               <div className="flex items-center gap-4 text-sm text-gray-500 border-t border-gray-50 pt-3">
                 <span className="flex items-center gap-1 text-orange-500 font-medium">
                   🔥 {user.streak ?? 0} streak
+                </span>
+                <span className="flex items-center gap-1 text-yellow-600 font-medium">
+                  ⭐ {user.xp ?? 0} XP
                 </span>
                 <span>Joined {formatDate(user.created_at)}</span>
                 <PlanBadge plan={user.plan ?? "free"} status={user.plan_status ?? "active"} />
