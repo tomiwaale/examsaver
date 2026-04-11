@@ -87,29 +87,46 @@ def _calc_points(is_correct: bool, time_taken_ms: int, time_limit_seconds: int) 
 
 
 async def _get_room_by_code(code: str, sb):
-    res = await sb.table("quiz_rooms").select("*").eq("code", code).maybe_single().execute()
-    if not res.data:
+    room = await _first_row(
+        sb.table("quiz_rooms").select("*").eq("code", code),
+        context=f"quiz room by code {code}",
+    )
+    if not room:
         raise HTTPException(404, "Room not found")
-    return res.data
+    return room
 
 
 async def _get_room_by_id(room_id: str, sb):
-    res = await sb.table("quiz_rooms").select("*").eq("id", room_id).maybe_single().execute()
-    if not res.data:
+    room = await _first_row(
+        sb.table("quiz_rooms").select("*").eq("id", room_id),
+        context=f"quiz room by id {room_id}",
+    )
+    if not room:
         raise HTTPException(404, "Room not found")
-    return res.data
+    return room
 
 
 async def _get_my_player(room_id: str, user_id: str, sb):
-    res = (
-        await sb.table("quiz_room_players")
+    return await _first_row(
+        sb.table("quiz_room_players")
         .select("*")
         .eq("room_id", room_id)
-        .eq("user_id", user_id)
-        .maybe_single()
-        .execute()
+        .eq("user_id", user_id),
+        context=f"quiz room player room={room_id} user={user_id}",
     )
-    return res.data
+
+
+async def _first_row(query, *, context: str):
+    """Return the first row from a select query, even if the client returns no response object."""
+    res = await query.limit(1).execute()
+    if res is None:
+        logger.warning("Supabase query returned no response for %s", context)
+        return None
+
+    data = getattr(res, "data", None)
+    if isinstance(data, list):
+        return data[0] if data else None
+    return data
 
 
 async def _generate_and_store_questions(room: dict, sb) -> None:
@@ -220,15 +237,14 @@ async def create_room(
     room = await _get_room_by_id(room_id, sb)
 
     # Fetch host display name
-    profile = (
-        await sb.table("profiles")
+    profile = await _first_row(
+        sb.table("profiles")
         .select("display_name, avatar_url")
-        .eq("id", current_user.id)
-        .maybe_single()
-        .execute()
+        .eq("id", current_user.id),
+        context=f"profile lookup for room host {current_user.id}",
     )
-    host_name = profile.data.get("display_name", "Host") if profile.data else "Host"
-    host_avatar = profile.data.get("avatar_url") if profile.data else None
+    host_name = profile.get("display_name", "Host") if profile else "Host"
+    host_avatar = profile.get("avatar_url") if profile else None
 
     # Add host as first player
     try:
@@ -408,15 +424,14 @@ async def join_room(
     if (count_res.count or 0) >= room["max_players"]:
         raise HTTPException(409, "Room is full")
 
-    profile = (
-        await sb.table("profiles")
+    profile = await _first_row(
+        sb.table("profiles")
         .select("display_name, avatar_url")
-        .eq("id", current_user.id)
-        .maybe_single()
-        .execute()
+        .eq("id", current_user.id),
+        context=f"profile lookup for room join {current_user.id}",
     )
-    display_name = profile.data.get("display_name", "Player") if profile.data else "Player"
-    avatar_url = profile.data.get("avatar_url") if profile.data else None
+    display_name = profile.get("display_name", "Player") if profile else "Player"
+    avatar_url = profile.get("avatar_url") if profile else None
 
     player_id = str(uuid.uuid4())
     try:
@@ -429,6 +444,9 @@ async def join_room(
         }).execute()
     except Exception as exc:
         logger.exception("Failed to insert player into quiz_room_players: %s", exc)
+        existing = await _get_my_player(room["id"], current_user.id, sb)
+        if existing:
+            return {"player_id": existing["id"], "room": room}
         raise HTTPException(500, f"Could not join room: {exc}")
 
     await sb.table("quiz_room_invites").update({
@@ -494,29 +512,27 @@ async def submit_answer(
         raise HTTPException(409, "Room is not active")
 
     # Verify the player_id belongs to this user in this room
-    player_res = (
-        await sb.table("quiz_room_players")
+    player = await _first_row(
+        sb.table("quiz_room_players")
         .select("id, score")
         .eq("id", req.player_id)
         .eq("room_id", room["id"])
-        .eq("user_id", current_user.id)
-        .maybe_single()
-        .execute()
+        .eq("user_id", current_user.id),
+        context=f"submit answer player lookup room={room['id']} player={req.player_id}",
     )
-    if not player_res.data:
+    if not player:
         raise HTTPException(403, "Player record not found for this user in this room")
 
     # Idempotency — ignore duplicate submissions
-    existing = (
-        await sb.table("quiz_room_answers")
+    existing = await _first_row(
+        sb.table("quiz_room_answers")
         .select("id")
         .eq("room_id", room["id"])
         .eq("player_id", req.player_id)
-        .eq("question_index", req.question_index)
-        .maybe_single()
-        .execute()
+        .eq("question_index", req.question_index),
+        context=f"duplicate room answer lookup room={room['id']} player={req.player_id} question={req.question_index}",
     )
-    if existing.data:
+    if existing:
         return {"ok": True, "duplicate": True}
 
     # Fetch the correct answer
@@ -580,16 +596,14 @@ async def complete_room(
 async def guest_get_room(share_token: str):
     """Return room info for a guest (no auth required)."""
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
-    res = (
-        await sb.table("quiz_rooms")
+    room = await _first_row(
+        sb.table("quiz_rooms")
         .select("id, code, status, topic, material_title, question_count, time_per_question, started_at")
-        .eq("share_token", share_token)
-        .maybe_single()
-        .execute()
+        .eq("share_token", share_token),
+        context=f"guest room lookup share_token={share_token}",
     )
-    if not res.data:
+    if not room:
         raise HTTPException(404, "Room not found")
-    room = res.data
 
     players_res = (
         await sb.table("quiz_room_players")
@@ -625,16 +639,14 @@ async def guest_join_room(share_token: str, req: GuestJoinRequest):
         raise HTTPException(400, "guest_name must be 1–30 characters")
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
-    res = (
-        await sb.table("quiz_rooms")
+    room = await _first_row(
+        sb.table("quiz_rooms")
         .select("id, status, max_players")
-        .eq("share_token", share_token)
-        .maybe_single()
-        .execute()
+        .eq("share_token", share_token),
+        context=f"guest join room lookup share_token={share_token}",
     )
-    if not res.data:
+    if not room:
         raise HTTPException(404, "Room not found")
-    room = res.data
 
     if room["status"] != "lobby":
         raise HTTPException(409, f"Room is already {room['status']} — you can no longer join")
@@ -670,16 +682,14 @@ async def guest_submit_answer(req: GuestAnswerRequest):
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
     # Identify the guest player
-    player_res = (
-        await sb.table("quiz_room_players")
+    player = await _first_row(
+        sb.table("quiz_room_players")
         .select("id, room_id")
-        .eq("guest_token", req.guest_player_token)
-        .maybe_single()
-        .execute()
+        .eq("guest_token", req.guest_player_token),
+        context="guest player lookup by token",
     )
-    if not player_res.data:
+    if not player:
         raise HTTPException(404, "Guest player not found — invalid token")
-    player = player_res.data
 
     room_res = (
         await sb.table("quiz_rooms")
@@ -693,16 +703,15 @@ async def guest_submit_answer(req: GuestAnswerRequest):
         raise HTTPException(409, "Room is not active")
 
     # Idempotency
-    existing = (
-        await sb.table("quiz_room_answers")
+    existing = await _first_row(
+        sb.table("quiz_room_answers")
         .select("id")
         .eq("room_id", room["id"])
         .eq("player_id", player["id"])
-        .eq("question_index", req.question_index)
-        .maybe_single()
-        .execute()
+        .eq("question_index", req.question_index),
+        context=f"duplicate guest answer lookup room={room['id']} player={player['id']} question={req.question_index}",
     )
-    if existing.data:
+    if existing:
         return {"ok": True, "duplicate": True}
 
     q_res = (
