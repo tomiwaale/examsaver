@@ -22,6 +22,7 @@ class _NID {
   static const streakAtRisk = 2;
   static const streakMilestone = 3;
   static const streakLost = 4;
+  static const quizComplete = 10;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -129,15 +130,29 @@ class NotificationService {
       sound: true,
     );
 
-    // Show FCM messages as local notifications while app is foregrounded
+    // Show FCM messages while app is foregrounded
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       final notification = message.notification;
-      if (notification != null) {
+      if (notification == null) return;
+
+      final type = message.data['type'] as String?;
+      final route = message.data['route'] as String?;
+
+      if (type == 'new_follower') {
+        // Show an actionable in-app banner so the user can follow back immediately.
+        showInAppBanner(
+          title: notification.title ?? 'New follower!',
+          body: notification.body ?? '',
+          route: route,
+          actionLabel: 'Follow back',
+          icon: Icons.person_add_rounded,
+        );
+      } else {
         show(
           id: message.hashCode,
           title: notification.title ?? '',
           body: notification.body ?? '',
-          payload: message.data['route'],
+          payload: route,
         );
       }
     });
@@ -254,7 +269,7 @@ class NotificationService {
       title: copy.title,
       body: copy.body,
       scheduledDate: scheduled,
-      payload: 'home',
+      payload: '/home',
     );
   }
 
@@ -282,7 +297,7 @@ class NotificationService {
       title: copy.title,
       body: copy.body,
       scheduledDate: eightPM,
-      payload: 'home',
+      payload: '/practice',
     );
   }
 
@@ -313,7 +328,7 @@ class NotificationService {
         id: _NID.streakMilestone,
         title: copy.title,
         body: copy.body,
-        payload: 'home',
+        payload: '/home',
       );
     }
   }
@@ -336,6 +351,22 @@ class NotificationService {
   static Future<void> onFreezeActivated() async {
     await HapticService.freezeActivated();
     await cancelStreakAtRisk();
+  }
+
+  // ── Called when a quiz / flashcard / fill-blank session completes ──────────
+
+  static Future<void> onQuizComplete({
+    required double pct,
+    String? materialTitle,
+  }) async {
+    await HapticService.quizComplete(pct);
+    final copy = NotificationCopy.quizComplete(pct, materialTitle: materialTitle);
+    await show(
+      id: _NID.quizComplete,
+      title: copy.title,
+      body: copy.body,
+      payload: '/practice',
+    );
   }
 
   // ── Token management ───────────────────────────────────────────────────────
@@ -481,11 +512,13 @@ class NotificationService {
 
   static void _dispatchRoute(String? route) {
     if (route == null || route.isEmpty) return;
+    // Ensure the route starts with '/' so go_router can match it.
+    final normalised = route.startsWith('/') ? route : '/$route';
     final handler = _routeHandler;
     if (handler == null) {
-      _pendingRoute = route;
+      _pendingRoute = normalised;
       return;
     }
-    handler(route);
+    handler(normalised);
   }
 }

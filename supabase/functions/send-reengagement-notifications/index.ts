@@ -116,7 +116,7 @@ Deno.serve(async (request) => {
     const dryRun = Boolean(body.dry_run);
     const route = typeof body.route === "string" && body.route.trim()
       ? body.route.trim()
-      : "home";
+      : "/home";
 
     const inactiveBeforeIso = new Date(
       Date.now() - minDaysAway * 24 * 60 * 60 * 1000,

@@ -41,8 +41,9 @@ final analyticsProvider = FutureProvider<AnalyticsData>((ref) async {
 
   final sb = Supabase.instance.client;
   final userId = user.id;
-  final sevenDaysAgo =
-      DateTime.now().subtract(const Duration(days: 7)).toIso8601String();
+  final now = DateTime.now();
+  final sevenDaysAgo = now.subtract(const Duration(days: 7)).toIso8601String();
+  final monthStart = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
 
   // Parallel fetch
   final reviewList = await sb
@@ -58,13 +59,11 @@ final analyticsProvider = FutureProvider<AnalyticsData>((ref) async {
       await sb.from('materials').select('id').eq('user_id', userId);
 
   // Monthly usage
-  final now = DateTime.now();
-  final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
   final usage = await sb
       .from('usage_tracking')
       .select('uploads_used')
       .eq('user_id', userId)
-      .eq('month', month)
+      .eq('month', monthStart)
       .maybeSingle();
 
   // Process reviews
@@ -120,7 +119,7 @@ final streakFreezeProvider = FutureProvider<StreakFreezeState>((ref) async {
 
   final sb = Supabase.instance.client;
   final now = DateTime.now();
-  final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  final monthStart = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
   final today =
       '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
@@ -128,7 +127,7 @@ final streakFreezeProvider = FutureProvider<StreakFreezeState>((ref) async {
       .from('usage_tracking')
       .select('streak_freezes_used')
       .eq('user_id', user.id)
-      .eq('month', month)
+      .eq('month', monthStart)
       .maybeSingle();
 
   final profile = await sb

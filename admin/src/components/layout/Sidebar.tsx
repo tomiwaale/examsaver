@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
@@ -13,16 +13,17 @@ import {
   LogOut,
   BookOpen,
   X,
+  Activity,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { useRouter } from "next/navigation";
 
 const navItems = [
   { label: "Overview",  href: "/dashboard",            icon: LayoutDashboard, exact: true },
   { label: "Users",     href: "/dashboard/users",       icon: Users },
   { label: "Content",   href: "/dashboard/moderation",  icon: Shield },
-  { label: "Analytics", href: "/dashboard/analytics",   icon: BarChart3 },
-  { label: "AI Logs",   href: "/dashboard/ai-logs",     icon: Zap },
+  { label: "Analytics",  href: "/dashboard/analytics",   icon: BarChart3 },
+  { label: "Engagement", href: "/dashboard/engagement",  icon: Activity },
+  { label: "AI Logs",    href: "/dashboard/ai-logs",     icon: Zap },
   { label: "Notifications", href: "/dashboard/notifications", icon: BellRing },
 ];
 
@@ -38,7 +39,8 @@ export default function Sidebar({ open, onClose }: Props) {
   async function handleSignOut() {
     const supabase = createClient();
     await supabase.auth.signOut();
-    router.push("/login");
+    router.replace("/login");
+    router.refresh();
   }
 
   function isActive(item: (typeof navItems)[0]) {

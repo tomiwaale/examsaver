@@ -5,6 +5,7 @@ import '../../../core/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
+import '../../profile/providers/notification_preferences_provider.dart';
 
 enum HomeMissionAction {
   reviewDueCards,
@@ -170,22 +171,31 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
   );
 
   try {
-    if (streakNow > 0 && !studiedToday) {
-      // Warn at 8 PM if user hasn't studied yet today
-      await NotificationService.scheduleStreakAtRisk(
-        streakNow,
-        dueCards: mission.dueCards,
-        materialTitle: mission.materialTitle,
-      );
-    }
+    final notifPrefs = await ref.read(notificationPreferencesProvider.future);
 
-    // Reschedule daily reminder for tomorrow at the user's preferred time
-    await NotificationService.scheduleDailyReminder(
-      time: reminderTime,
-      streak: streakNow,
-      dueCards: mission.dueCards,
-      materialTitle: mission.materialTitle,
-    );
+    if (notifPrefs.pushEnabled) {
+      if (notifPrefs.streakAlerts && streakNow > 0 && !studiedToday) {
+        // Warn at 8 PM if user hasn't studied yet today
+        await NotificationService.scheduleStreakAtRisk(
+          streakNow,
+          dueCards: mission.dueCards,
+          materialTitle: mission.materialTitle,
+        );
+      } else if (!notifPrefs.streakAlerts) {
+        // User disabled streak alerts — cancel any pending at-risk notification
+        await NotificationService.cancelStreakAtRisk();
+      }
+
+      if (notifPrefs.dailyReminder) {
+        // Reschedule daily reminder for tomorrow at the user's preferred time
+        await NotificationService.scheduleDailyReminder(
+          time: reminderTime,
+          streak: streakNow,
+          dueCards: mission.dueCards,
+          materialTitle: mission.materialTitle,
+        );
+      }
+    }
   } catch (_) {
     // Notification scheduling is non-critical — don't block home load
   }

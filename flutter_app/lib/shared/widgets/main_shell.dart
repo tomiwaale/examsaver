@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/router/app_router.dart';
+import '../../features/social/providers/share_provider.dart';
 
-class MainShell extends StatelessWidget {
+class MainShell extends ConsumerWidget {
   final Widget child;
   const MainShell({super.key, required this.child});
 
@@ -18,8 +21,9 @@ class MainShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final idx = _selectedIndex(context);
+    final socialBadgeCount = ref.watch(socialInboxBadgeCountProvider);
 
     return Scaffold(
       body: child,
@@ -62,6 +66,7 @@ class MainShell extends StatelessWidget {
                   icon: Icons.people_rounded,
                   label: 'SOCIAL',
                   selected: idx == 3,
+                  badgeCount: socialBadgeCount,
                   onTap: () => context.go(AppRoutes.social),
                 ),
                 _NavItem(
@@ -83,12 +88,14 @@ class _NavItem extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final int badgeCount;
   final VoidCallback onTap;
 
   const _NavItem({
     required this.icon,
     required this.label,
     required this.selected,
+    this.badgeCount = 0,
     required this.onTap,
   });
 
@@ -112,7 +119,12 @@ class _NavItem extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     )
                   : null,
-              child: Icon(icon, color: color, size: 22),
+              child: badgeCount > 0
+                  ? Badge.count(
+                      count: badgeCount,
+                      child: Icon(icon, color: color, size: 22),
+                    )
+                  : Icon(icon, color: color, size: 22),
             ),
             const SizedBox(height: 3),
             Text(

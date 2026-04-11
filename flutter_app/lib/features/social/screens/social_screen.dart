@@ -82,12 +82,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                 const Tab(text: 'Discover'),
                 Tab(
                   child: Consumer(builder: (ctx, ref, _) {
-                    final count =
-                        (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
-                            (ref
-                                    .watch(unreadRoomInviteCountProvider)
-                                    .valueOrNull ??
-                                0);
+                    final count = ref.watch(socialInboxBadgeCountProvider);
                     return count == 0
                         ? const Text('Shared')
                         : Badge.count(

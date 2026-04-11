@@ -48,7 +48,8 @@ Return ONLY valid JSON in this exact format:
       "question": "...",
       "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
       "correct_index": 0,
-      "explanation": "..."
+      "explanation": "...",
+      "reference": "Short verbatim quote (1–2 sentences) from the text that directly supports the correct answer."
     }}
   ]
 }}

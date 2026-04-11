@@ -369,7 +369,7 @@ class _GenerateOptionsSheetState extends ConsumerState<_GenerateOptionsSheet> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Review mode shows only cards that are due. You can still open the full deck when you want to browse everything.',
+                      'Cards not yet due are never shown — spaced repetition schedules when each card comes back.',
                       style: AppTextStyles.bodySmall
                           .copyWith(color: AppColors.textSecondary),
                     ),
@@ -392,25 +392,6 @@ class _GenerateOptionsSheetState extends ConsumerState<_GenerateOptionsSheet> {
                           backgroundColor: AppColors.primary,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            _practiceNow(FlashcardStudyMode.allCards),
-                        icon: const Icon(Icons.style_rounded),
-                        label: const Text('Study All Cards'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: BorderSide(
-                            color: AppColors.primary.withValues(alpha: 0.28),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
                         ),
                       ),
                     ),

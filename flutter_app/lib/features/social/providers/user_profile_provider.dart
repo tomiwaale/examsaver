@@ -13,6 +13,10 @@ class UserProfileData {
   final int followerCount;
   final int followingCount;
   final bool isFollowing;
+  final String? bio;
+  final String? avatarUrl;
+  final String? school;
+  final String? courseOfStudy;
 
   const UserProfileData({
     required this.id,
@@ -22,6 +26,10 @@ class UserProfileData {
     required this.followerCount,
     required this.followingCount,
     required this.isFollowing,
+    this.bio,
+    this.avatarUrl,
+    this.school,
+    this.courseOfStudy,
   });
 
   String get xpFormatted {
@@ -65,7 +73,7 @@ final userProfileDataProvider =
   // Fetch profile
   final profileResp = await client
       .from('profiles')
-      .select('id, display_name, streak, xp')
+      .select('id, display_name, streak, xp, bio, avatar_url, school, course_of_study')
       .eq('id', userId)
       .single();
 
@@ -100,6 +108,10 @@ final userProfileDataProvider =
     followerCount: (followersResp as List).length,
     followingCount: (followingResp as List).length,
     isFollowing: isFollowing,
+    bio: profileResp['bio'] as String?,
+    avatarUrl: profileResp['avatar_url'] as String?,
+    school: profileResp['school'] as String?,
+    courseOfStudy: profileResp['course_of_study'] as String?,
   );
 });
 

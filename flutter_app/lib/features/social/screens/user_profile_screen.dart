@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -169,14 +170,51 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                   radius: 44,
                   backgroundColor:
                       AppColors.primaryLight.withValues(alpha: 0.2),
-                  child: Text(
-                    p.displayName[0].toUpperCase(),
-                    style: AppTextStyles.displayMedium
-                        .copyWith(color: AppColors.primary),
-                  ),
+                  backgroundImage: p.avatarUrl != null
+                      ? CachedNetworkImageProvider(p.avatarUrl!)
+                      : null,
+                  child: p.avatarUrl == null
+                      ? Text(
+                          p.displayName[0].toUpperCase(),
+                          style: AppTextStyles.displayMedium
+                              .copyWith(color: AppColors.primary),
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 14),
                 Text(p.displayName, style: AppTextStyles.headingMedium),
+                if (p.bio != null && p.bio!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    p.bio!,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+                if (p.school != null || p.courseOfStudy != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.school_rounded,
+                          size: 13, color: AppColors.textMuted),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          [
+                            if (p.courseOfStudy != null) p.courseOfStudy!,
+                            if (p.school != null) p.school!,
+                          ].join(' · '),
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.textMuted),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // Stats

@@ -184,7 +184,24 @@ class _ChallengeResultsScreenState
                     ),
                     const SizedBox(height: 18),
                     QuizifyButton(
+                      label: 'Rematch',
+                      icon: Icons.replay_rounded,
+                      onTap: () {
+                        final opponentId = me == session.challengerId
+                            ? session.opponentId
+                            : session.challengerId;
+                        final opponentNameEncoded = Uri.encodeComponent(
+                          opponentName,
+                        );
+                        context.go(
+                          '/challenge/setup?opponentId=$opponentId&opponentName=$opponentNameEncoded',
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    QuizifyButton(
                       label: 'Done',
+                      variant: QuizifyButtonVariant.ghost,
                       onTap: () => context.go('/social'),
                     ),
                     const SizedBox(height: 20),
@@ -207,6 +224,7 @@ class _ChallengeResultsScreenState
                         myAnswer: state.myAnswers[state.questions[index].id],
                         opponentAnswer:
                             state.opponentAnswers[state.questions[index].id],
+                        sessionStillActive: session.status == 'active',
                       ),
                       if (index != state.questions.length - 1)
                         const SizedBox(height: 12),
@@ -305,6 +323,7 @@ class _QuestionResultTile extends StatelessWidget {
   final String opponentName;
   final ChallengeAnswer? myAnswer;
   final ChallengeAnswer? opponentAnswer;
+  final bool sessionStillActive;
 
   const _QuestionResultTile({
     required this.index,
@@ -312,6 +331,7 @@ class _QuestionResultTile extends StatelessWidget {
     required this.opponentName,
     required this.myAnswer,
     required this.opponentAnswer,
+    required this.sessionStillActive,
   });
 
   @override
@@ -344,6 +364,7 @@ class _QuestionResultTile extends StatelessWidget {
           _AnswerSummaryRow(
             name: opponentName,
             answer: opponentAnswer,
+            sessionStillActive: sessionStillActive,
           ),
         ],
       ),
@@ -354,21 +375,27 @@ class _QuestionResultTile extends StatelessWidget {
 class _AnswerSummaryRow extends StatelessWidget {
   final String name;
   final ChallengeAnswer? answer;
+  final bool sessionStillActive;
 
   const _AnswerSummaryRow({
     required this.name,
     required this.answer,
+    this.sessionStillActive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final answered = answer != null;
     final correct = answered && answer!.isCorrect;
-    final color = !answered
-        ? AppColors.textMuted
-        : correct
-            ? AppColors.success
-            : AppColors.error;
+    final waiting = !answered && sessionStillActive;
+
+    final color = waiting
+        ? AppColors.textSecondary
+        : !answered
+            ? AppColors.textMuted
+            : correct
+                ? AppColors.success
+                : AppColors.error;
 
     return Row(
       children: [
@@ -378,14 +405,34 @@ class _AnswerSummaryRow extends StatelessWidget {
             style: AppTextStyles.bodyMedium,
           ),
         ),
-        Text(
-          !answered
-              ? 'No answer'
-              : correct
-                  ? '+${answer!.points} pts'
-                  : '0 pts',
-          style: AppTextStyles.labelLarge.copyWith(color: color),
-        ),
+        if (waiting)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 10,
+                height: 10,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Waiting…',
+                style: AppTextStyles.labelLarge.copyWith(color: color),
+              ),
+            ],
+          )
+        else
+          Text(
+            !answered
+                ? 'No answer'
+                : correct
+                    ? '+${answer!.points} pts'
+                    : '0 pts',
+            style: AppTextStyles.labelLarge.copyWith(color: color),
+          ),
       ],
     );
   }

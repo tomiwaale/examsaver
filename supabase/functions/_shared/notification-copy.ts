@@ -50,6 +50,104 @@ const LONG_AWAY: CopyPair[] = [
   },
 ];
 
+// ── Morning greeting copy ─────────────────────────────────────────────────────
+// Rotated daily by index so each day feels fresh.
+
+const MORNING_GREETINGS: CopyPair[] = [
+  {
+    title: "Good morning! ☀️",
+    body: "You have the power to change your life — one study session at a time. Let's go!",
+  },
+  {
+    title: "Rise and shine! 🌅",
+    body: "The best version of you shows up every single day. Start today with a quick session.",
+  },
+  {
+    title: "Hey, champion! 🏆",
+    body: "Greatness is built daily. Spend a few minutes on Quizify and keep building yours.",
+  },
+  {
+    title: "A new day, a new chance! 🚀",
+    body: "You're one session away from being a little bit smarter. Open Quizify and make it count.",
+  },
+  {
+    title: "You're amazing! 🌟",
+    body: "Every minute you spend learning today is an investment in the life you want.",
+  },
+  {
+    title: "Good morning! 💪",
+    body: "The most successful students show up even on hard days. You've got this — let's study!",
+  },
+  {
+    title: "You are the best! 🎓",
+    body: "Seriously. Now prove it — open Quizify and knock out a quick study session.",
+  },
+];
+
+/** Returns today's morning greeting, rotating through the pool by day-of-year. */
+export function morningGreetingCopy(): CopyPair {
+  const dayOfYear = Math.floor(
+    (Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / DAY_MS,
+  );
+  return MORNING_GREETINGS[dayOfYear % MORNING_GREETINGS.length];
+}
+
+// ── Streak reminder copy ──────────────────────────────────────────────────────
+// Sent in the evening to users with an active streak who haven't studied today.
+
+export type StreakReminderCopy = {
+  title: string;
+  body: string;
+};
+
+export function streakReminderCopy(streakDays: number): StreakReminderCopy {
+  const s = streakDays === 1 ? "1-day" : `${streakDays}-day`;
+
+  const variants: StreakReminderCopy[] = [
+    {
+      title: `Your ${s} streak is at risk! 🔥`,
+      body: "Complete a 5-min MCQ, flashcard review, or fill-in-blank to keep it alive.",
+    },
+    {
+      title: `Don't lose your ${s} streak! ⚡`,
+      body: "Jump into a quick quiz or flashcard session before midnight — takes 5 minutes.",
+    },
+    {
+      title: `${streakDays} days strong — don't stop now! 🏆`,
+      body: "You haven't studied yet today. A quick MCQ or fill-in-blank will save your streak.",
+    },
+    {
+      title: `Your streak ends at midnight 🕛`,
+      body: `${streakDays} days of work is on the line. Review some flashcards or do a quick quiz now.`,
+    },
+  ];
+
+  return variants[streakDays % variants.length];
+}
+
+// ── Challenge outcome copy (sent to the challenger) ──────────────────────────
+
+export function challengeExpiredCopy(opponentName: string, topic: string): CopyPair {
+  return {
+    title: "⏰ Challenge timed out",
+    body: `${opponentName} didn't respond to your "${topic}" challenge in time.`,
+  };
+}
+
+export function challengeDeclinedCopy(opponentName: string, topic: string): CopyPair {
+  return {
+    title: "Challenge declined",
+    body: `${opponentName} passed on your "${topic}" challenge.`,
+  };
+}
+
+export function challengeAcceptedCopy(opponentName: string, topic: string): CopyPair {
+  return {
+    title: `${opponentName} accepted your challenge!`,
+    body: `The "${topic}" match is live. Tap to jump in now.`,
+  };
+}
+
 export function daysSince(dateLike: string): number {
   const then = new Date(dateLike).getTime();
   if (Number.isNaN(then)) {

@@ -26,6 +26,7 @@ class ChallengePendingScreen extends ConsumerStatefulWidget {
 class _ChallengePendingScreenState
     extends ConsumerState<ChallengePendingScreen> {
   Timer? _ticker;
+  int _tickCount = 0;
 
   @override
   void initState() {
@@ -36,7 +37,19 @@ class _ChallengePendingScreenState
           .watchPendingSession(widget.sessionId),
     );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      _tickCount++;
+      // Poll the backend every 5 seconds as a fallback in case the realtime
+      // event is missed (e.g. subscription not yet established, network blip).
+      if (_tickCount % 5 == 0) {
+        final session = ref.read(challengeProvider).session;
+        if (session != null && session.status == 'pending') {
+          ref
+              .read(challengeProvider.notifier)
+              .refreshSession(widget.sessionId);
+        }
+      }
     });
   }
 

@@ -93,6 +93,7 @@ async def generate_challenge_questions(
             "options": q["options"],
             "correct_index": q["correct_index"],
             "explanation": q.get("explanation", ""),
+            "reference": q.get("reference"),
         }
         for i, q in enumerate(questions)
     ]

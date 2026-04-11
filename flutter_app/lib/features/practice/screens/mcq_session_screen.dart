@@ -169,6 +169,7 @@ class _McqSessionState extends State<_McqSession> {
         correctIndex: q.correctIndex,
         userIndex: _userAnswers[i],
         explanation: q.explanation,
+        reference: q.reference,
       );
     });
 
@@ -373,6 +374,34 @@ class _McqSessionState extends State<_McqSession> {
                         child: MathText(_q.explanation!,
                             style: AppTextStyles.bodySmall
                                 .copyWith(color: AppColors.info)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_q.reference != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceVariant,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.format_quote_rounded,
+                          color: AppColors.textSecondary, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _q.reference!,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: AppColors.textSecondary,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
                       ),
                     ],
                   ),

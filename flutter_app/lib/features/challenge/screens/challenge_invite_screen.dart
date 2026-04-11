@@ -26,6 +26,7 @@ class ChallengeInviteScreen extends ConsumerStatefulWidget {
 class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
   Timer? _ticker;
   bool _handlingAction = false;
+  int _tickCount = 0;
 
   @override
   void initState() {
@@ -34,7 +35,18 @@ class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
       () => ref.read(challengeProvider.notifier).loadInvite(widget.sessionId),
     );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      _tickCount++;
+      // Poll every 5 seconds as a fallback in case the realtime event is missed.
+      if (_tickCount % 5 == 0) {
+        final session = ref.read(challengeProvider).session;
+        if (session != null && session.status == 'pending') {
+          ref
+              .read(challengeProvider.notifier)
+              .refreshSession(widget.sessionId);
+        }
+      }
     });
   }
 
@@ -212,18 +224,18 @@ class _InviteBody extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _StatTile(
-                    label: 'Accept Window',
-                    value: expired ? 'Closed' : _formatSeconds(secondsLeft),
-                    icon: Icons.hourglass_top_rounded,
+                    label: 'Time / question',
+                    value: '${session.timePerQuestion}s',
+                    icon: Icons.timer_outlined,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             _StatTile(
-              label: 'Invite expires in',
-              value: expired ? '0:00' : _formatSeconds(secondsLeft),
-              icon: Icons.hourglass_bottom_rounded,
+              label: expired ? 'Invite expired' : 'Accept window closes in',
+              value: expired ? 'Closed' : _formatSeconds(secondsLeft),
+              icon: Icons.hourglass_top_rounded,
               accent: expired ? AppColors.error : AppColors.warning,
             ),
             const SizedBox(height: 28),

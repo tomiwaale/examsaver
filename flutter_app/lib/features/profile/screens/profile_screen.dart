@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +10,10 @@ import '../../billing/models/subscription_model.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../billing/screens/subscription_screen.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../streak/providers/freeze_provider.dart';
+import '../../streak/widgets/freeze_sheet.dart';
 import '../providers/profile_provider.dart';
+import 'edit_profile_screen.dart';
 
 const _kWeekDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -22,8 +26,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _showUsernameDialog() async {
-    final current =
-        ref.read(profileStatsProvider).valueOrNull?.username ?? '';
+    final current = ref.read(profileStatsProvider).valueOrNull?.username ?? '';
     final ctrl = TextEditingController(text: current);
     final formKey = GlobalKey<FormState>();
 
@@ -106,6 +109,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final name = user?.userMetadata?['display_name'] as String? ?? 'Learner';
+    final stats = ref.watch(profileStatsProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -118,9 +122,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Profile', style: AppTextStyles.headingLarge),
-                    IconButton(
-                      icon: const Icon(Icons.settings_rounded),
-                      onPressed: () => context.push('/profile/settings'),
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit_rounded),
+                          tooltip: 'Edit profile',
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => const EditProfileScreen()),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.settings_rounded),
+                          onPressed: () => context.push('/profile/settings'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -136,18 +152,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       children: [
                         CircleAvatar(
                           radius: 48,
-                          backgroundColor: AppColors.primaryLight.withValues(alpha: 0.2),
-                          child: Text(
-                            name[0].toUpperCase(),
-                            style: AppTextStyles.displayLarge
-                                .copyWith(color: AppColors.primary),
-                          ),
+                          backgroundColor:
+                              AppColors.primaryLight.withValues(alpha: 0.2),
+                          backgroundImage: stats.valueOrNull?.avatarUrl != null
+                              ? CachedNetworkImageProvider(
+                                  stats.valueOrNull!.avatarUrl!)
+                              : null,
+                          child: stats.valueOrNull?.avatarUrl == null
+                              ? Text(
+                                  name[0].toUpperCase(),
+                                  style: AppTextStyles.displayLarge
+                                      .copyWith(color: AppColors.primary),
+                                )
+                              : null,
                         ),
                         Positioned(
                           bottom: 2,
                           right: 2,
                           child: GestureDetector(
-                            onTap: () => _showUsernameDialog(),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const EditProfileScreen()),
+                            ),
                             child: Container(
                               width: 26,
                               height: 26,
@@ -157,7 +183,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 border: Border.all(
                                     color: AppColors.background, width: 2),
                               ),
-                              child: const Icon(Icons.edit_rounded,
+                              child: const Icon(Icons.camera_alt_rounded,
                                   color: Colors.white, size: 13),
                             ),
                           ),
@@ -166,54 +192,139 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(name, style: AppTextStyles.headingMedium),
-                    ref.watch(profileStatsProvider).maybeWhen(
-                      data: (s) => s.username != null
-                          ? Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(
-                                '@${s.username}',
-                                style: AppTextStyles.bodySmall
-                                    .copyWith(color: AppColors.primary),
-                              ),
-                            )
-                          : GestureDetector(
-                              onTap: () => _showUsernameDialog(),
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(
-                                  'Set a username',
-                                  style: AppTextStyles.bodySmall.copyWith(
-                                      color: AppColors.primary,
-                                      decoration: TextDecoration.underline),
+                    stats.maybeWhen(
+                          data: (s) => s.username != null
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    '@${s.username}',
+                                    style: AppTextStyles.bodySmall
+                                        .copyWith(color: AppColors.primary),
+                                  ),
+                                )
+                              : GestureDetector(
+                                  onTap: () => _showUsernameDialog(),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      'Set a username',
+                                      style: AppTextStyles.bodySmall.copyWith(
+                                          color: AppColors.primary,
+                                          decoration: TextDecoration.underline),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                      orElse: () => const SizedBox.shrink(),
-                    ),
+                          orElse: () => const SizedBox.shrink(),
+                        ),
                     Text(
                       user?.email ?? '',
                       style: AppTextStyles.bodySmall
                           .copyWith(color: AppColors.textMuted),
                     ),
+                    // Bio
+                    if (stats.valueOrNull?.bio != null &&
+                        stats.valueOrNull!.bio!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        stats.valueOrNull!.bio!,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ],
+                    // School / Course
+                    if (stats.valueOrNull?.school != null ||
+                        stats.valueOrNull?.courseOfStudy != null) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.school_rounded,
+                              size: 13, color: AppColors.textMuted),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              [
+                                if (stats.valueOrNull?.courseOfStudy != null)
+                                  stats.valueOrNull!.courseOfStudy!,
+                                if (stats.valueOrNull?.school != null)
+                                  stats.valueOrNull!.school!,
+                              ].join(' · '),
+                              style: AppTextStyles.caption
+                                  .copyWith(color: AppColors.textMuted),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     const _PlanBadge(),
                     const SizedBox(height: 20),
                     // Stats row
-                    ref.watch(profileStatsProvider).when(
-                      loading: () => const SizedBox(
-                        height: 80,
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                      error: (_, __) => const SizedBox.shrink(),
-                      data: (stats) => Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          _StatBox(value: '${stats.streak}', label: 'Day Streak', icon: Icons.local_fire_department_rounded, color: AppColors.streakFire),
-                          _StatBox(value: stats.xpFormatted, label: 'Total XP', icon: Icons.emoji_events_rounded, color: AppColors.gold),
-                          _StatBox(value: '${stats.materialsCount}', label: 'Materials', icon: Icons.menu_book_rounded, color: AppColors.primary),
-                        ],
-                      ),
-                    ),
+                    stats.when(
+                          loading: () => const SizedBox(
+                            height: 80,
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                          error: (_, __) => const SizedBox.shrink(),
+                          data: (stats) {
+                            final freeze =
+                                ref.watch(freezeStateProvider).valueOrNull;
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                _StatBox(
+                                    value: '${stats.streak}',
+                                    label: 'Day Streak',
+                                    icon: Icons.local_fire_department_rounded,
+                                    color: AppColors.streakFire),
+                                _StatBox(
+                                    value: stats.xpFormatted,
+                                    label: 'Total XP',
+                                    icon: Icons.emoji_events_rounded,
+                                    color: AppColors.gold),
+                                // Freeze shield box — tappable if unlocked
+                                if (freeze != null && !freeze.isLocked)
+                                  GestureDetector(
+                                    onTap: () => showFreezeSheet(
+                                      context: context,
+                                      ref: ref,
+                                      streak: stats.streak,
+                                      studiedToday: false,
+                                    ),
+                                    child: _StatBox(
+                                      value: freeze.isFrozenToday
+                                          ? '✓'
+                                          : freeze.isUnlimited
+                                              ? '∞'
+                                              : '×${freeze.freezesRemaining}',
+                                      label: freeze.isFrozenToday
+                                          ? 'Protected'
+                                          : 'Freezes',
+                                      icon: freeze.isFrozenToday
+                                          ? Icons.shield_rounded
+                                          : freeze.isUnlimited
+                                              ? Icons.all_inclusive_rounded
+                                              : Icons.shield_outlined,
+                                      color: freeze.isFrozenToday
+                                          ? AppColors.info
+                                          : freeze.hasFreeze
+                                              ? AppColors.primary
+                                              : AppColors.textMuted,
+                                    ),
+                                  )
+                                else
+                                  _StatBox(
+                                      value: '${stats.materialsCount}',
+                                      label: 'Materials',
+                                      icon: Icons.menu_book_rounded,
+                                      color: AppColors.primary),
+                              ],
+                            );
+                          },
+                        ),
                   ],
                 ),
               ),
@@ -231,41 +342,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: ref.watch(weeklyActivityProvider).when(
-                    loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                    error: (_, __) => const Center(child: Text('Could not load activity')),
-                    data: (counts) {
-                      final max = counts.reduce((a, b) => a > b ? a : b);
-                      final today = DateTime.now().weekday - 1; // 0=Mon
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        loading: () => const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                        error: (_, __) => const Center(
+                            child: Text('Could not load activity')),
+                        data: (counts) {
+                          final max = counts.reduce((a, b) => a > b ? a : b);
+                          final today = DateTime.now().weekday - 1; // 0=Mon
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Weekly Activity', style: AppTextStyles.labelLarge),
-                              Text(
-                                '${counts.reduce((a, b) => a + b)} reviews',
-                                style: AppTextStyles.caption,
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Weekly Activity',
+                                      style: AppTextStyles.labelLarge),
+                                  Text(
+                                    '${counts.reduce((a, b) => a + b)} reviews',
+                                    style: AppTextStyles.caption,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Expanded(
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: List.generate(
+                                      7,
+                                      (i) => _Bar(
+                                            height: max == 0
+                                                ? 0.0
+                                                : counts[i] / max,
+                                            day: _kWeekDays[i],
+                                            highlighted: i == today,
+                                            count: counts[i],
+                                          )),
+                                ),
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: List.generate(7, (i) => _Bar(
-                                height: max == 0 ? 0.0 : counts[i] / max,
-                                day: _kWeekDays[i],
-                                highlighted: i == today,
-                                count: counts[i],
-                              )),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                          );
+                        },
+                      ),
                 ),
               ),
             ),
@@ -290,8 +410,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       icon: Icons.bar_chart_rounded,
                       label: 'Statistics',
                       onTap: () async {
-                        final allowed = await UpgradeGuard.checkAnalytics(
-                            context, ref);
+                        final allowed =
+                            await UpgradeGuard.checkAnalytics(context, ref);
                         if (!allowed || !context.mounted) return;
                         context.push(AppRoutes.analytics);
                       }),
@@ -304,8 +424,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     label: 'Sign Out',
                     color: AppColors.error,
                     onTap: () async {
-                      await ref.read(authProvider.notifier).signOut();
-                      if (context.mounted) context.go('/login');
+                      try {
+                        await ref.read(authProvider.notifier).signOut();
+                        if (context.mounted) context.go(AppRoutes.login);
+                      } catch (e) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Sign out failed: $e'),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
                     },
                   ),
                 ]),
@@ -324,7 +454,11 @@ class _StatBox extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
-  const _StatBox({required this.value, required this.label, required this.icon, required this.color});
+  const _StatBox(
+      {required this.value,
+      required this.label,
+      required this.icon,
+      required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -339,12 +473,10 @@ class _StatBox extends StatelessWidget {
         children: [
           Icon(icon, color: color, size: 20),
           const SizedBox(height: 6),
-          Text(value,
-              style: AppTextStyles.headingSmall.copyWith(color: color)),
+          Text(value, style: AppTextStyles.headingSmall.copyWith(color: color)),
           const SizedBox(height: 2),
           Text(label,
-              style: AppTextStyles.caption,
-              textAlign: TextAlign.center),
+              style: AppTextStyles.caption, textAlign: TextAlign.center),
         ],
       ),
     );
@@ -356,7 +488,11 @@ class _Bar extends StatelessWidget {
   final String day;
   final bool highlighted;
   final int count;
-  const _Bar({required this.height, required this.day, required this.count, this.highlighted = false});
+  const _Bar(
+      {required this.height,
+      required this.day,
+      required this.count,
+      this.highlighted = false});
 
   @override
   Widget build(BuildContext context) {
@@ -374,10 +510,11 @@ class _Bar extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(day, style: AppTextStyles.caption.copyWith(
-            color: highlighted ? AppColors.primary : null,
-            fontWeight: highlighted ? FontWeight.w700 : null,
-          )),
+          Text(day,
+              style: AppTextStyles.caption.copyWith(
+                color: highlighted ? AppColors.primary : null,
+                fontWeight: highlighted ? FontWeight.w700 : null,
+              )),
         ],
       ),
     );
@@ -389,7 +526,11 @@ class _MenuItem extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final Color? color;
-  const _MenuItem({required this.icon, required this.label, required this.onTap, this.color});
+  const _MenuItem(
+      {required this.icon,
+      required this.label,
+      required this.onTap,
+      this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -489,7 +630,8 @@ class _SubscriptionMenuItem extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.workspace_premium, color: AppColors.primary, size: 22),
+              const Icon(Icons.workspace_premium,
+                  color: AppColors.primary, size: 22),
               const SizedBox(width: 14),
               const Expanded(
                 child: Text('Subscription', style: AppTextStyles.labelLarge),

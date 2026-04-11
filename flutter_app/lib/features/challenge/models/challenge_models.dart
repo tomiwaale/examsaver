@@ -106,6 +106,7 @@ class ChallengeQuestion {
   final List<String> options;
   final int correctIndex;
   final String? explanation;
+  final String? reference;
 
   const ChallengeQuestion({
     required this.id,
@@ -115,6 +116,7 @@ class ChallengeQuestion {
     required this.options,
     required this.correctIndex,
     this.explanation,
+    this.reference,
   });
 
   factory ChallengeQuestion.fromJson(Map<String, dynamic> j) =>
@@ -126,6 +128,7 @@ class ChallengeQuestion {
         options: List<String>.from(j['options'] as List),
         correctIndex: j['correct_index'] as int,
         explanation: j['explanation'] as String?,
+        reference: j['reference'] as String?,
       );
 }
 

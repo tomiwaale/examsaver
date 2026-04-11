@@ -138,6 +138,44 @@ class NotificationCopy {
     return (title: picked.title, body: picked.body);
   }
 
+  // ── Quiz / session completed ───────────────────────────────────────────────
+  static ({String title, String body}) quizComplete(
+    double pct, {
+    String? materialTitle,
+  }) {
+    final subject = materialTitle ?? 'the quiz';
+
+    if (pct >= 0.9) {
+      final pairs = [
+        (title: 'Outstanding! 🏆', body: "You aced $subject. That's mastery level!"),
+        (title: 'Perfect game! 🎉', body: "$subject can't stop you. Keep crushing it!"),
+        (title: 'You absolutely nailed it! ✨', body: "Top marks on $subject — incredibly proud of you!"),
+      ];
+      return pairs[_rng.nextInt(pairs.length)];
+    } else if (pct >= 0.8) {
+      final pairs = [
+        (title: 'Great work! 🎉', body: "Strong performance on $subject. You're getting it!"),
+        (title: 'Solid result! 👏', body: "You really know your stuff in $subject."),
+        (title: 'Almost perfect! 🌟', body: "One more session on $subject and you'll own it."),
+      ];
+      return pairs[_rng.nextInt(pairs.length)];
+    } else if (pct >= 0.6) {
+      final pairs = [
+        (title: 'Not bad! Keep going 💪', body: "Every session on $subject makes you stronger."),
+        (title: 'Progress is progress! 📈', body: "You're building real momentum on $subject."),
+        (title: "Good effort! 🙌", body: "Review $subject one more time and watch the score jump."),
+      ];
+      return pairs[_rng.nextInt(pairs.length)];
+    } else {
+      final pairs = [
+        (title: 'Keep at it! 📚', body: "The more you review $subject, the easier it gets."),
+        (title: "Don't give up! 💙", body: "Repetition is how it sticks — try $subject again."),
+        (title: 'Every expert started here 🚀', body: "Review $subject again and you'll surprise yourself."),
+      ];
+      return pairs[_rng.nextInt(pairs.length)];
+    }
+  }
+
   // ── Freeze available reminder ──────────────────────────────────────────────
   static ({String title, String body}) freezeReminder() {
     final pairs = [

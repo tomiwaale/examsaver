@@ -127,6 +127,7 @@ class QuizRoomQuestion {
   final List<String> options;
   final int correctIndex;
   final String? explanation;
+  final String? reference;
 
   const QuizRoomQuestion({
     required this.id,
@@ -136,6 +137,7 @@ class QuizRoomQuestion {
     required this.options,
     required this.correctIndex,
     this.explanation,
+    this.reference,
   });
 
   factory QuizRoomQuestion.fromJson(Map<String, dynamic> j) => QuizRoomQuestion(
@@ -146,6 +148,7 @@ class QuizRoomQuestion {
         options: List<String>.from(j['options'] as List),
         correctIndex: j['correct_index'] as int,
         explanation: j['explanation'] as String?,
+        reference: j['reference'] as String?,
       );
 }
 

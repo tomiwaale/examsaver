@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/engagement_service.dart';
 import '../../features/auth/providers/auth_provider.dart';
 
 import '../../features/auth/screens/splash_screen.dart';
@@ -47,14 +48,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     authListenable.value = next;
   });
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: true,
     refreshListenable: authListenable,
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final isLoggedIn = authState.user != null;
-      final hasPendingPhone = authState.pendingPhone != null;
       final loc = state.matchedLocation;
 
       final isAuthRoute = loc == AppRoutes.login ||
@@ -62,10 +62,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == AppRoutes.splash ||
           loc == AppRoutes.phoneVerify ||
           loc.startsWith('/onboarding');
-
-      // If phone verification is in progress, allow register and phoneVerify
-      // screens without redirecting — the register screen navigates itself.
-      if (isLoggedIn && isAuthRoute && hasPendingPhone) return null;
 
       // Logged-in user trying to visit auth/onboarding pages → send home
       if (isLoggedIn && isAuthRoute) return AppRoutes.home;
@@ -289,6 +285,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // Log the feature area whenever the user navigates to a new route.
+  router.routerDelegate.addListener(() {
+    final loc = router.routerDelegate.currentConfiguration.uri.toString();
+    final feature = EngagementService.routeToFeature(loc);
+    if (feature != null) EngagementService.logFeature(feature);
+  });
+
+  ref.onDispose(router.dispose);
+
+  return router;
 });
 
 // ---------------------------------------------------------------------------

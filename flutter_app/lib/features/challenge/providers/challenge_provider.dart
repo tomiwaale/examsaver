@@ -617,6 +617,113 @@ Future<void> _showChallengeInviteBanner(
   );
 }
 
+/// Listens for outcomes on challenges the current user *sent*.
+/// Shows an in-app banner when the opponent lets the invite expire or declines.
+/// The FCM push (for when the app is closed) is handled by the DB trigger +
+/// notify-challenge-outcome edge function.
+final challengeOutcomeSyncProvider = Provider<void>((ref) {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return;
+
+  final client = Supabase.instance.client;
+  final channel = client.channel('challenge-outcome-sync:${me.id}')
+    ..onPostgresChanges(
+      event: PostgresChangeEvent.update,
+      schema: 'public',
+      table: 'challenge_sessions',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'challenger_id',
+        value: me.id,
+      ),
+      callback: (payload) {
+        final newStatus = payload.newRecord['status'] as String?;
+        final oldStatus = payload.oldRecord['status'] as String?;
+        if (oldStatus != 'pending') return;
+
+        final sessionId = payload.newRecord['id'] as String?;
+        if (sessionId == null) return;
+
+        if (newStatus == 'active') {
+          unawaited(_showChallengeAcceptedBanner(client, sessionId));
+          return;
+        }
+
+        if (newStatus != 'expired' && newStatus != 'declined') return;
+        unawaited(_showChallengeOutcomeBanner(client, sessionId, newStatus!));
+      },
+    )
+    ..subscribe();
+
+  ref.onDispose(() {
+    unawaited(channel.unsubscribe());
+  });
+});
+
+Future<void> _showChallengeAcceptedBanner(
+  SupabaseClient client,
+  String sessionId,
+) async {
+  ChallengeSession? session;
+  try {
+    final row = await client
+        .from('challenge_sessions')
+        .select(_sessionSelect)
+        .eq('id', sessionId)
+        .maybeSingle();
+    if (row != null) {
+      session =
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+  } catch (_) {}
+
+  final opponentName = session?.opponentName ?? 'Your opponent';
+  final topic = session?.displayTopic ?? 'the quiz';
+
+  NotificationService.showInAppBanner(
+    title: '$opponentName accepted your challenge!',
+    body: 'Tap to join the "$topic" match.',
+    route: '/challenge/live/$sessionId',
+    icon: Icons.bolt_rounded,
+  );
+}
+
+Future<void> _showChallengeOutcomeBanner(
+  SupabaseClient client,
+  String sessionId,
+  String outcome,
+) async {
+  ChallengeSession? session;
+  try {
+    final row = await client
+        .from('challenge_sessions')
+        .select(_sessionSelect)
+        .eq('id', sessionId)
+        .maybeSingle();
+    if (row != null) {
+      session =
+          ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+  } catch (_) {}
+
+  final opponentName = session?.opponentName ?? 'Your opponent';
+  final topic = session?.displayTopic ?? 'the quiz';
+
+  if (outcome == 'declined') {
+    NotificationService.showInAppBanner(
+      title: 'Challenge declined',
+      body: '$opponentName passed on your "$topic" challenge.',
+      icon: Icons.close_rounded,
+    );
+  } else {
+    NotificationService.showInAppBanner(
+      title: '⏰ Challenge timed out',
+      body: '$opponentName didn\'t respond to your "$topic" challenge.',
+      icon: Icons.timer_off_rounded,
+    );
+  }
+}
+
 final pendingChallengesProvider =
     FutureProvider<List<ChallengeSession>>((ref) async {
   final me = ref.watch(currentUserProvider);
@@ -639,4 +746,9 @@ final pendingChallengesProvider =
           ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map)))
       .where((session) => !session.isExpired)
       .toList();
+});
+
+final unreadChallengeInviteCountProvider = FutureProvider<int>((ref) async {
+  final challenges = await ref.watch(pendingChallengesProvider.future);
+  return challenges.where((challenge) => !challenge.hasBeenSeen).length;
 });

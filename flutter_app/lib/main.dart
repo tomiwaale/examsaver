@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
+import 'core/services/engagement_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/challenge/providers/challenge_provider.dart';
@@ -46,15 +47,62 @@ class QuizifyApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     ref.watch(challengeInviteSyncProvider);
+    ref.watch(challengeOutcomeSyncProvider);
     ref.watch(roomInviteSyncProvider);
     NotificationService.bindRouteHandler((route) => router.go(route));
 
+    return _AppWithLifecycle(router: router);
+  }
+}
+
+/// Wraps the app with a lifecycle observer so we can track session duration.
+class _AppWithLifecycle extends StatefulWidget {
+  final dynamic router;
+  const _AppWithLifecycle({required this.router});
+
+  @override
+  State<_AppWithLifecycle> createState() => _AppWithLifecycleState();
+}
+
+class _AppWithLifecycleState extends State<_AppWithLifecycle>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    EngagementService.startSession();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    EngagementService.endSession();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        EngagementService.startSession();
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        EngagementService.endSession();
+        break;
+      default:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       scaffoldMessengerKey: NotificationService.scaffoldMessengerKey,
-      routerConfig: router,
+      routerConfig: widget.router,
     );
   }
 }

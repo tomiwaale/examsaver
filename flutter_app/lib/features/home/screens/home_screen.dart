@@ -9,6 +9,8 @@ import '../../auth/providers/auth_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
+import '../../streak/providers/freeze_provider.dart';
+import '../../streak/widgets/freeze_sheet.dart';
 import '../providers/home_provider.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -336,7 +338,7 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _HeroCard extends StatelessWidget {
+class _HeroCard extends ConsumerWidget {
   final String firstName;
   final HomeStats? stats;
   final String greeting;
@@ -348,7 +350,7 @@ class _HeroCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final streakLabel = stats == null
         ? 'Loading your mission...'
         : stats!.streak == 0
@@ -357,6 +359,9 @@ class _HeroCard extends StatelessWidget {
 
     final badgeColor =
         stats?.studiedToday == true ? AppColors.accent : AppColors.streakFire;
+
+    final freezeAsync = ref.watch(freezeStateProvider);
+    final freeze = freezeAsync.valueOrNull;
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -385,29 +390,109 @@ class _HeroCard extends StatelessWidget {
             style: AppTextStyles.bodyMedium.copyWith(color: Colors.white70),
           ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  stats?.studiedToday == true
-                      ? Icons.check_circle_rounded
-                      : Icons.local_fire_department_rounded,
-                  color: badgeColor,
-                  size: 18,
+          // Streak pill + freeze shield pill
+          Row(
+            children: [
+              // Streak pill
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(24),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  streakLabel,
-                  style: AppTextStyles.labelLarge.copyWith(color: Colors.white),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      stats?.studiedToday == true
+                          ? Icons.check_circle_rounded
+                          : Icons.local_fire_department_rounded,
+                      color: badgeColor,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      streakLabel,
+                      style: AppTextStyles.labelLarge
+                          .copyWith(color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Freeze shield pill — only shown for paid users
+              if (freeze != null && !freeze.isLocked) ...[
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () => showFreezeSheet(
+                    context: context,
+                    ref: ref,
+                    streak: stats?.streak ?? 0,
+                    studiedToday: stats?.studiedToday ?? false,
+                  ),
+                  child: _FreezePill(freeze: freeze),
                 ),
               ],
-            ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Freeze pill shown in the hero card ────────────────────────────────────────
+
+class _FreezePill extends StatelessWidget {
+  final FreezeState freeze;
+
+  const _FreezePill({required this.freeze});
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color;
+    final String label;
+    final IconData icon;
+
+    if (freeze.isFrozenToday) {
+      color = AppColors.info;
+      label = 'Protected';
+      icon = Icons.shield_rounded;
+    } else if (freeze.isUnlimited) {
+      color = Colors.white;
+      label = '∞';
+      icon = Icons.all_inclusive_rounded;
+    } else if (freeze.hasFreeze) {
+      color = Colors.white;
+      label = '×${freeze.freezesRemaining}';
+      icon = Icons.shield_rounded;
+    } else {
+      color = Colors.white54;
+      label = '0';
+      icon = Icons.shield_outlined;
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: freeze.isFrozenToday
+            ? AppColors.info.withValues(alpha: 0.3)
+            : Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(24),
+        border: freeze.isFrozenToday
+            ? Border.all(color: AppColors.info.withValues(alpha: 0.5))
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: AppTextStyles.labelMedium.copyWith(color: color),
           ),
         ],
       ),
@@ -1065,7 +1150,7 @@ class _PlayLiveBanner extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Icon(
-                Icons.groups_rounded,
+                Icons.person_add_rounded,
                 color: Colors.white,
                 size: 24,
               ),
@@ -1076,7 +1161,7 @@ class _PlayLiveBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Play Live',
+                    'Challenge a Friend to a Quiz',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -1085,7 +1170,7 @@ class _PlayLiveBanner extends StatelessWidget {
                   ),
                   SizedBox(height: 2),
                   Text(
-                    'Host a multiplayer quiz room',
+                    'Invite a friend and compete in a live quiz',
                     style: TextStyle(
                       color: Colors.white70,
                       fontSize: 13,

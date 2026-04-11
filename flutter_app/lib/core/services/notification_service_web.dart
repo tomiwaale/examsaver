@@ -47,6 +47,11 @@ class NotificationService {
 
   static Future<void> onFreezeActivated() async {}
 
+  static Future<void> onQuizComplete({
+    required double pct,
+    String? materialTitle,
+  }) async {}
+
   static Future<String?> registerToken() async => null;
 
   static Future<void> syncTokenForCurrentUser() async {}

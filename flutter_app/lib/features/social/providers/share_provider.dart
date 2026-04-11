@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../challenge/providers/challenge_provider.dart';
+import '../../challenge/providers/room_invites_provider.dart';
 import '../../auth/providers/auth_provider.dart'; // currentUserProvider used by FutureProviders
 import 'social_provider.dart';
 
@@ -94,6 +96,12 @@ final unreadShareCountProvider = FutureProvider<int>((ref) async {
       .isFilter('read_at', null);
 
   return (rows as List).length;
+});
+
+final socialInboxBadgeCountProvider = Provider<int>((ref) {
+  return (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
+      (ref.watch(unreadChallengeInviteCountProvider).valueOrNull ?? 0) +
+      (ref.watch(unreadRoomInviteCountProvider).valueOrNull ?? 0);
 });
 
 // ── Mutual followers (eligible recipients) ────────────────────────────────────

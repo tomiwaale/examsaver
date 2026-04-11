@@ -150,6 +150,7 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
             "options": q["options"],
             "correct_index": q["correct_index"],
             "explanation": q.get("explanation", ""),
+            "reference": q.get("reference"),
         }
         for i, q in enumerate(questions)
     ]
@@ -223,7 +224,7 @@ async def create_room(
         await sb.table("profiles")
         .select("display_name, avatar_url")
         .eq("id", current_user.id)
-        .single()
+        .maybe_single()
         .execute()
     )
     host_name = profile.data.get("display_name", "Host") if profile.data else "Host"
@@ -411,20 +412,24 @@ async def join_room(
         await sb.table("profiles")
         .select("display_name, avatar_url")
         .eq("id", current_user.id)
-        .single()
+        .maybe_single()
         .execute()
     )
     display_name = profile.data.get("display_name", "Player") if profile.data else "Player"
     avatar_url = profile.data.get("avatar_url") if profile.data else None
 
     player_id = str(uuid.uuid4())
-    await sb.table("quiz_room_players").insert({
-        "id": player_id,
-        "room_id": room["id"],
-        "user_id": current_user.id,
-        "display_name": display_name,
-        "avatar_url": avatar_url,
-    }).execute()
+    try:
+        await sb.table("quiz_room_players").insert({
+            "id": player_id,
+            "room_id": room["id"],
+            "user_id": current_user.id,
+            "display_name": display_name,
+            "avatar_url": avatar_url,
+        }).execute()
+    except Exception as exc:
+        logger.exception("Failed to insert player into quiz_room_players: %s", exc)
+        raise HTTPException(500, f"Could not join room: {exc}")
 
     await sb.table("quiz_room_invites").update({
         "status": "joined",

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -34,8 +33,7 @@ class FlashcardSessionScreen extends ConsumerWidget {
         );
       },
       data: (session) {
-        if (session.deck.isEmpty &&
-            session.studyMode == FlashcardStudyMode.dueOnly) {
+        if (session.deck.isEmpty) {
           return _FlashcardReviewEmptyScaffold(
               params: params, session: session);
         }
@@ -204,21 +202,7 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
               QuizifyButton(
-                label: 'Study All Cards',
-                onTap: () {
-                  final targetId = params.studySetId ?? params.materialId;
-                  context.go(
-                    '/practice/flashcards/$targetId',
-                    extra: params.copyWith(
-                      flashcardMode: FlashcardStudyMode.allCards,
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              QuizifyButton(
                 label: 'Back to Practice',
-                variant: QuizifyButtonVariant.outline,
                 onTap: () => Navigator.of(context).pop(),
               ),
             ],

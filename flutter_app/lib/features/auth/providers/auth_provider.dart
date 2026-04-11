@@ -14,28 +14,17 @@ class AuthState {
   final User? user;
   final bool loading;
 
-  /// Non-null while the user has signed up but hasn't yet verified their phone.
-  /// Used by the router to suppress the post-login redirect so the verification
-  /// screen can be shown.
-  final String? pendingPhone;
-
-  const AuthState({this.user, this.loading = false, this.pendingPhone});
+  const AuthState({this.user, this.loading = false});
 
   AuthState copyWith({
     User? user,
     bool? loading,
-    // Use a sentinel so callers can explicitly clear pendingPhone to null.
-    Object? pendingPhone = _keep,
   }) =>
       AuthState(
         user: user ?? this.user,
         loading: loading ?? this.loading,
-        pendingPhone:
-            pendingPhone == _keep ? this.pendingPhone : pendingPhone as String?,
       );
 }
-
-const _keep = Object();
 
 // ---------------------------------------------------------------------------
 // Notifier
@@ -66,8 +55,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
         unawaited(NotificationService.syncTokenForCurrentUser());
       }
       client.auth.onAuthStateChange.listen((data) {
-        // Preserve pendingPhone so a mid-signup auth event doesn't clear it
-        // and trigger the router redirect before we reach the verify screen.
         state = state.copyWith(user: data.session?.user, loading: false);
         if (data.session?.user != null) {
           unawaited(NotificationService.syncTokenForCurrentUser());
@@ -88,22 +75,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final client = _client;
     if (client == null) throw Exception('Supabase not configured');
 
-    // Set pendingPhone BEFORE the Supabase call so that when onAuthStateChange
-    // fires (making the user "logged in"), the router sees pendingPhone and
-    // does NOT redirect away from the register/phone-verify screens.
-    state = state.copyWith(loading: true, pendingPhone: phone);
+    state = state.copyWith(loading: true);
 
     try {
       final res = await client.auth.signUp(
         email: email,
         password: password,
-        data: {'display_name': displayName},
+        data: {'display_name': displayName, 'phone': phone},
       );
       if (res.user != null) {
         await client.from('profiles').upsert({
           'id': res.user!.id,
           'display_name': displayName,
           'email': email,
+          'phone': phone,
         });
         if (username != null && username.isNotEmpty) {
           await client
@@ -114,17 +99,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
         await NotificationService.registerToken();
       }
     } catch (e) {
-      // On error, clear pendingPhone so the router works normally again.
-      state = state.copyWith(loading: false, pendingPhone: null);
+      state = state.copyWith(loading: false);
       rethrow;
     }
 
     state = state.copyWith(loading: false);
-  }
-
-  /// Clears the pending phone flag (called on skip or after successful verification).
-  void clearPendingPhone() {
-    state = state.copyWith(pendingPhone: null);
   }
 
   /// Sends a Firebase SMS verification code to [phone].
@@ -141,7 +120,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // Android only: auto-retrieved or instant verification.
         try {
           await _applyPhoneCredential(phone, credential);
-          clearPendingPhone();
           onAutoVerified?.call();
         } catch (e) {
           debugPrint('[AuthNotifier] auto-verify error: $e');
@@ -172,7 +150,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     );
     await _applyPhoneCredential(phone, credential);
     _verificationId = null;
-    clearPendingPhone();
   }
 
   /// Signs into Firebase with [credential] then persists the verified [phone]
@@ -205,12 +182,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> signOut() async {
+    final client = _client;
+
     try {
       await NotificationService.removeToken();
-      await _client?.auth.signOut();
     } catch (e) {
-      debugPrint('[AuthNotifier] signOut error: $e');
+      debugPrint('[AuthNotifier] signOut cleanup error: $e');
     }
+
+    if (!kIsWeb) {
+      try {
+        await fb.FirebaseAuth.instance.signOut();
+      } catch (e) {
+        debugPrint('[AuthNotifier] firebase signOut error: $e');
+      }
+    }
+
+    await client?.auth.signOut();
+    state = const AuthState();
   }
 }
 

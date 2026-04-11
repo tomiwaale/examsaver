@@ -96,12 +96,14 @@ class McqQuestion {
   final List<String> options;
   final int correctIndex;
   final String? explanation;
+  final String? reference;
 
   const McqQuestion({
     required this.question,
     required this.options,
     required this.correctIndex,
     this.explanation,
+    this.reference,
   });
 
   factory McqQuestion.fromJson(Map<String, dynamic> j) => McqQuestion(
@@ -109,6 +111,7 @@ class McqQuestion {
         options: List<String>.from(j['options'] as List),
         correctIndex: j['correct_index'] as int,
         explanation: j['explanation'] as String?,
+        reference: j['reference'] as String?,
       );
 }
 
@@ -441,19 +444,15 @@ final flashcardSessionProvider =
   due.shuffle(rng);
   notDue.shuffle(rng);
 
-  final deckForMode = switch (params.flashcardMode) {
-    FlashcardStudyMode.dueOnly => due,
-    FlashcardStudyMode.allCards => [...due, ...notDue],
-  };
-
+  // Not-due cards are never included — the SRS schedule is always respected.
+  // due contains both never-reviewed cards and cards whose next_review_at <= now.
   return FlashcardSession(
     studySetId: setId,
-    deck: deckForMode,
+    deck: due,
     studyMode: params.flashcardMode,
     totalCards: deck.length,
     dueCards: due.length,
-    hiddenCards:
-        params.flashcardMode == FlashcardStudyMode.dueOnly ? notDue.length : 0,
+    hiddenCards: notDue.length,
   );
 });
 

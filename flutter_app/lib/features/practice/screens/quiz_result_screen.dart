@@ -1,6 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/quizify_button.dart';
@@ -15,6 +19,7 @@ class McqAnswerResult {
   final int correctIndex;
   final int? userIndex;
   final String? explanation;
+  final String? reference;
 
   const McqAnswerResult({
     required this.question,
@@ -22,6 +27,7 @@ class McqAnswerResult {
     required this.correctIndex,
     this.userIndex,
     this.explanation,
+    this.reference,
   });
 
   bool get isCorrect => userIndex != null && userIndex == correctIndex;
@@ -61,7 +67,7 @@ class ResultShareConfig {
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
-class QuizResultScreen extends ConsumerWidget {
+class QuizResultScreen extends ConsumerStatefulWidget {
   final _QuizType _type;
   final int score;
   final int total;
@@ -135,33 +141,191 @@ class QuizResultScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QuizResultScreen> createState() => _QuizResultScreenState();
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
+    with TickerProviderStateMixin {
+  late final AnimationController _enterCtrl;
+  late final AnimationController _confettiCtrl;
+  late final AnimationController _nudgeCtrl;
+  late final AnimationController _pulseCtrl;
+  late final Animation<double> _scoreScale;
+  late final Animation<double> _fadeIn;
+  late final Animation<Offset> _nudgeSlide;
+  late final Animation<double> _nudgeFade;
+  late final Animation<double> _pulse;
+
+  final List<_Particle> _particles = [];
+
+  static const _confettiColors = [
+    Color(0xFFFF6B6B),
+    Color(0xFFFFD93D),
+    Color(0xFF6BCF7F),
+    Color(0xFF4ECDC4),
+    Color(0xFF9B5DE5),
+    Color(0xFFFF9F1C),
+    Color(0xFFE91E8C),
+    Color(0xFF2EC4B6),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+
+    _enterCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 750),
+    );
+
+    _confettiCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    );
+
+    // Challenge nudge slides up from below after enter animation settles
+    _nudgeCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 550),
+    );
+
+    // Continuous pulse on the CTA button (repeats)
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+
+    // Bounce: scale up → overshoot → settle
+    _scoreScale = TweenSequence([
+      TweenSequenceItem(
+          tween: Tween(begin: 0.0, end: 1.18)
+              .chain(CurveTween(curve: Curves.easeOut)),
+          weight: 55),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.18, end: 0.93)
+              .chain(CurveTween(curve: Curves.easeInOut)),
+          weight: 25),
+      TweenSequenceItem(
+          tween: Tween(begin: 0.93, end: 1.0)
+              .chain(CurveTween(curve: Curves.easeOut)),
+          weight: 20),
+    ]).animate(_enterCtrl);
+
+    _fadeIn = CurvedAnimation(parent: _enterCtrl, curve: Curves.easeIn);
+
+    _nudgeSlide = Tween<Offset>(
+      begin: const Offset(0, 0.45),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _nudgeCtrl, curve: Curves.easeOutCubic));
+
+    _nudgeFade = CurvedAnimation(parent: _nudgeCtrl, curve: Curves.easeIn);
+
+    // Subtle scale pulse: 1.0 → 1.025 → 1.0
+    _pulse = Tween<double>(begin: 1.0, end: 1.025).animate(
+      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
+    );
+
+    // Spawn confetti only for A / A+
+    if (widget._pct >= 0.8) {
+      final rng = Random();
+      for (int i = 0; i < 65; i++) {
+        _particles.add(_Particle(
+          x: rng.nextDouble(),
+          startY: -0.05 - rng.nextDouble() * 0.35,
+          color: _confettiColors[rng.nextInt(_confettiColors.length)],
+          size: 6.0 + rng.nextDouble() * 6.0,
+          speed: 0.35 + rng.nextDouble() * 0.65,
+          sway: (rng.nextDouble() - 0.5) * 0.18,
+          swayFreq: 2.0 + rng.nextDouble() * 3.0,
+          rotation: rng.nextDouble() * pi,
+          isCircle: rng.nextBool(),
+        ));
+      }
+    }
+
+    _enterCtrl.forward();
+
+    if (_particles.isNotEmpty) {
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted) _confettiCtrl.forward();
+      });
+    }
+
+    // Nudge slides in after main content settles
+    Future.delayed(const Duration(milliseconds: 620), () {
+      if (mounted) _nudgeCtrl.forward();
+    });
+
+    // Haptic + push notification on first frame
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationService.onQuizComplete(
+        pct: widget._pct,
+        materialTitle: widget.shareConfig?.materialTitle,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _enterCtrl.dispose();
+    _confettiCtrl.dispose();
+    _nudgeCtrl.dispose();
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(child: _buildHeader(context)),
-          if (_type != _QuizType.flashcard) ...[
-            SliverToBoxAdapter(child: _buildStatsRow()),
-            if (mcqResults != null) ...[
-              SliverToBoxAdapter(child: _buildReviewHeader()),
-              SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (ctx, i) => _buildReviewItem(mcqResults![i], i),
-                  childCount: mcqResults!.length,
+      body: Stack(
+        children: [
+          FadeTransition(
+            opacity: _fadeIn,
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(child: _buildHeader(context)),
+                if (widget._type != _QuizType.flashcard) ...[
+                  SliverToBoxAdapter(child: _buildStatsRow()),
+                  if (widget.mcqResults != null) ...[
+                    SliverToBoxAdapter(child: _buildReviewHeader()),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (ctx, i) =>
+                            _buildReviewItem(widget.mcqResults![i], i),
+                        childCount: widget.mcqResults!.length,
+                      ),
+                    ),
+                  ],
+                ] else
+                  SliverToBoxAdapter(child: _buildFlashcardStats()),
+                SliverToBoxAdapter(child: _buildActions(context)),
+                const SliverToBoxAdapter(child: SizedBox(height: 40)),
+              ],
+            ),
+          ),
+          // Confetti overlay — ignores all pointer events
+          if (_particles.isNotEmpty)
+            AnimatedBuilder(
+              animation: _confettiCtrl,
+              builder: (context, _) => IgnorePointer(
+                child: CustomPaint(
+                  painter: _ConfettiPainter(
+                    particles: _particles,
+                    progress: _confettiCtrl.value,
+                  ),
+                  size: Size.infinite,
                 ),
               ),
-            ],
-          ] else
-            SliverToBoxAdapter(child: _buildFlashcardStats()),
-          SliverToBoxAdapter(child: _buildActions(context, ref)),
-          const SliverToBoxAdapter(child: SizedBox(height: 40)),
+            ),
         ],
       ),
     );
   }
 
-  // ── Header ─────────────────────────────────────────────────────────────────
+  // ── Header ──────────────────────────────────────────────────────────────────
 
   Widget _buildHeader(BuildContext context) {
     return Container(
@@ -175,7 +339,6 @@ class QuizResultScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 44),
           child: Column(
             children: [
-              // Close
               Align(
                 alignment: Alignment.centerLeft,
                 child: IconButton(
@@ -185,28 +348,34 @@ class QuizResultScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                _title,
+                widget._title,
                 style: AppTextStyles.headingLarge
                     .copyWith(color: Colors.white, fontSize: 26),
               ),
               const SizedBox(height: 36),
-              if (_type != _QuizType.flashcard) ...[
-                _ScoreCircle(
-                  score: score,
-                  total: total,
-                  percentage: _pct,
-                  gradeColor: _gradeColor,
+              if (widget._type != _QuizType.flashcard) ...[
+                // Bouncing score circle
+                AnimatedBuilder(
+                  animation: _scoreScale,
+                  builder: (_, child) =>
+                      Transform.scale(scale: _scoreScale.value, child: child),
+                  child: _ScoreCircle(
+                    score: widget.score,
+                    total: widget.total,
+                    percentage: widget._pct,
+                    gradeColor: widget._gradeColor,
+                  ),
                 ),
                 const SizedBox(height: 22),
                 // Grade pill
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 22, vertical: 10),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(24),
-                    border:
-                        Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -215,11 +384,11 @@ class QuizResultScreen extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 3),
                         decoration: BoxDecoration(
-                          color: _gradeColor,
+                          color: widget._gradeColor,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          _grade,
+                          widget._grade,
                           style: AppTextStyles.labelLarge.copyWith(
                             color: Colors.white,
                             fontWeight: FontWeight.w800,
@@ -228,7 +397,7 @@ class QuizResultScreen extends ConsumerWidget {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        _message,
+                        widget._message,
                         style: AppTextStyles.labelLarge
                             .copyWith(color: Colors.white),
                       ),
@@ -236,27 +405,33 @@ class QuizResultScreen extends ConsumerWidget {
                   ),
                 ),
               ] else ...[
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    shape: BoxShape.circle,
+                // Flashcard icon — bounces too
+                AnimatedBuilder(
+                  animation: _scoreScale,
+                  builder: (_, child) =>
+                      Transform.scale(scale: _scoreScale.value, child: child),
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.style_rounded,
+                        size: 48, color: Colors.white),
                   ),
-                  child: const Icon(Icons.style_rounded,
-                      size: 48, color: Colors.white),
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  '${flashcardRatings!.total} cards reviewed',
+                  '${widget.flashcardRatings!.total} cards reviewed',
                   style: AppTextStyles.bodyLarge.copyWith(
                       color: Colors.white, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Next review scheduled based on your ratings',
-                  style:
-                      AppTextStyles.bodySmall.copyWith(color: Colors.white70),
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: Colors.white70),
                 ),
               ],
               const SizedBox(height: 4),
@@ -267,17 +442,18 @@ class QuizResultScreen extends ConsumerWidget {
     );
   }
 
-  // ── Stats row (MCQ / fill-blank) ───────────────────────────────────────────
+  // ── Stats row (MCQ / fill-blank) ─────────────────────────────────────────
 
   Widget _buildStatsRow() {
-    final wrong = total - score;
-    final accuracy = total > 0 ? (score / total * 100).round() : 0;
+    final wrong = widget.total - widget.score;
+    final accuracy =
+        widget.total > 0 ? (widget.score / widget.total * 100).round() : 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
       child: Row(
         children: [
           _StatCard(
-            value: '$score',
+            value: '${widget.score}',
             label: 'Correct',
             color: AppColors.success,
             icon: Icons.check_circle_rounded,
@@ -301,10 +477,10 @@ class QuizResultScreen extends ConsumerWidget {
     );
   }
 
-  // ── Flashcard rating stats ─────────────────────────────────────────────────
+  // ── Flashcard rating stats ────────────────────────────────────────────────
 
   Widget _buildFlashcardStats() {
-    final r = flashcardRatings!;
+    final r = widget.flashcardRatings!;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
       child: Column(
@@ -357,7 +533,8 @@ class QuizResultScreen extends ConsumerWidget {
             decoration: BoxDecoration(
               color: AppColors.info.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.info.withValues(alpha: 0.2)),
+              border:
+                  Border.all(color: AppColors.info.withValues(alpha: 0.2)),
             ),
             child: Row(
               children: [
@@ -380,7 +557,7 @@ class QuizResultScreen extends ConsumerWidget {
     );
   }
 
-  // ── Question review (MCQ) ──────────────────────────────────────────────────
+  // ── Question review (MCQ) ─────────────────────────────────────────────────
 
   Widget _buildReviewHeader() {
     return Padding(
@@ -389,7 +566,8 @@ class QuizResultScreen extends ConsumerWidget {
         children: [
           const Text('QUESTION REVIEW', style: AppTextStyles.overline),
           const Spacer(),
-          Text('${mcqResults!.length} questions', style: AppTextStyles.caption),
+          Text('${widget.mcqResults!.length} questions',
+              style: AppTextStyles.caption),
         ],
       ),
     );
@@ -430,8 +608,9 @@ class QuizResultScreen extends ConsumerWidget {
                         ? Icons.check_rounded
                         : Icons.close_rounded,
                     size: 14,
-                    color:
-                        result.isCorrect ? AppColors.success : AppColors.error,
+                    color: result.isCorrect
+                        ? AppColors.success
+                        : AppColors.error,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -487,70 +666,72 @@ class QuizResultScreen extends ConsumerWidget {
                 ),
               ),
             ],
+            if (result.reference != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.format_quote_rounded,
+                        color: AppColors.textSecondary, size: 14),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        result.reference!,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textSecondary,
+                          fontStyle: FontStyle.italic,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  // ── Actions ────────────────────────────────────────────────────────────────
+  // ── Actions ───────────────────────────────────────────────────────────────
 
-  Widget _buildActions(BuildContext context, WidgetRef ref) {
-    final config = shareConfig;
+  Widget _buildActions(BuildContext context) {
+    final config = widget.shareConfig;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
       child: Column(
         children: [
           if (config != null) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.bookmark_added_rounded,
-                      color: AppColors.success, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'This result is already saved to your material, so you can reopen it, share it, or challenge a friend later.',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textSecondary),
-                    ),
-                  ),
-                ],
+            // Challenge nudge — slides up after main content settles
+            SlideTransition(
+              position: _nudgeSlide,
+              child: FadeTransition(
+                opacity: _nudgeFade,
+                child: _ChallengeNudgeBanner(
+                  pct: widget._pct,
+                  isFlashcard: widget._type == _QuizType.flashcard,
+                  materialTitle: config.materialTitle,
+                  pulse: _pulse,
+                  onChallenge: () => _openChallengeRoom(context),
+                  onShare: () => _openShareSheet(context),
+                ),
               ),
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: QuizifyButton(
-                    label: 'Share',
-                    variant: QuizifyButtonVariant.outline,
-                    icon: Icons.share_rounded,
-                    onTap: () => _openShareSheet(context, ref, 'share'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: QuizifyButton(
-                    label: 'Challenge',
-                    icon: Icons.emoji_events_rounded,
-                    onTap: () => _openShareSheet(context, ref, 'challenge'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
           ],
           QuizifyButton(
             label: 'Done',
+            variant: config != null
+                ? QuizifyButtonVariant.outline
+                : QuizifyButtonVariant.primary,
             onTap: () => Navigator.of(context).pop(),
           ),
         ],
@@ -558,19 +739,32 @@ class QuizResultScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _openShareSheet(
-    BuildContext context,
-    WidgetRef ref,
-    String shareKind,
-  ) async {
-    final config = shareConfig;
+  // Opens the room setup screen with the material pre-filled
+  Future<void> _openChallengeRoom(BuildContext context) async {
+    if (!await UpgradeGuard.checkShare(context, ref) || !context.mounted) {
+      return;
+    }
+    final config = widget.shareConfig;
+    if (config == null) return;
+
+    context.push(
+      '/room/setup'
+      '?materialId=${config.materialId}'
+      '&materialTitle=${Uri.encodeComponent(config.materialTitle ?? '')}',
+    );
+  }
+
+  // Opens the share sheet in plain "share" mode
+  Future<void> _openShareSheet(BuildContext context) async {
+    final config = widget.shareConfig;
     if (config == null) return;
 
     if (!await UpgradeGuard.checkShare(context, ref) || !context.mounted) {
       return;
     }
 
-    final studySetId = config.studySetId ?? await _resolveStudySetId(config);
+    final studySetId =
+        config.studySetId ?? await _resolveStudySetId(config);
     if (!context.mounted) return;
     final materialTitle = config.materialTitle;
     if (studySetId == null || materialTitle == null || materialTitle.isEmpty) {
@@ -589,7 +783,7 @@ class QuizResultScreen extends ConsumerWidget {
       setType: config.setType,
       materialTitle: materialTitle,
       materialId: config.materialId,
-      initialShareKind: shareKind,
+      initialShareKind: 'share',
     );
   }
 
@@ -603,6 +797,262 @@ class QuizResultScreen extends ConsumerWidget {
         .maybeSingle();
     return row == null ? null : row['id'] as String;
   }
+}
+
+// ── Challenge nudge ───────────────────────────────────────────────────────────
+
+class _ChallengeNudgeBanner extends StatelessWidget {
+  final double pct;
+  final bool isFlashcard;
+  final String? materialTitle;
+  final Animation<double> pulse;
+  final VoidCallback onChallenge;
+  final VoidCallback onShare;
+
+  const _ChallengeNudgeBanner({
+    required this.pct,
+    required this.isFlashcard,
+    required this.materialTitle,
+    required this.pulse,
+    required this.onChallenge,
+    required this.onShare,
+  });
+
+  String get _headline {
+    if (isFlashcard) return 'Challenge a friend on this!';
+    final pctStr = '${(pct * 100).round()}%';
+    if (pct >= 0.9) return 'You scored $pctStr — dare someone to match that 🏆';
+    if (pct >= 0.8) return 'Strong score! Can any friend beat $pctStr? 🔥';
+    if (pct >= 0.7) return 'Not bad! Think a friend can top $pctStr? 💪';
+    if (pct >= 0.5) return 'How do your friends score on this? 🤔';
+    return 'Practice together?';
+  }
+
+  String get _subtext {
+    if (isFlashcard) return 'Turn it into a live quiz — see who masters it faster.';
+    if (pct >= 0.7) return 'Send them a live challenge and find out right now.';
+    if (pct >= 0.5) return 'Send a challenge — competition makes studying stick.';
+    return 'Challenge a friend and tackle this material side by side.';
+  }
+
+  String get _ctaLabel {
+    if (pct < 0.5 && !isFlashcard) return 'Study Together';
+    return 'Challenge a Friend';
+  }
+
+  List<Color> get _gradientColors {
+    if (isFlashcard || pct >= 0.7) {
+      if (pct >= 0.9) return [const Color(0xFFFF6B35), const Color(0xFFFF9500)];
+      if (pct >= 0.8) return [const Color(0xFFFF8C00), const Color(0xFFE65100)];
+      return [AppColors.primaryLight, AppColors.primary];
+    }
+    if (pct >= 0.5) return [AppColors.primary, AppColors.primaryDark];
+    return [AppColors.info, const Color(0xFF1D4ED8)];
+  }
+
+  IconData get _icon {
+    if (pct >= 0.9) return Icons.emoji_events_rounded;
+    if (pct >= 0.8) return Icons.local_fire_department_rounded;
+    if (pct >= 0.7) return Icons.sports_score_rounded;
+    if (isFlashcard) return Icons.bolt_rounded;
+    return Icons.groups_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: _gradientColors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: _gradientColors.last.withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Icon + headline
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(_icon, color: Colors.white, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _headline,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _subtext,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: Colors.white.withValues(alpha: 0.82),
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            // Pulsing CTA button
+            AnimatedBuilder(
+              animation: pulse,
+              builder: (_, child) =>
+                  Transform.scale(scale: pulse.value, child: child),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: onChallenge,
+                  icon: const Icon(Icons.rocket_launch_rounded, size: 18),
+                  label: Text(_ctaLabel),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: _gradientColors.first,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: AppTextStyles.buttonText,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // Secondary: share link
+            Center(
+              child: GestureDetector(
+                onTap: onShare,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.ios_share_rounded,
+                      size: 13,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Share this set instead',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: Colors.white.withValues(alpha: 0.75),
+                        decoration: TextDecoration.underline,
+                        decorationColor: Colors.white.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Confetti ──────────────────────────────────────────────────────────────────
+
+class _Particle {
+  final double x;
+  final double startY;
+  final Color color;
+  final double size;
+  final double speed;
+  final double sway;
+  final double swayFreq;
+  final double rotation;
+  final bool isCircle;
+
+  const _Particle({
+    required this.x,
+    required this.startY,
+    required this.color,
+    required this.size,
+    required this.speed,
+    required this.sway,
+    required this.swayFreq,
+    required this.rotation,
+    required this.isCircle,
+  });
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final List<_Particle> particles;
+  final double progress;
+
+  const _ConfettiPainter({
+    required this.particles,
+    required this.progress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    for (final p in particles) {
+      final t = (progress * p.speed).clamp(0.0, 1.0);
+      final y = (p.startY + t * 1.4) * size.height;
+      final x =
+          (p.x + sin(t * p.swayFreq * pi) * p.sway) * size.width;
+      final opacity = (1.0 - t * 0.85).clamp(0.0, 1.0);
+
+      if (y > size.height || opacity <= 0) continue;
+
+      paint.color = p.color.withValues(alpha: opacity);
+
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(p.rotation + t * pi * 2.5);
+
+      if (p.isCircle) {
+        canvas.drawCircle(Offset.zero, p.size / 2, paint);
+      } else {
+        canvas.drawRect(
+          Rect.fromCenter(
+              center: Offset.zero,
+              width: p.size,
+              height: p.size * 0.55),
+          paint,
+        );
+      }
+
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 
 // ── Helper widgets ────────────────────────────────────────────────────────────

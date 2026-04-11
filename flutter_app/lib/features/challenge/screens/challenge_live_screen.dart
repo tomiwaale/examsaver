@@ -45,6 +45,32 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
     super.dispose();
   }
 
+  Future<void> _confirmLeave() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave match?'),
+        content: const Text(
+          'Your remaining questions will be unanswered and your opponent will keep their score. You can\'t rejoin once you leave.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Leave',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) context.pop();
+  }
+
   Future<void> _onTick() async {
     if (!mounted) return;
     setState(() {});
@@ -142,7 +168,7 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
                   Row(
                     children: [
                       IconButton(
-                        onPressed: () => context.pop(),
+                        onPressed: _confirmLeave,
                         icon: const Icon(Icons.close_rounded),
                       ),
                       Expanded(
@@ -250,6 +276,7 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
                       myAnswer: myAnswer,
                       opponentAnswered: opponentAnswered,
                       secondsLeft: secondsLeft,
+                      reference: question.reference,
                     ),
                   ],
                 ),
@@ -391,11 +418,13 @@ class _LiveStatusCard extends StatelessWidget {
   final ChallengeAnswer? myAnswer;
   final bool opponentAnswered;
   final int secondsLeft;
+  final String? reference;
 
   const _LiveStatusCard({
     required this.myAnswer,
     required this.opponentAnswered,
     required this.secondsLeft,
+    this.reference,
   });
 
   @override
@@ -424,19 +453,39 @@ class _LiveStatusCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: lines
-            .map(
-              (line) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  line,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+        children: [
+          ...lines.map(
+            (line) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                line,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textSecondary,
                 ),
               ),
-            )
-            .toList(),
+            ),
+          ),
+          if (myAnswer != null && reference != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.format_quote_rounded,
+                    color: AppColors.textSecondary, size: 14),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    reference!,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

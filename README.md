@@ -95,6 +95,20 @@ flutter run
 flutter build apk
 ```
 
+### 4. Netlify Deployment
+
+This repo includes a root-level [`netlify.toml`](/Users/apple/Desktop/quizify/netlify.toml:1) configured for the Flutter web app.
+
+- Base directory: `flutter_app`
+- Build command: `bash ../scripts/netlify-build.sh`
+- Publish directory: `build/web`
+
+The Netlify config also includes an SPA rewrite so Flutter routes like `/profile`
+or `/materials/123` resolve to `index.html` instead of returning a 404.
+
+If you want to deploy manually instead of connecting the repo, build locally and
+upload the contents of `flutter_app/build/web`.
+
 ---
 
 ## Key Endpoints (FastAPI)

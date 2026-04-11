@@ -52,12 +52,19 @@ Deno.serve(async (request) => {
     .eq("id", targetUserId)
     .single();
 
-  const pushEnabled =
-    (targetProfile?.notification_preferences as { push_enabled?: boolean } | null)
-      ?.push_enabled ?? true;
+  const notifPrefs = targetProfile?.notification_preferences as {
+    push_enabled?: boolean;
+    friend_activity?: boolean;
+  } | null;
+  const pushEnabled = notifPrefs?.push_enabled ?? true;
+  const friendActivity = notifPrefs?.friend_activity ?? true;
 
-  if (!pushEnabled) {
-    return jsonResponse(request, { ok: true, skipped: true, reason: "push_disabled" });
+  if (!pushEnabled || !friendActivity) {
+    return jsonResponse(request, {
+      ok: true,
+      skipped: true,
+      reason: !pushEnabled ? "push_disabled" : "friend_activity_disabled",
+    });
   }
 
   const { data: tokenRows } = await supabase

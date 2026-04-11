@@ -24,11 +24,10 @@ class AnalyticsScreen extends ConsumerWidget {
         title: const Text('Statistics', style: AppTextStyles.headingSmall),
       ),
       body: dataAsync.when(
-        loading: () =>
-            const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
-          child: Text('Could not load stats: $e',
-              style: AppTextStyles.bodyMedium),
+          child:
+              Text('Could not load stats: $e', style: AppTextStyles.bodyMedium),
         ),
         data: (data) => _AnalyticsBody(data: data),
       ),
@@ -78,7 +77,8 @@ class _AnalyticsBody extends ConsumerWidget {
               // Activity chart
               _SectionHeader(
                 title: 'Last 7 Days',
-                subtitle: '${data.last7DaysCounts.reduce((a, b) => a + b)} reviews total',
+                subtitle:
+                    '${data.last7DaysCounts.reduce((a, b) => a + b)} reviews total',
               ),
               const SizedBox(height: 12),
               _ActivityChart(counts: data.last7DaysCounts),
@@ -158,8 +158,7 @@ class _SectionHeader extends StatelessWidget {
       children: [
         Text(title, style: AppTextStyles.headingSmall),
         Text(subtitle,
-            style:
-                AppTextStyles.caption.copyWith(color: AppColors.textMuted)),
+            style: AppTextStyles.caption.copyWith(color: AppColors.textMuted)),
       ],
     );
   }
@@ -193,12 +192,10 @@ class _StatTile extends StatelessWidget {
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 6),
             Text(value,
-                style:
-                    AppTextStyles.headingSmall.copyWith(color: color)),
+                style: AppTextStyles.headingSmall.copyWith(color: color)),
             const SizedBox(height: 2),
             Text(label,
-                style: AppTextStyles.caption,
-                textAlign: TextAlign.center),
+                style: AppTextStyles.caption, textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -216,8 +213,7 @@ class _ActivityChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxVal =
-        counts.reduce((a, b) => a > b ? a : b).toDouble();
+    final maxVal = counts.reduce((a, b) => a > b ? a : b).toDouble();
     final today = DateTime.now().weekday - 1; // 0=Mon
 
     return Container(
@@ -286,8 +282,8 @@ class _ActivityChart extends StatelessWidget {
                       ? AppColors.primary
                       : AppColors.primary.withValues(alpha: 0.35),
                   width: 20,
-                  borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(6)),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(6)),
                   backDrawRodData: BackgroundBarChartRodData(
                     show: true,
                     toY: maxVal == 0 ? 5 : maxVal * 1.25,
@@ -438,8 +434,7 @@ class _StreakFreezeCard extends ConsumerWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Streak Freeze',
-                      style: AppTextStyles.labelLarge),
+                  const Text('Streak Freeze', style: AppTextStyles.labelLarge),
                   Text(
                     maxFreezes == 0
                         ? 'Not available on Free plan'
@@ -457,15 +452,14 @@ class _StreakFreezeCard extends ConsumerWidget {
           freezeAsync.when(
             loading: () => const SizedBox(
               height: 32,
-              child: Center(
-                  child: CircularProgressIndicator(strokeWidth: 2)),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             ),
             error: (_, __) => const SizedBox.shrink(),
             data: (state) {
               if (state.isFrozenToday) {
                 return Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: AppColors.info.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
@@ -514,14 +508,13 @@ class _StreakFreezeCard extends ConsumerWidget {
     );
   }
 
-  Future<void> _applyFreeze(
-      BuildContext context, WidgetRef ref) async {
+  Future<void> _applyFreeze(BuildContext context, WidgetRef ref) async {
     try {
       final today = DateTime.now();
       final todayStr =
           '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-      final month =
-          '${today.year}-${today.month.toString().padLeft(2, '0')}';
+      final monthStart =
+          '${today.year}-${today.month.toString().padLeft(2, '0')}-01';
 
       final sb = Supabase.instance.client;
       final userId = Supabase.instance.client.auth.currentUser?.id;
@@ -530,13 +523,12 @@ class _StreakFreezeCard extends ConsumerWidget {
       // Update streak_frozen_until on profile
       await sb
           .from('profiles')
-          .update({'streak_frozen_until': todayStr})
-          .eq('id', userId);
+          .update({'streak_frozen_until': todayStr}).eq('id', userId);
 
       // Increment freeze counter in usage_tracking
       await sb.rpc('increment_streak_freeze', params: {
         'p_user_id': userId,
-        'p_month': month,
+        'p_month': monthStart,
       });
 
       // Refresh freeze state

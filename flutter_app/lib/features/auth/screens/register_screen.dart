@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl_phone_field/intl_phone_field.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -21,7 +22,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
+  /// Holds the complete E.164 number produced by IntlPhoneField (e.g. +2348012345678).
+  /// Updated on every keystroke via onChanged.
+  String _phoneE164 = '+234';
   bool _obscure = true;
   bool _loading = false;
 
@@ -31,7 +34,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _phoneCtrl.dispose();
     super.dispose();
   }
 
@@ -47,21 +49,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _register() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_phoneE164.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid phone number')),
+      );
+      return;
+    }
     setState(() => _loading = true);
     try {
-      final phone = _phoneCtrl.text.trim();
       final username = _usernameCtrl.text.trim();
       await ref.read(authProvider.notifier).signUp(
             email: _emailCtrl.text.trim(),
             password: _passwordCtrl.text,
             displayName: _nameCtrl.text.trim(),
-            phone: phone,
+            phone: _phoneE164,
             username: username.isNotEmpty ? username : null,
           );
       await OnboardingService.markCompleted();
       if (mounted) {
-        context.push(
-            '${AppRoutes.phoneVerify}?phone=${Uri.encodeComponent(phone)}');
+        context.go(AppRoutes.home);
       }
     } catch (e) {
       if (mounted) {
@@ -192,23 +198,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       v != null && v.length >= 8 ? null : 'Min 8 characters',
                 ),
                 const SizedBox(height: 16),
-                // Phone (optional)
-                TextFormField(
-                  controller: _phoneCtrl,
+                // Phone number — IntlPhoneField outputs E.164 automatically
+                IntlPhoneField(
+                  initialCountryCode: 'NG',
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Phone Number',
-                    hintText: '+1 555 000 0000',
-                    prefixIcon: Icon(Icons.phone_outlined),
                     helperText:
                         'Used for account verification & friend discovery',
+                    border: OutlineInputBorder(),
                   ),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) {
+                  onChanged: (phone) {
+                    setState(() => _phoneE164 = phone.completeNumber);
+                  },
+                  validator: (phone) {
+                    if (phone == null || phone.number.trim().isEmpty) {
                       return 'Enter your phone number';
-                    }
-                    if (v.trim().length < 7) {
-                      return 'Enter a valid phone number';
                     }
                     return null;
                   },

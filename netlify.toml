@@ -1,0 +1,12 @@
+[build]
+  base = "flutter_app"
+  command = "bash ../scripts/netlify-build.sh"
+  publish = "build/web"
+
+[build.environment]
+  FLUTTER_VERSION = "3.41.4"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

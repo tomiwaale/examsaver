@@ -62,6 +62,35 @@ class HapticService {
     }
   }
 
+  // ── Quiz / session completed ──────────────────────────────────────────────
+  // Intensity scales with performance: celebration buzz for high scores,
+  // encouraging tap for average, gentle touch for low scores.
+  static Future<void> quizComplete(double pct) async {
+    if (pct >= 0.8) {
+      // Triple crescendo — joy!
+      if (await _hasVibrator) {
+        await Vibration.vibrate(
+          pattern: [0, 60, 40, 80, 40, 220],
+          intensities: [0, 160, 0, 200, 0, 255],
+        );
+      } else {
+        await HapticFeedback.heavyImpact();
+        await Future.delayed(const Duration(milliseconds: 80));
+        await HapticFeedback.mediumImpact();
+      }
+    } else if (pct >= 0.5) {
+      // Single encouraging buzz
+      if (await _hasVibrator) {
+        await Vibration.vibrate(duration: 90, amplitude: 180);
+      } else {
+        await HapticFeedback.mediumImpact();
+      }
+    } else {
+      // Gentle tap — don't pile on a low scorer
+      await HapticFeedback.lightImpact();
+    }
+  }
+
   // ── Generic light tap (button press, toggle) ──────────────────────────────
   static Future<void> lightTap() async {
     await HapticFeedback.lightImpact();

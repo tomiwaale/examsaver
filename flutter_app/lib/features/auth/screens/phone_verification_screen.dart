@@ -64,12 +64,12 @@ class _PhoneVerificationScreenState
   Future<void> _sendOtp() async {
     try {
       await ref.read(authProvider.notifier).sendPhoneOtp(
-            widget.phone,
-            onAutoVerified: () {
-              // Android auto-verification — skip OTP entry.
-              if (mounted) context.go(AppRoutes.home);
-            },
-          );
+        widget.phone,
+        onAutoVerified: () {
+          // Android auto-verification — skip OTP entry.
+          _finishVerificationFlow();
+        },
+      );
       _startCountdown();
     } catch (e) {
       if (mounted) {
@@ -79,11 +79,22 @@ class _PhoneVerificationScreenState
             backgroundColor: AppColors.error,
           ),
         );
+        // Activate the resend button immediately so the user can try again.
+        setState(() => _resendCountdown = 0);
       }
     }
   }
 
   String get _otp => _controllers.map((c) => c.text).join();
+
+  void _finishVerificationFlow() {
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(AppRoutes.home);
+    }
+  }
 
   Future<void> _verify() async {
     if (_otp.length < 6) {
@@ -98,7 +109,7 @@ class _PhoneVerificationScreenState
             widget.phone,
             _otp,
           );
-      if (mounted) context.go(AppRoutes.home);
+      _finishVerificationFlow();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -145,19 +156,6 @@ class _PhoneVerificationScreenState
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        actions: [
-          TextButton(
-            onPressed: () {
-              ref.read(authProvider.notifier).clearPendingPhone();
-              context.go(AppRoutes.home);
-            },
-            child: Text(
-              'Skip',
-              style: AppTextStyles.bodyMedium
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-          ),
-        ],
       ),
       body: SafeArea(
         child: Padding(
@@ -200,9 +198,7 @@ class _PhoneVerificationScreenState
                       keyboardType: TextInputType.number,
                       textAlign: TextAlign.center,
                       maxLength: 1,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly
-                      ],
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       style: AppTextStyles.headingSmall,
                       decoration: InputDecoration(
                         counterText: '',
@@ -238,6 +234,25 @@ class _PhoneVerificationScreenState
                 onTap: _verify,
               ),
               const SizedBox(height: 20),
+              Text(
+                'You can keep using Quizify for now, but we\'ll continue prompting you to verify your number so we can reduce spam and account abuse.',
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  onPressed: () => context.go(AppRoutes.home),
+                  child: Text(
+                    'Continue for now',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
 
               // Resend
               Center(
