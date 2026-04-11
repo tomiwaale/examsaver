@@ -135,7 +135,8 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
     final now = DateTime.now().toUtc();
     final elapsed = now.difference(session.startedAt!);
     final questionDuration = Duration(seconds: session.timePerQuestion);
-    final currentIndex = elapsed.inSeconds ~/ session.timePerQuestion;
+    final currentIndex = (elapsed.inSeconds ~/ session.timePerQuestion)
+        .clamp(0, session.questionCount - 1);
 
     if (currentIndex >= state.questions.length) {
       return const Scaffold(
