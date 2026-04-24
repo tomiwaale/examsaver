@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +11,9 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/subscription_model.dart';
+import '../providers/iap_provider.dart';
 import '../providers/subscription_provider.dart';
+import '../services/iap_service.dart';
 import 'paywall_screen.dart';
 
 class SubscriptionScreen extends ConsumerStatefulWidget {
@@ -21,14 +25,85 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   bool _cancelLoading = false;
+  bool _restoreLoading = false;
+  StreamSubscription<PurchaseResult>? _iapSub;
 
   @override
   void initState() {
     super.initState();
-    // Always refresh when opening this screen
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(subscriptionProvider.notifier).fetchStatus();
     });
+
+    if (Platform.isAndroid) {
+      _iapSub = ref
+          .read(iapServiceProvider)
+          .resultStream
+          .listen(_handleIapResult);
+    }
+  }
+
+  @override
+  void dispose() {
+    _iapSub?.cancel();
+    super.dispose();
+  }
+
+  void _handleIapResult(PurchaseResult result) {
+    if (!mounted) return;
+    switch (result.status) {
+      case PurchaseResultStatus.pending:
+        setState(() => _restoreLoading = true);
+
+      case PurchaseResultStatus.success:
+        setState(() => _restoreLoading = false);
+        ref.read(subscriptionProvider.notifier).refreshAfterPayment();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Subscription restored!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+
+      case PurchaseResultStatus.error:
+        setState(() => _restoreLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result.error ?? 'Restore failed. Please try again.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+
+      case PurchaseResultStatus.canceled:
+        setState(() => _restoreLoading = false);
+    }
+  }
+
+  Future<void> _handleRestore() async {
+    if (_restoreLoading) return;
+    setState(() => _restoreLoading = true);
+    try {
+      await ref.read(iapServiceProvider).restorePurchases();
+      // Result arrives via _handleIapResult through the stream.
+      // If there's nothing to restore, the stream won't fire — reset loading.
+      await Future.delayed(const Duration(seconds: 5));
+      if (mounted && _restoreLoading) {
+        setState(() => _restoreLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No previous purchases found.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _restoreLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not restore purchases: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -60,7 +135,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                     const SizedBox(height: 16),
                     _UsageCard(sub: sub),
                     const SizedBox(height: 16),
-                    if (!sub.isPaid) ...[
+                    if (!sub.isPremium) ...[
                       _UpgradePrompt(sub: sub),
                       const SizedBox(height: 16),
                     ],
@@ -76,6 +151,11 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       ),
                       const SizedBox(height: 16),
                     ],
+                    if (Platform.isAndroid)
+                      _RestoreCard(
+                        isLoading: _restoreLoading,
+                        onRestore: _handleRestore,
+                      ),
                     const SizedBox(height: 40),
                   ],
                 ),
@@ -453,33 +533,41 @@ class _UpgradePrompt extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isStandard = sub.isStandard;
+    final headline = isStandard ? 'Unlock Premium features' : 'Unlock more with Standard';
+    final body = isStandard
+        ? 'USMLE mode, 100 uploads, 100MB files, unlimited streak freezes & more.'
+        : '20 uploads, custom difficulty, analytics & more.';
+    final buttonLabel = isStandard ? 'Upgrade to Premium' : 'See plans';
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.primary.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.2)),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.bolt_rounded, color: AppColors.primary, size: 28),
+          Icon(
+            isStandard ? Icons.workspace_premium : Icons.bolt_rounded,
+            color: AppColors.primary,
+            size: 28,
+          ),
           const SizedBox(width: 14),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Unlock more with Standard',
-                    style: TextStyle(
+                Text(headline,
+                    style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary)),
-                SizedBox(height: 3),
-                Text(
-                  '20 uploads, custom difficulty, analytics & more.',
-                  style: TextStyle(
-                      fontSize: 12, color: AppColors.textSecondary),
-                ),
+                const SizedBox(height: 3),
+                Text(body,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textSecondary)),
               ],
             ),
           ),
@@ -507,9 +595,9 @@ class _UpgradePrompt extends ConsumerWidget {
                 gradient: AppColors.primaryGradient,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text(
-                'See plans',
-                style: TextStyle(
+              child: Text(
+                buttonLabel,
+                style: const TextStyle(
                     color: Colors.white,
                     fontSize: 13,
                     fontWeight: FontWeight.w700),
@@ -698,6 +786,73 @@ class _InfoRow extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   color: AppColors.textPrimary)),
         ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cancel card
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Restore purchases card (Android / Google Play only)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _RestoreCard extends StatelessWidget {
+  final bool isLoading;
+  final VoidCallback onRestore;
+
+  const _RestoreCard({required this.isLoading, required this.onRestore});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: isLoading ? null : onRestore,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            if (isLoading)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: AppColors.primary),
+              )
+            else
+              const Icon(Icons.restore_rounded,
+                  size: 18, color: AppColors.primary),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Restore purchases',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Already subscribed on this Google account?',
+                    style:
+                        TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.textMuted),
+          ],
+        ),
       ),
     );
   }

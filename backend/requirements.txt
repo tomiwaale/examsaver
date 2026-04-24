@@ -9,6 +9,11 @@ python-docx==1.1.2
 python-pptx==0.6.23
 pytesseract==0.3.10
 Pillow==10.3.0
+numpy==1.26.4
+paddleocr
+paddlepaddle
+# docTR 0.9.x keeps Python 3.9 support for our current deploy runtime.
+python-doctr[torch]==0.9.0
 
 # AI / LLM
 google-genai==1.5.0
@@ -35,3 +40,4 @@ structlog==24.2.0
 # Auth / Payments
 PyJWT==2.8.0
 cryptography==42.0.8
+google-auth==2.30.0

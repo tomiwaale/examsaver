@@ -35,6 +35,19 @@ class Settings(BaseSettings):
     # Uploads
     upload_dir: str = "./uploads"
     max_upload_size_mb: int = 50
+    ocr_provider: str = "doctr"  # doctr | paddle | tesseract
+    ocr_language: str = "en"
+    ocr_timeout_seconds: int = 15
+    ocr_tesseract_timeout_seconds: int = 25
+    ocr_paddle_init_timeout_seconds: int = 60
+    ocr_paddle_detection_model_name: str = "PP-OCRv5_mobile_det"
+    ocr_paddle_recognition_model_name: str = "en_PP-OCRv5_mobile_rec"
+    ocr_paddle_cpu_threads: int = 4
+    ocr_paddle_det_limit_side_len: int = 960
+    ocr_doctr_model: str = "db_resnet50"  # doctr model name (db_resnet50, db_mobilenet_v3_large, etc.)
+    ocr_doctr_recognition_model: str = "crnn_vgg16_bn"
+    delete_original_after_processing: bool = False
+    graceful_no_embedding_mode: bool = True
 
     # Embeddings
     embedding_model: str = "gemini-embedding-001"
@@ -57,6 +70,13 @@ class Settings(BaseSettings):
     flutterwave_public_key: str = ""
     flutterwave_webhook_hash: str = ""         # Set in FLW dashboard → Webhooks → Secret Hash
     flutterwave_base_url: str = "https://api.flutterwave.com/v3"
+
+    # Google Play Billing
+    # Option A (cloud/Railway): set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to the full JSON string.
+    # Option B (local): set GOOGLE_PLAY_SERVICE_ACCOUNT_PATH to the file path.
+    google_play_service_account_json: str = ""
+    google_play_service_account_path: str = "./google-play-service-account.json"
+    google_play_package_name: str = "com.example.quizify"  # Update before publishing
 
     # App public URL (used for redirect after payment)
     app_base_url: str = "https://quizify.app"

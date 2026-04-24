@@ -29,20 +29,11 @@ export default function LoginPage() {
       return;
     }
 
-    // Verify admin role
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", data.user.id)
-      .single() as { data: { role: string } | null; error: unknown };
-
-    if ((profile as { role: string } | null)?.role !== "admin") {
-      await supabase.auth.signOut();
-      setError("Access denied. This portal is for admins only.");
-      setLoading(false);
-      return;
-    }
-
+    // Dashboard layout handles role-based routing:
+    // - platform admins   → /dashboard
+    // - org members       → /dashboard/org/:id
+    // - pending applicants → /pending-review
+    // - no affiliation    → /no-access
     router.push("/dashboard");
     router.refresh();
   }
@@ -55,8 +46,8 @@ export default function LoginPage() {
           <div className="inline-flex items-center justify-center w-16 h-16 bg-white/10 backdrop-blur rounded-2xl mb-4">
             <span className="text-3xl">⚡</span>
           </div>
-          <h1 className="text-3xl font-bold text-white">Quizify Admin</h1>
-          <p className="text-white/60 mt-1">Sign in to the control panel</p>
+          <h1 className="text-3xl font-bold text-white">Quizify</h1>
+          <p className="text-white/60 mt-1">Sign in to your organisation dashboard</p>
         </div>
 
         {/* Card */}
@@ -108,8 +99,11 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <p className="text-center text-white/40 text-sm mt-6">
-          Quizify Admin Portal · Restricted access
+        <p className="text-center text-white/60 text-sm mt-6">
+          Want to host quiz competitions?{" "}
+          <a href="/register" className="text-white underline hover:text-white/80">
+            Register your institution
+          </a>
         </p>
       </div>
     </div>

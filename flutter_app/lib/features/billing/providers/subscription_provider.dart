@@ -16,9 +16,18 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   final Ref _ref;
 
   SubscriptionNotifier(this._ref) : super(const SubscriptionState()) {
-    // Auto-load when user is available
+    // Fetch immediately if a session already exists (app cold-start while logged in).
     final user = _ref.read(currentUserProvider);
     if (user != null) fetchStatus();
+
+    // React to auth changes: login → fetch, logout → reset.
+    _ref.listen<User?>(currentUserProvider, (previous, next) {
+      if (next != null && previous?.id != next.id) {
+        fetchStatus();
+      } else if (next == null) {
+        state = const SubscriptionState();
+      }
+    });
   }
 
   Future<void> fetchStatus() async {

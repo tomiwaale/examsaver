@@ -14,17 +14,19 @@ import {
   BookOpen,
   X,
   Activity,
+  Building2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const navItems = [
-  { label: "Overview",  href: "/dashboard",            icon: LayoutDashboard, exact: true },
-  { label: "Users",     href: "/dashboard/users",       icon: Users },
-  { label: "Content",   href: "/dashboard/moderation",  icon: Shield },
-  { label: "Analytics",  href: "/dashboard/analytics",   icon: BarChart3 },
-  { label: "Engagement", href: "/dashboard/engagement",  icon: Activity },
-  { label: "AI Logs",    href: "/dashboard/ai-logs",     icon: Zap },
-  { label: "Notifications", href: "/dashboard/notifications", icon: BellRing },
+  { label: "Overview",       href: "/dashboard",                  icon: LayoutDashboard, exact: true },
+  { label: "Users",          href: "/dashboard/users",            icon: Users },
+  { label: "Organizations",  href: "/dashboard/organizations",    icon: Building2 },
+  { label: "Content",        href: "/dashboard/moderation",       icon: Shield },
+  { label: "Analytics",      href: "/dashboard/analytics",        icon: BarChart3 },
+  { label: "Engagement",     href: "/dashboard/engagement",       icon: Activity },
+  { label: "AI Logs",        href: "/dashboard/ai-logs",          icon: Zap },
+  { label: "Notifications",  href: "/dashboard/notifications",    icon: BellRing },
 ];
 
 interface Props {

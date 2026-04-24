@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -48,8 +50,22 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           const _SectionHeader('About'),
-          _ActionTile(label: 'Privacy Policy', icon: Icons.privacy_tip_outlined, onTap: () {}),
-          _ActionTile(label: 'Terms of Service', icon: Icons.description_outlined, onTap: () {}),
+          _ActionTile(
+            label: 'Privacy Policy',
+            icon: Icons.privacy_tip_outlined,
+            onTap: () => launchUrl(
+              Uri.parse(AppConstants.privacyPolicyUrl),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+          _ActionTile(
+            label: 'Terms of Service',
+            icon: Icons.description_outlined,
+            onTap: () => launchUrl(
+              Uri.parse(AppConstants.termsOfServiceUrl),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
           _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: '1.0.0'),
         ],
       ),

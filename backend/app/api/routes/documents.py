@@ -82,6 +82,7 @@ async def upload_document(
     background_tasks.add_task(
         _process_document,
         file_path=str(file_path),
+        storage_path=storage_path,
         material_id=material_id,
         mime_type=file.content_type,
         user_id=current_user.id,
@@ -136,11 +137,29 @@ async def _increment_upload_count(user_id: str, sb) -> None:
         pass  # Never block an upload over a counter failure
 
 
-async def _process_document(file_path: str, material_id: str, mime_type: Optional[str], user_id: str = "", title: str = ""):
+async def _process_document(
+    file_path: str,
+    storage_path: str,
+    material_id: str,
+    mime_type: Optional[str],
+    user_id: str = "",
+    title: str = "",
+):
     """Background task: extract text, chunk, embed, store."""
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
     try:
+        logger.info(
+            "Started document processing [material_id=%s, mime_type=%s, file_path=%s]",
+            material_id,
+            mime_type,
+            file_path,
+        )
         text = extract_text(file_path, mime_type)
+        logger.info(
+            "Finished text extraction [material_id=%s, characters=%s]",
+            material_id,
+            len(text),
+        )
         if not text.strip():
             raise ValueError(
                 "No readable text was found in this file. Try a clearer scan or a text-based PDF."
@@ -156,11 +175,55 @@ async def _process_document(file_path: str, material_id: str, mime_type: Optiona
             raise ValueError(
                 "We extracted text from this file, but there was not enough usable content to process."
             )
-        await embed_chunks(chunks, material_id, sb)
+        embedding_warning: Optional[str] = None
+        try:
+            await embed_chunks(chunks, material_id, sb)
+        except Exception as exc:
+            if settings.graceful_no_embedding_mode and _is_embedding_quota_error(exc):
+                logger.warning(
+                    "⚠️ Embedding quota exhausted [material_id=%s]. Marking material ready without embeddings.",
+                    material_id,
+                )
+                embedding_warning = (
+                    "Document text was processed, but semantic search/chat context is limited right now "
+                    "because embedding quota is exhausted."
+                )
+            else:
+                raise
 
-        await sb.table("materials").update({"status": "ready"}).eq(
-            "id", material_id
-        ).execute()
+        update_payload = {"status": "ready"}
+        if embedding_warning:
+            update_payload["error_message"] = embedding_warning
+        await sb.table("materials").update(update_payload).eq("id", material_id).execute()
+        logger.info("Document processing complete [material_id=%s]", material_id)
+
+        if settings.delete_original_after_processing and storage_path:
+            removed_from_storage = False
+            try:
+                await sb.storage.from_("documents").remove([storage_path])
+                removed_from_storage = True
+            except Exception as exc:
+                logger.warning(
+                    "⚠️ Failed to delete original storage file [material_id=%s, path=%s]: %s",
+                    material_id,
+                    storage_path,
+                    exc,
+                )
+
+            if removed_from_storage:
+                await sb.table("materials").update({"file_path": None}).eq(
+                    "id", material_id
+                ).execute()
+
+            try:
+                Path(file_path).unlink(missing_ok=True)
+            except Exception as exc:
+                logger.warning(
+                    "⚠️ Failed to delete local temp file [material_id=%s, path=%s]: %s",
+                    material_id,
+                    file_path,
+                    exc,
+                )
 
         if user_id:
             await sb.rpc("log_activity", {
@@ -184,7 +247,11 @@ def _friendly_processing_error(exc: Exception) -> str:
 
     if not message:
         return "Something went wrong while processing this file."
-    if "tesseract" in lowered:
+    if "timed out" in lowered and ("ocr" in lowered or "tesseract" in lowered or "paddle" in lowered or "doctr" in lowered):
+        return (
+            "OCR took too long on this scan. Try a clearer scan, splitting large PDFs, or uploading fewer pages at once."
+        )
+    if "tesseract" in lowered or "paddle" in lowered or "doctr" in lowered:
         return (
             "OCR is unavailable right now, so scanned images or image-based PDFs cannot be processed."
         )
@@ -197,3 +264,13 @@ def _friendly_processing_error(exc: Exception) -> str:
         )
 
     return message
+
+
+def _is_embedding_quota_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return (
+        "resource_exhausted" in message
+        or "prepayment credits are depleted" in message
+        or "quota" in message
+        or "429" in message
+    )

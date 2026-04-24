@@ -5,6 +5,7 @@ from document text using Gemini.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -167,6 +168,10 @@ async def generate_summary(text: str, material_id: Optional[str] = None) -> str:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+_MAX_RETRIES = 4
+_BASE_BACKOFF = 2.0  # seconds
+
+
 async def _chat(
     prompt: str,
     action_type: str,
@@ -174,28 +179,44 @@ async def _chat(
     temperature: float = 0.4,
     json_output: bool = True,
 ) -> tuple[str, int]:
-    start = time.monotonic()
     config = types.GenerateContentConfig(
         temperature=temperature,
         response_mime_type="application/json" if json_output else "text/plain",
     )
-    response = await _client.aio.models.generate_content(
-        model=settings.generation_model,
-        contents=prompt,
-        config=config,
-    )
-    duration_ms = int((time.monotonic() - start) * 1000)
-    tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
-    log_ai_call(
-        action_type=action_type,
-        model=settings.generation_model,
-        tokens_used=tokens,
-        duration_ms=duration_ms,
-        material_id=material_id,
-    )
-    content = response.text or ""
-    # Only strip JSON code-fences for JSON responses; return plain text as-is.
-    return _extract_json(content) if json_output else content, tokens
+
+    last_exc: Exception | None = None
+    for attempt in range(_MAX_RETRIES + 1):
+        if attempt:
+            wait = _BASE_BACKOFF * (2 ** (attempt - 1))  # 2s, 4s, 8s, 16s
+            logger.warning("Gemini 429 – retrying in %.0fs (attempt %d/%d)", wait, attempt, _MAX_RETRIES)
+            await asyncio.sleep(wait)
+
+        try:
+            start = time.monotonic()
+            response = await _client.aio.models.generate_content(
+                model=settings.generation_model,
+                contents=prompt,
+                config=config,
+            )
+            duration_ms = int((time.monotonic() - start) * 1000)
+            tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
+            log_ai_call(
+                action_type=action_type,
+                model=settings.generation_model,
+                tokens_used=tokens,
+                duration_ms=duration_ms,
+                material_id=material_id,
+            )
+            content = response.text or ""
+            return _extract_json(content) if json_output else content, tokens
+
+        except Exception as exc:
+            is_rate_limit = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
+            if not is_rate_limit or attempt == _MAX_RETRIES:
+                raise
+            last_exc = exc
+
+    raise last_exc  # type: ignore[misc]
 
 
 def _truncate(text: str, max_tokens: int = 8000) -> str:

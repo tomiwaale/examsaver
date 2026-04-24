@@ -353,6 +353,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
               _AiProcessingCard(
                 progress: uploadState.progress,
                 statusLabel: uploadState.statusLabel,
+                processingStatus: uploadState.processingStatus,
               ),
             ],
           ],
@@ -421,14 +422,30 @@ class _UploadOption extends StatelessWidget {
 class _AiProcessingCard extends StatelessWidget {
   final double progress;
   final String statusLabel;
+  final String processingStatus;
 
   const _AiProcessingCard({
     required this.progress,
     required this.statusLabel,
+    required this.processingStatus,
   });
 
   @override
   Widget build(BuildContext context) {
+    final textExtractionReady =
+        processingStatus == 'embedding' || processingStatus == 'ready';
+    final searchIndexReady = processingStatus == 'ready';
+    final textExtractionStatus = switch (processingStatus) {
+      'embedding' || 'ready' => 'Ready',
+      'processing' => 'Running…',
+      _ => 'Queued',
+    };
+    final searchIndexStatus = switch (processingStatus) {
+      'embedding' => 'Running…',
+      'ready' => 'Ready',
+      _ => 'Queued',
+    };
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -490,14 +507,14 @@ class _AiProcessingCard extends StatelessWidget {
           _StatusRow(
               icon: Icons.description_rounded,
               label: 'TEXT EXTRACTION',
-              status: progress >= 0.6 ? 'Ready' : 'Running…',
-              ready: progress >= 0.6),
+              status: textExtractionStatus,
+              ready: textExtractionReady),
           const SizedBox(height: 10),
           _StatusRow(
               icon: Icons.quiz_rounded,
               label: 'SEARCH INDEX',
-              status: progress >= 0.9 ? 'Ready' : 'Queued',
-              ready: progress >= 0.9),
+              status: searchIndexStatus,
+              ready: searchIndexReady),
           const SizedBox(height: 10),
           _StatusRow(
               icon: Icons.style_rounded,

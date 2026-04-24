@@ -78,6 +78,9 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
     final state = ref.read(challengeProvider);
     final session = state.session;
     if (session == null || session.startedAt == null) return;
+    // Don't fire completion before questions are loaded — prevents false 0-0 ties
+    // when the live screen mounts before the data fetch completes.
+    if (state.questions.isEmpty) return;
 
     final totalDuration = Duration(
       seconds: session.questionCount * session.timePerQuestion,

@@ -21,6 +21,8 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services import flutterwave as flw
+from app.services import google_play as play
+from app.services.google_play import load_service_account_json
 
 router = APIRouter()
 
@@ -42,6 +44,11 @@ class VerifyRequest(BaseModel):
 
 class CancelRequest(BaseModel):
     reason: Optional[str] = None
+
+
+class VerifyPlayRequest(BaseModel):
+    purchase_token: str
+    product_id: str
 
 
 def _raise_flutterwave_http_error(exc: flw.FlutterwaveError) -> None:
@@ -399,4 +406,90 @@ async def cancel_subscription(
     return {
         "success": True,
         "message": "Subscription cancelled. You'll retain access until your billing period ends.",
+    }
+
+
+# ─────────────────────────────────────────────
+# POST /verify-play — verify Google Play purchase
+# ─────────────────────────────────────────────
+
+@router.post("/verify-play")
+async def verify_play_purchase(
+    body: VerifyPlayRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """
+    Verifies a Google Play Billing subscription purchase token.
+    Called by the Flutter app immediately after a successful Play purchase or restore.
+    """
+    sa_json = load_service_account_json(
+        settings.google_play_service_account_json,
+        settings.google_play_service_account_path,
+    )
+    if not sa_json:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Google Play billing is not configured on this server.",
+        )
+
+    try:
+        result = await play.verify_subscription(
+            service_account_json=sa_json,
+            package_name=settings.google_play_package_name,
+            product_id=body.product_id,
+            purchase_token=body.purchase_token,
+        )
+    except play.PlayVerificationError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    if not result["is_active"]:
+        raise HTTPException(
+            status.HTTP_402_PAYMENT_REQUIRED,
+            "Subscription is not active on Google Play.",
+        )
+
+    plan = result["plan"]
+    if plan not in ("standard", "premium"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unrecognised plan: {plan}")
+
+    now = datetime.now(timezone.utc)
+    expires_at = result["expires_at"] or (now + timedelta(days=31))
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    old_profile = await sb.table("profiles") \
+        .select("plan") \
+        .eq("id", current_user.id) \
+        .single() \
+        .execute()
+    old_plan = old_profile.data.get("plan", "free") if old_profile.data else "free"
+
+    await sb.table("profiles").update({
+        "plan": plan,
+        "plan_status": "active",
+        "current_period_start": now.isoformat(),
+        "current_period_end": expires_at.isoformat(),
+        "plan_changed_at": now.isoformat(),
+    }).eq("id", current_user.id).execute()
+
+    event_type = "plan_upgraded" if old_plan != "free" else "subscription_created"
+    await sb.table("billing_events").insert({
+        "user_id": current_user.id,
+        "event_type": event_type,
+        "from_plan": old_plan,
+        "to_plan": plan,
+        "metadata": {
+            "billing_cycle": result["billing_cycle"],
+            "product_id": body.product_id,
+            "order_id": result["order_id"],
+            "payment_state": result["payment_state"],
+            "source": "google_play",
+        },
+    }).execute()
+
+    return {
+        "success": True,
+        "plan": plan,
+        "plan_status": "active",
+        "current_period_end": expires_at.isoformat(),
     }

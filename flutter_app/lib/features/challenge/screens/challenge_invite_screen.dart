@@ -64,7 +64,7 @@ class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
       await ref
           .read(challengeProvider.notifier)
           .acceptChallenge(widget.sessionId);
-      if (mounted) context.go('/challenge/live/${widget.sessionId}');
+      // Navigation is handled by ref.listen below when session status → 'active'.
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -105,7 +105,10 @@ class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
     ref.listen<ChallengeState>(challengeProvider, (previous, next) {
       final session = next.session;
       if (session == null || !mounted) return;
-      if (session.status == 'active') {
+      // Only navigate on the first transition to 'active' to avoid double-navigation
+      // when both the Realtime callback and acceptChallenge's state update fire.
+      if (session.status == 'active' &&
+          previous?.session?.status != 'active') {
         context.go('/challenge/live/${session.id}');
       } else if (session.status == 'completed') {
         context.go('/challenge/result/${session.id}');

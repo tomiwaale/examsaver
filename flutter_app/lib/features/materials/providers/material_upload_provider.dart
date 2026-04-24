@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
+import 'dart:io'
+    if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -11,8 +12,8 @@ import 'materials_provider.dart';
 
 // How often to poll Supabase for processing status.
 const _pollInterval = Duration(seconds: 2);
-// Give up after this long (large files + slow OCR can take a while).
-const _pollTimeout = Duration(minutes: 5);
+// Handwritten scanned PDFs can take several minutes to OCR on CPU.
+const _pollTimeout = Duration(minutes: 12);
 
 class MaterialUploadState {
   final bool isUploading;
@@ -25,6 +26,7 @@ class MaterialUploadState {
   final Map<String, dynamic>? upgradeRequired;
   final double progress;
   final String statusLabel;
+  final String processingStatus;
 
   const MaterialUploadState({
     this.isUploading = false,
@@ -34,6 +36,7 @@ class MaterialUploadState {
     this.upgradeRequired,
     this.progress = 0.0,
     this.statusLabel = '',
+    this.processingStatus = '',
   });
 
   MaterialUploadState copyWith({
@@ -44,6 +47,7 @@ class MaterialUploadState {
     Map<String, dynamic>? upgradeRequired,
     double? progress,
     String? statusLabel,
+    String? processingStatus,
   }) {
     return MaterialUploadState(
       isUploading: isUploading ?? this.isUploading,
@@ -53,6 +57,7 @@ class MaterialUploadState {
       upgradeRequired: upgradeRequired,
       progress: progress ?? this.progress,
       statusLabel: statusLabel ?? this.statusLabel,
+      processingStatus: processingStatus ?? this.processingStatus,
     );
   }
 }
@@ -75,6 +80,7 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
       isUploading: true,
       progress: 0.1,
       statusLabel: 'Preparing upload…',
+      processingStatus: 'preparing',
     );
 
     try {
@@ -92,7 +98,7 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         ..fields['title'] = title
         ..files.add(await http.MultipartFile.fromPath('file', file.path));
 
-      _setProgress(0.35, 'Uploading file…');
+      _setProgress(0.35, 'Uploading file…', processingStatus: 'uploading');
       final streamed = await request.send();
       final body = await streamed.stream.bytesToString();
 
@@ -122,10 +128,13 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         return;
       }
 
-      _setProgress(0.5, 'Upload complete — processing…');
+      _setProgress(0.5, 'Upload complete — processing…',
+          processingStatus: 'processing');
 
       // ── 3. Poll Supabase until status is ready / error ───────────────────
       final deadline = DateTime.now().add(_pollTimeout);
+      var processingPollCount = 0;
+      var embeddingPollCount = 0;
 
       while (!_cancelled) {
         await Future.delayed(_pollInterval);
@@ -146,30 +155,49 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         final status = (row)['status'] as String?;
         final errorMessage = (row)['error_message'] as String?;
 
-        switch (status) {
-          case 'processing':
-            _setProgress(0.6, 'Extracting text…');
-          case 'embedding':
-            _setProgress(0.8, 'Building search index…');
-          case 'ready':
-            if (!_cancelled) {
-              _ref.invalidate(materialsProvider);
-              state = MaterialUploadState(
-                isUploading: false,
-                isSuccess: true,
-                materialId: materialId,
-                progress: 1.0,
-                statusLabel: 'Done!',
-              );
-            }
-            return;
-          case 'error':
-            _fail(
-              (errorMessage != null && errorMessage.trim().isNotEmpty)
-                  ? errorMessage.trim()
-                  : 'Processing failed. Try uploading the file again.',
+        if (status == 'processing') {
+          processingPollCount += 1;
+          embeddingPollCount = 0;
+          _setProgress(
+            _processingProgressForPoll(processingPollCount),
+            _processingLabelForPoll(processingPollCount),
+            processingStatus: 'processing',
+          );
+          continue;
+        }
+
+        if (status == 'embedding') {
+          embeddingPollCount += 1;
+          _setProgress(
+            _embeddingProgressForPoll(embeddingPollCount),
+            _embeddingLabelForPoll(embeddingPollCount),
+            processingStatus: 'embedding',
+          );
+          continue;
+        }
+
+        if (status == 'ready') {
+          if (!_cancelled) {
+            _ref.invalidate(materialsProvider);
+            state = MaterialUploadState(
+              isUploading: false,
+              isSuccess: true,
+              materialId: materialId,
+              progress: 1.0,
+              statusLabel: 'Done!',
+              processingStatus: 'ready',
             );
-            return;
+          }
+          return;
+        }
+
+        if (status == 'error') {
+          _fail(
+            (errorMessage != null && errorMessage.trim().isNotEmpty)
+                ? errorMessage.trim()
+                : 'Processing failed. Try uploading the file again.',
+          );
+          return;
         }
       }
     } catch (e) {
@@ -190,6 +218,7 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
       isUploading: true,
       progress: 0.1,
       statusLabel: 'Preparing upload…',
+      processingStatus: 'preparing',
     );
 
     try {
@@ -204,16 +233,18 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
       final request = http.MultipartRequest('POST', uri)
         ..headers['Authorization'] = 'Bearer ${session.accessToken}'
         ..fields['title'] = filename
-        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+        ..files.add(
+            http.MultipartFile.fromBytes('file', bytes, filename: filename));
 
-      _setProgress(0.35, 'Uploading file…');
+      _setProgress(0.35, 'Uploading file…', processingStatus: 'uploading');
       final streamed = await request.send();
       final body = await streamed.stream.bytesToString();
 
       if (streamed.statusCode == 402) {
         final detail = _parse402(body);
         if (!_cancelled) {
-          state = MaterialUploadState(isUploading: false, upgradeRequired: detail);
+          state =
+              MaterialUploadState(isUploading: false, upgradeRequired: detail);
         }
         return;
       }
@@ -223,22 +254,27 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         return;
       }
 
-      final Map<String, dynamic> json = jsonDecode(body) as Map<String, dynamic>;
+      final Map<String, dynamic> json =
+          jsonDecode(body) as Map<String, dynamic>;
       final materialId = json['material_id'] as String?;
       if (materialId == null) {
         _fail('Server returned no material ID.');
         return;
       }
 
-      _setProgress(0.5, 'Upload complete — processing…');
+      _setProgress(0.5, 'Upload complete — processing…',
+          processingStatus: 'processing');
 
       final deadline = DateTime.now().add(_pollTimeout);
+      var processingPollCount = 0;
+      var embeddingPollCount = 0;
 
       while (!_cancelled) {
         await Future.delayed(_pollInterval);
         if (_cancelled) break;
         if (DateTime.now().isAfter(deadline)) {
-          _fail('Processing timed out.');
+          _fail('Processing timed out. The file may still be processing — '
+              'check your materials list.');
           return;
         }
 
@@ -251,30 +287,49 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         final status = (row)['status'] as String?;
         final errorMessage = (row)['error_message'] as String?;
 
-        switch (status) {
-          case 'processing':
-            _setProgress(0.6, 'Extracting text…');
-          case 'embedding':
-            _setProgress(0.8, 'Building search index…');
-          case 'ready':
-            if (!_cancelled) {
-              _ref.invalidate(materialsProvider);
-              state = MaterialUploadState(
-                isUploading: false,
-                isSuccess: true,
-                materialId: materialId,
-                progress: 1.0,
-                statusLabel: 'Done!',
-              );
-            }
-            return;
-          case 'error':
-            _fail(
-              (errorMessage != null && errorMessage.trim().isNotEmpty)
-                  ? errorMessage.trim()
-                  : 'Processing failed. Try uploading the file again.',
+        if (status == 'processing') {
+          processingPollCount += 1;
+          embeddingPollCount = 0;
+          _setProgress(
+            _processingProgressForPoll(processingPollCount),
+            _processingLabelForPoll(processingPollCount),
+            processingStatus: 'processing',
+          );
+          continue;
+        }
+
+        if (status == 'embedding') {
+          embeddingPollCount += 1;
+          _setProgress(
+            _embeddingProgressForPoll(embeddingPollCount),
+            _embeddingLabelForPoll(embeddingPollCount),
+            processingStatus: 'embedding',
+          );
+          continue;
+        }
+
+        if (status == 'ready') {
+          if (!_cancelled) {
+            _ref.invalidate(materialsProvider);
+            state = MaterialUploadState(
+              isUploading: false,
+              isSuccess: true,
+              materialId: materialId,
+              progress: 1.0,
+              statusLabel: 'Done!',
+              processingStatus: 'ready',
             );
-            return;
+          }
+          return;
+        }
+
+        if (status == 'error') {
+          _fail(
+            (errorMessage != null && errorMessage.trim().isNotEmpty)
+                ? errorMessage.trim()
+                : 'Processing failed. Try uploading the file again.',
+          );
+          return;
         }
       }
     } catch (e) {
@@ -287,9 +342,13 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
     state = const MaterialUploadState();
   }
 
-  void _setProgress(double progress, String label) {
+  void _setProgress(double progress, String label, {String? processingStatus}) {
     if (!_cancelled) {
-      state = state.copyWith(progress: progress, statusLabel: label);
+      state = state.copyWith(
+        progress: progress,
+        statusLabel: label,
+        processingStatus: processingStatus,
+      );
     }
   }
 
@@ -297,6 +356,33 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
     if (!_cancelled) {
       state = state.copyWith(error: message, isUploading: false);
     }
+  }
+
+  double _processingProgressForPoll(int pollCount) {
+    final progress = 0.6 + (pollCount * 0.015);
+    return progress > 0.78 ? 0.78 : progress;
+  }
+
+  String _processingLabelForPoll(int pollCount) {
+    if (pollCount >= 12) {
+      return 'Still extracting text — scanned documents can take a few minutes…';
+    }
+    if (pollCount >= 4) {
+      return 'Reading scanned pages…';
+    }
+    return 'Extracting text…';
+  }
+
+  double _embeddingProgressForPoll(int pollCount) {
+    final progress = 0.8 + (pollCount * 0.02);
+    return progress > 0.95 ? 0.95 : progress;
+  }
+
+  String _embeddingLabelForPoll(int pollCount) {
+    if (pollCount >= 6) {
+      return 'Building search index… Almost there.';
+    }
+    return 'Building search index…';
   }
 
   /// Parse a 402 response body into the detail map.

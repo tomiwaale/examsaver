@@ -6,9 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/subscription_provider.dart';
 import '../screens/paywall_screen.dart';
 
-/// Opens the paywall as a bottom sheet or full screen, then returns true
-/// if the user is now on a paid plan (i.e. they upgraded).
-Future<bool> _showPaywall(
+/// Opens the paywall as a bottom sheet, then refreshes subscription state.
+/// Callers must re-check their specific feature limit after awaiting this.
+Future<void> _showPaywall(
   BuildContext context,
   WidgetRef ref,
   UpgradeReason reason, {
@@ -29,9 +29,8 @@ Future<bool> _showPaywall(
     ),
   );
 
-  // After the sheet closes, re-read plan state
+  // Refresh so callers see the latest plan limits.
   await ref.read(subscriptionProvider.notifier).fetchStatus();
-  return ref.read(subscriptionProvider).isPaid;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -59,11 +58,11 @@ class UpgradeGuard {
     WidgetRef ref,
     double sizeMb,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (sizeMb <= limits.maxFileSizeMb) return true;
+    if (sizeMb <= ref.read(planLimitsProvider).maxFileSizeMb) return true;
 
+    final limits = ref.read(planLimitsProvider);
     final nextPlan = limits.maxFileSizeMb <= 5 ? 'Standard (25MB)' : 'Premium (100MB)';
-    return _showPaywall(
+    await _showPaywall(
       context,
       ref,
       UpgradeReason.fileTooLarge,
@@ -71,6 +70,7 @@ class UpgradeGuard {
           'This file is ${sizeMb.toStringAsFixed(1)}MB. Your plan supports up to '
           '${limits.maxFileSizeMb}MB. Upgrade to $nextPlan.',
     );
+    return sizeMb <= ref.read(planLimitsProvider).maxFileSizeMb;
   }
 
   /// Check upload quota BEFORE starting the upload.
@@ -80,10 +80,9 @@ class UpgradeGuard {
   ) async {
     final sub = ref.read(subscriptionProvider);
     final remaining = sub.uploadsRemaining;
-    // null means unlimited
     if (remaining == null || remaining > 0) return true;
 
-    return _showPaywall(
+    await _showPaywall(
       context,
       ref,
       UpgradeReason.uploadLimit,
@@ -91,6 +90,8 @@ class UpgradeGuard {
           "You've used all ${sub.limits.uploadsPerMonth} uploads this month. "
           "Upgrade to get more uploads.",
     );
+    final updated = ref.read(subscriptionProvider);
+    return updated.uploadsRemaining == null || (updated.uploadsRemaining ?? 0) > 0;
   }
 
   /// Gate difficulty selection — called when user taps Medium/Hard.
@@ -98,9 +99,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.canSetDifficulty) return true;
-    return _showPaywall(context, ref, UpgradeReason.difficultyLocked);
+    if (ref.read(planLimitsProvider).canSetDifficulty) return true;
+    await _showPaywall(context, ref, UpgradeReason.difficultyLocked);
+    return ref.read(planLimitsProvider).canSetDifficulty;
   }
 
   /// Gate USMLE/clinical mode — called when user toggles clinical questions.
@@ -108,9 +109,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.canUsmleMode) return true;
-    return _showPaywall(context, ref, UpgradeReason.usmleMode);
+    if (ref.read(planLimitsProvider).canUsmleMode) return true;
+    await _showPaywall(context, ref, UpgradeReason.usmleMode);
+    return ref.read(planLimitsProvider).canUsmleMode;
   }
 
   /// Gate export — called when user taps export PDF/CSV.
@@ -118,9 +119,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.canExport) return true;
-    return _showPaywall(context, ref, UpgradeReason.exportLocked);
+    if (ref.read(planLimitsProvider).canExport) return true;
+    await _showPaywall(context, ref, UpgradeReason.exportLocked);
+    return ref.read(planLimitsProvider).canExport;
   }
 
   /// Gate sending shared sets.
@@ -128,9 +129,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.canSendSharedSets) return true;
-    return _showPaywall(context, ref, UpgradeReason.shareLocked);
+    if (ref.read(planLimitsProvider).canSendSharedSets) return true;
+    await _showPaywall(context, ref, UpgradeReason.shareLocked);
+    return ref.read(planLimitsProvider).canSendSharedSets;
   }
 
   /// Gate analytics screen.
@@ -138,9 +139,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.hasAnalytics) return true;
-    return _showPaywall(context, ref, UpgradeReason.analyticsLocked);
+    if (ref.read(planLimitsProvider).hasAnalytics) return true;
+    await _showPaywall(context, ref, UpgradeReason.analyticsLocked);
+    return ref.read(planLimitsProvider).hasAnalytics;
   }
 
   /// Gate streak freeze.
@@ -148,9 +149,9 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final limits = ref.read(planLimitsProvider);
-    if (limits.streakFreezesPerMonth != 0) return true;
-    return _showPaywall(context, ref, UpgradeReason.streakFreezeLocked);
+    if (ref.read(planLimitsProvider).streakFreezesPerMonth != 0) return true;
+    await _showPaywall(context, ref, UpgradeReason.streakFreezeLocked);
+    return ref.read(planLimitsProvider).streakFreezesPerMonth != 0;
   }
 
   /// Called after receiving HTTP 402 from backend.
@@ -158,11 +159,12 @@ class UpgradeGuard {
   static Future<bool> handleBackendUpgradeError(
     BuildContext context,
     WidgetRef ref, {
-    required String reason,   // matches UpgradeReason backend strings
+    required String reason,
     required String message,
   }) async {
     final upgradeReason = _reasonFromString(reason);
-    return _showPaywall(context, ref, upgradeReason, customMessage: message);
+    await _showPaywall(context, ref, upgradeReason, customMessage: message);
+    return ref.read(subscriptionProvider).isPaid;
   }
 
   static UpgradeReason _reasonFromString(String s) => switch (s) {

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +12,9 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/subscription_model.dart';
+import '../providers/iap_provider.dart';
 import '../providers/subscription_provider.dart';
+import '../services/iap_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Upgrade reason — tells the screen which copy to show above the plans
@@ -129,10 +133,59 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   String _billingCycle = 'monthly'; // 'monthly' | 'yearly'
   bool _isLoading = false;
 
+  StreamSubscription<PurchaseResult>? _iapSub;
+
   @override
   void initState() {
     super.initState();
     _selectedPlan = widget.reason.suggestedPlan;
+
+    // Standard subscribers can only go up to Premium.
+    if (ref.read(subscriptionProvider).isStandard) {
+      _selectedPlan = PlanTier.premium;
+    }
+
+    if (Platform.isAndroid) {
+      // Pre-load Play Store products so the purchase sheet opens immediately.
+      ref.read(iapInitProvider.future);
+
+      _iapSub = ref
+          .read(iapServiceProvider)
+          .resultStream
+          .listen(_handleIapResult);
+    }
+  }
+
+  @override
+  void dispose() {
+    _iapSub?.cancel();
+    super.dispose();
+  }
+
+  void _handleIapResult(PurchaseResult result) {
+    if (!mounted) return;
+    switch (result.status) {
+      case PurchaseResultStatus.pending:
+        setState(() => _isLoading = true);
+
+      case PurchaseResultStatus.success:
+        setState(() => _isLoading = false);
+        ref.read(subscriptionProvider.notifier).refreshAfterPayment();
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Subscription activated!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+
+      case PurchaseResultStatus.error:
+        setState(() => _isLoading = false);
+        _showError(result.error ?? 'Purchase failed');
+
+      case PurchaseResultStatus.canceled:
+        setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -175,7 +228,10 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 billingCycle: _billingCycle,
                 currency: sub.billingCurrency,
                 isSelected: _selectedPlan == PlanTier.standard,
-                onTap: () => setState(() => _selectedPlan = PlanTier.standard),
+                isCurrentPlan: sub.isStandard,
+                onTap: sub.isStandard
+                    ? () {}
+                    : () => setState(() => _selectedPlan = PlanTier.standard),
               ),
               const SizedBox(height: 12),
               _PlanCard(
@@ -183,8 +239,9 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 billingCycle: _billingCycle,
                 currency: sub.billingCurrency,
                 isSelected: _selectedPlan == PlanTier.premium,
+                isCurrentPlan: sub.isPremium,
                 onTap: () => setState(() => _selectedPlan = PlanTier.premium),
-                badge: 'Most Popular',
+                badge: sub.isStandard ? null : 'Most Popular',
               ),
               const SizedBox(height: 28),
 
@@ -200,7 +257,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
               // ── Fine print ──────────────────────────────────────────────
               Text(
                 'Cancel anytime. Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'}. '
-                'Secured by Flutterwave.',
+                '${Platform.isAndroid ? 'Managed by Google Play.' : 'Secured by Flutterwave.'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 11,
@@ -221,6 +278,36 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
   Future<void> _handleUpgrade() async {
     if (_isLoading) return;
+    if (Platform.isAndroid) {
+      await _handlePlayBilling();
+    } else {
+      await _handleFlutterwaveCheckout();
+    }
+  }
+
+  // ── Google Play Billing (Android) ──────────────────────────────────────────
+  Future<void> _handlePlayBilling() async {
+    setState(() => _isLoading = true);
+    try {
+      final iap = ref.read(iapServiceProvider);
+      if (!iap.isAvailable) {
+        _showError('Google Play Billing is not available on this device.');
+        setState(() => _isLoading = false);
+        return;
+      }
+      await iap.subscribe(
+        plan: _selectedPlan == PlanTier.premium ? 'premium' : 'standard',
+        cycle: _billingCycle,
+      );
+      // Result is delivered via _handleIapResult through the stream subscription.
+    } catch (e) {
+      _showError('Could not start purchase: $e');
+      setState(() => _isLoading = false);
+    }
+  }
+
+  // ── Flutterwave (Web / non-Android) ────────────────────────────────────────
+  Future<void> _handleFlutterwaveCheckout() async {
     final user = ref.read(currentUserProvider);
     final session = Supabase.instance.client.auth.currentSession;
     if (user == null || session == null) return;
@@ -258,7 +345,6 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         return;
       }
 
-      // Prefer an in-app browser so checkout stays inside the app experience.
       final uri = Uri.parse(link);
       final opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView) ||
           await launchUrl(uri, mode: LaunchMode.externalApplication) ||
@@ -270,9 +356,6 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         return;
       }
 
-      // After the user pays, they are redirected to app_base_url/billing/callback
-      // The app handles the deep link in BillingCallbackScreen.
-      // For now, we show a "waiting for payment" state.
       if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
@@ -426,6 +509,7 @@ class _PlanCard extends StatelessWidget {
   final String billingCycle;
   final String currency;
   final bool isSelected;
+  final bool isCurrentPlan;
   final VoidCallback onTap;
   final String? badge;
 
@@ -435,6 +519,7 @@ class _PlanCard extends StatelessWidget {
     required this.currency,
     required this.isSelected,
     required this.onTap,
+    this.isCurrentPlan = false,
     this.badge,
   });
 
@@ -482,19 +567,25 @@ class _PlanCard extends StatelessWidget {
     final features = _features[tier]!;
 
     return GestureDetector(
-      onTap: onTap,
+      onTap: isCurrentPlan ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isCurrentPlan
+              ? AppColors.surfaceVariant
+              : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border,
-            width: isSelected ? 2 : 1,
+            color: isCurrentPlan
+                ? AppColors.border
+                : isSelected
+                    ? AppColors.primary
+                    : AppColors.border,
+            width: isSelected && !isCurrentPlan ? 2 : 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: isSelected
+              color: isSelected && !isCurrentPlan
                   ? AppColors.primary.withValues(alpha: 0.12)
                   : Colors.black.withValues(alpha: 0.04),
               blurRadius: 8,
@@ -503,52 +594,80 @@ class _PlanCard extends StatelessWidget {
           ],
         ),
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Title row
-            Row(
-              children: [
-                Text(
-                  tier == PlanTier.premium ? 'Premium' : 'Standard',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                if (badge != null) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      gradient: AppColors.primaryGradient,
-                      borderRadius: BorderRadius.circular(20),
+        child: Opacity(
+          opacity: isCurrentPlan ? 0.6 : 1.0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Title row
+              Row(
+                children: [
+                  Text(
+                    tier == PlanTier.premium ? 'Premium' : 'Standard',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
-                    child: Text(
-                      badge!,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                  ),
+                  if (isCurrentPlan) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Current plan',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppColors.success,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-                const Spacer(),
-                // Radio indicator
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? AppColors.primary : AppColors.border,
-                      width: 2,
+                  ] else if (badge != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        gradient: AppColors.primaryGradient,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        badge!,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                    color: isSelected ? AppColors.primary : Colors.transparent,
-                  ),
+                  ],
+                  const Spacer(),
+                  // Radio indicator
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isCurrentPlan
+                            ? AppColors.success
+                            : isSelected
+                                ? AppColors.primary
+                                : AppColors.border,
+                        width: 2,
+                      ),
+                      color: isCurrentPlan
+                          ? AppColors.success
+                          : isSelected
+                              ? AppColors.primary
+                              : Colors.transparent,
+                    ),
                   child: isSelected
                       ? const Icon(Icons.check, size: 14, color: Colors.white)
                       : null,
@@ -590,6 +709,7 @@ class _PlanCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

@@ -336,6 +336,10 @@ class _QuestionResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mySelected = myAnswer?.selectedIndex;
+    final opponentSelected = opponentAnswer?.selectedIndex;
+    final correct = question.correctIndex;
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -346,9 +350,33 @@ class _QuestionResultTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Question ${index + 1}',
-            style: AppTextStyles.overline,
+          Row(
+            children: [
+              Text('Question ${index + 1}', style: AppTextStyles.overline),
+              const Spacer(),
+              if (myAnswer != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: myAnswer!.isCorrect
+                        ? AppColors.success.withValues(alpha: 0.12)
+                        : AppColors.error.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    myAnswer!.isCorrect
+                        ? '+${myAnswer!.points} pts'
+                        : '0 pts',
+                    style: AppTextStyles.labelLarge.copyWith(
+                      fontSize: 12,
+                      color: myAnswer!.isCorrect
+                          ? AppColors.success
+                          : AppColors.error,
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(
@@ -356,84 +384,142 @@ class _QuestionResultTile extends StatelessWidget {
             style: AppTextStyles.labelLarge.copyWith(fontSize: 15),
           ),
           const SizedBox(height: 14),
-          _AnswerSummaryRow(
-            name: 'You',
-            answer: myAnswer,
-          ),
-          const SizedBox(height: 8),
-          _AnswerSummaryRow(
-            name: opponentName,
-            answer: opponentAnswer,
-            sessionStillActive: sessionStillActive,
-          ),
-        ],
-      ),
-    );
-  }
-}
+          ...List.generate(question.options.length, (i) {
+            final isCorrect = i == correct;
+            final iMyPick = i == mySelected;
+            final isOpponentPick = i == opponentSelected;
 
-class _AnswerSummaryRow extends StatelessWidget {
-  final String name;
-  final ChallengeAnswer? answer;
-  final bool sessionStillActive;
+            final Color bg;
+            final Color border;
+            final Color textColor;
 
-  const _AnswerSummaryRow({
-    required this.name,
-    required this.answer,
-    this.sessionStillActive = false,
-  });
+            if (isCorrect) {
+              bg = AppColors.success.withValues(alpha: 0.10);
+              border = AppColors.success.withValues(alpha: 0.45);
+              textColor = AppColors.success;
+            } else if (iMyPick && !isCorrect) {
+              bg = AppColors.error.withValues(alpha: 0.08);
+              border = AppColors.error.withValues(alpha: 0.40);
+              textColor = AppColors.error;
+            } else {
+              bg = Colors.transparent;
+              border = AppColors.border;
+              textColor = AppColors.textSecondary;
+            }
 
-  @override
-  Widget build(BuildContext context) {
-    final answered = answer != null;
-    final correct = answered && answer!.isCorrect;
-    final waiting = !answered && sessionStillActive;
-
-    final color = waiting
-        ? AppColors.textSecondary
-        : !answered
-            ? AppColors.textMuted
-            : correct
-                ? AppColors.success
-                : AppColors.error;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            name,
-            style: AppTextStyles.bodyMedium,
-          ),
-        ),
-        if (waiting)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 10,
-                height: 10,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.5,
-                  color: AppColors.textSecondary,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        question.options[i],
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: isCorrect || (iMyPick && !isCorrect)
+                              ? textColor
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (iMyPick)
+                          Tooltip(
+                            message: 'Your answer',
+                            child: Icon(
+                              isCorrect
+                                  ? Icons.check_circle_rounded
+                                  : Icons.cancel_rounded,
+                              size: 16,
+                              color: textColor,
+                            ),
+                          ),
+                        if (iMyPick && isOpponentPick)
+                          const SizedBox(width: 4),
+                        if (isOpponentPick)
+                          Tooltip(
+                            message: '$opponentName\'s answer',
+                            child: Icon(
+                              isCorrect
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.highlight_off_rounded,
+                              size: 16,
+                              color: isCorrect
+                                  ? AppColors.success
+                                  : AppColors.error,
+                            ),
+                          ),
+                        if (isCorrect && mySelected == null && !isOpponentPick)
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 16,
+                            color: AppColors.success,
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Text(
-                'Waiting…',
-                style: AppTextStyles.labelLarge.copyWith(color: color),
+            );
+          }),
+          // Opponent row (when they haven't answered yet or skipped)
+          if (opponentAnswer == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.person_outline_rounded,
+                      size: 14, color: AppColors.textSecondary),
+                  const SizedBox(width: 4),
+                  Text(
+                    sessionStillActive
+                        ? '$opponentName is still answering…'
+                        : '$opponentName didn\'t answer',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
               ),
-            ],
-          )
-        else
-          Text(
-            !answered
-                ? 'No answer'
-                : correct
-                    ? '+${answer!.points} pts'
-                    : '0 pts',
-            style: AppTextStyles.labelLarge.copyWith(color: color),
-          ),
-      ],
+            ),
+          if (question.explanation != null && question.explanation!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.lightbulb_outline_rounded,
+                        size: 15, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        question.explanation!,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

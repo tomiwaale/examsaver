@@ -247,12 +247,14 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
         throw Exception('This challenge was already declined.');
       }
 
-      final now = DateTime.now().toUtc().toIso8601String();
+      // started_at is intentionally omitted — the DB trigger sets it to
+      // NOW() (server clock) on the pending → active transition, so both
+      // devices share the same authoritative start time regardless of local
+      // clock differences between phones.
       final row = await _sb
           .from('challenge_sessions')
           .update({
             'status': 'active',
-            'started_at': now,
             'current_question_index': 0,
           })
           .eq('id', sessionId)
@@ -271,9 +273,9 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
         opponentAnswers: const {},
         loading: false,
       );
-
-      await unsubscribe();
-      _subscribe(sessionId, includeAnswers: true);
+      // Subscription setup is left to loadLiveSession (called by the live
+      // screen's initState). Setting one up here and then having the invite
+      // screen's dispose() immediately tear it down is wasted work.
     } catch (e) {
       state = state.copyWith(loading: false, error: e.toString());
       rethrow;
@@ -352,8 +354,11 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
     }
 
     final totalQuestions = state.questions.length;
-    final everyoneAnswered = totalQuestions > 0 &&
-        state.myAnswers.length >= totalQuestions &&
+    // Never complete when questions aren't loaded yet — avoids a 0-0 tie if
+    // this is called before the question fetch has returned.
+    if (totalQuestions == 0) return;
+
+    final everyoneAnswered = state.myAnswers.length >= totalQuestions &&
         state.opponentAnswers.length >= totalQuestions;
     final timedOut =
         session.endAt != null && DateTime.now().toUtc().isAfter(session.endAt!);

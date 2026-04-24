@@ -30,6 +30,10 @@ class AppConstants {
 
   static const String apiVersion = '/api/v1';
 
+  // Legal — update these to match your deployed admin domain
+  static const String privacyPolicyUrl = 'https://quizify-admin.vercel.app/privacy';
+  static const String termsOfServiceUrl = 'https://quizify-admin.vercel.app/terms';
+
   // Supabase Storage buckets
   static const String documentsBucket = 'documents';
   static const String avatarsBucket = 'avatars';

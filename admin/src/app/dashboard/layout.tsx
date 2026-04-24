@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { headers } from "next/headers";
+import { createServerSupabaseClient, createAdminClient } from "@/lib/supabase/server";
 import DashboardShell from "./DashboardShell";
 
 export default async function DashboardLayout({
@@ -18,7 +19,38 @@ export default async function DashboardLayout({
     .eq("id", user.id)
     .single();
 
-  if ((profile as { role: string } | null)?.role !== "admin") redirect("/login");
+  const isPlatformAdmin = (profile as { role: string } | null)?.role === "admin";
 
-  return <DashboardShell>{children}</DashboardShell>;
+  if (isPlatformAdmin) {
+    return <DashboardShell>{children}</DashboardShell>;
+  }
+
+  // Prevent infinite redirect: if already on an org route, just render it
+  const headersList = await headers();
+  const pathname = headersList.get("x-pathname") ?? "";
+  if (pathname.startsWith("/dashboard/org/")) {
+    return <>{children}</>;
+  }
+
+  // Not a platform admin — check if they have any org membership (accepted) or a pending application
+  const adminClient = createAdminClient();
+
+  // Check accepted membership first
+  const { data: membership } = await adminClient
+    .from("organization_members")
+    .select("org_id, organizations(status)")
+    .eq("user_id", user.id)
+    .not("accepted_at", "is", null)
+    .limit(1)
+    .single();
+
+  if (membership) {
+    const orgStatus = (membership.organizations as { status: string } | null)?.status;
+    if (orgStatus === "pending" || orgStatus === "rejected") {
+      redirect(`/pending-review?org=${membership.org_id}&status=${orgStatus}`);
+    }
+    redirect(`/dashboard/org/${membership.org_id}`);
+  }
+
+  redirect("/no-access");
 }

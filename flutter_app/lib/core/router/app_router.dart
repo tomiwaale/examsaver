@@ -36,6 +36,12 @@ import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/settings_screen.dart';
 import '../../features/analytics/screens/analytics_screen.dart';
 import '../../features/export/screens/export_screen.dart';
+import '../../features/competitions/models/competition_models.dart';
+import '../../features/competitions/screens/competitions_screen.dart';
+import '../../features/competitions/screens/competition_detail_screen.dart';
+import '../../features/competitions/screens/competition_live_screen.dart';
+import '../../features/competitions/screens/competition_results_screen.dart';
+import '../../features/competitions/screens/competition_code_screen.dart';
 import '../../shared/widgets/main_shell.dart';
 
 // ---------------------------------------------------------------------------
@@ -185,6 +191,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
+            path: AppRoutes.competitions,
+            builder: (context, state) => const CompetitionsScreen(),
+          ),
+          GoRoute(
             path: AppRoutes.profile,
             builder: (context, state) => const ProfileScreen(),
             routes: [
@@ -203,6 +213,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+
+      // ── Competitions (full-screen, outside bottom nav) ──────────────────
+      GoRoute(
+        path: '/competitions/code/:code',
+        builder: (context, state) => CompetitionCodeScreen(
+          code: state.pathParameters['code']!,
+        ),
+      ),
+      GoRoute(
+        path: '/competitions/:id',
+        builder: (context, state) => CompetitionDetailScreen(
+          competitionId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/competitions/:id/live',
+        builder: (context, state) => CompetitionLiveScreen(
+          competition: state.extra as CompetitionModel,
+        ),
+      ),
+      GoRoute(
+        path: '/competitions/:id/results',
+        builder: (context, state) => CompetitionResultsScreen(
+          competition: state.extra as CompetitionModel,
+        ),
       ),
 
       // Chat — full screen, outside the bottom nav shell
@@ -327,4 +363,6 @@ class AppRoutes {
   static const roomLobby = '/room/lobby/:code';
   static const roomLive = '/room/live/:code';
   static const roomResults = '/room/results/:code';
+
+  static const competitions = '/competitions';
 }

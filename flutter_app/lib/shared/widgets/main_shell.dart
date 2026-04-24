@@ -15,8 +15,9 @@ class MainShell extends ConsumerWidget {
     if (location.startsWith(AppRoutes.home)) return 0;
     if (location.startsWith(AppRoutes.materials)) return 1;
     if (location.startsWith(AppRoutes.practice)) return 2;
-    if (location.startsWith(AppRoutes.social)) return 3;
-    if (location.startsWith(AppRoutes.profile)) return 4;
+    if (location.startsWith(AppRoutes.competitions)) return 3;
+    if (location.startsWith(AppRoutes.social)) return 4;
+    if (location.startsWith(AppRoutes.profile)) return 5;
     return 0;
   }
 
@@ -63,16 +64,22 @@ class MainShell extends ConsumerWidget {
                   onTap: () => context.go(AppRoutes.practice),
                 ),
                 _NavItem(
+                  icon: Icons.emoji_events_rounded,
+                  label: 'COMPETE',
+                  selected: idx == 3,
+                  onTap: () => context.go(AppRoutes.competitions),
+                ),
+                _NavItem(
                   icon: Icons.people_rounded,
                   label: 'SOCIAL',
-                  selected: idx == 3,
+                  selected: idx == 4,
                   badgeCount: socialBadgeCount,
                   onTap: () => context.go(AppRoutes.social),
                 ),
                 _NavItem(
                   icon: Icons.person_rounded,
                   label: 'PROFILE',
-                  selected: idx == 4,
+                  selected: idx == 5,
                   onTap: () => context.go(AppRoutes.profile),
                 ),
               ],

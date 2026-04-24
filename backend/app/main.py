@@ -1,13 +1,46 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, rooms
 from app.core.config import settings
+from app.services.document_processor.extractor import get_ocr_health
+
+logger = logging.getLogger(__name__)
+
+
+def _warm_paddle_ocr_on_startup() -> None:
+    try:
+        get_ocr_health(True)
+    except Exception:
+        logger.exception("Failed to warm PaddleOCR during startup.")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    configured_provider = (settings.ocr_provider or "doctr").strip().lower()
+    if configured_provider not in {"paddle", "tesseract", "doctr"}:
+        configured_provider = "doctr"
+    if configured_provider == "paddle":
+        asyncio.create_task(asyncio.to_thread(_warm_paddle_ocr_on_startup))
+    elif configured_provider == "doctr":
+        # Warm up Doctr OCR
+        try:
+            from app.services.document_processor.extractor import _get_doctr_ocr
+            asyncio.create_task(asyncio.to_thread(_get_doctr_ocr))
+        except Exception:
+            logger.exception("Failed to warm Doctr OCR during startup.")
+    yield
+
 
 app = FastAPI(
     title="Quizify API",
     description="AI-powered document-to-study-material backend",
     version="1.0.0",
+    lifespan=lifespan,
 )
 app.add_middleware(
     CORSMiddleware,

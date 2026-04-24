@@ -66,6 +66,9 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 API docs available at: `http://localhost:8000/docs`
 
+For scanned PDFs and image uploads, the backend now prefers `docTR` OCR by default
+and falls back to PaddleOCR/Tesseract if `docTR` is unavailable at runtime.
+
 ### 3. Flutter App Setup
 
 ```bash

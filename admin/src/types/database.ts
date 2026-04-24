@@ -5,6 +5,88 @@ export type StudySetType = "mcq" | "flashcard" | "fill_blank" | "summary";
 export type PlanTier = "free" | "standard" | "premium";
 export type PlanStatus = "active" | "trialing" | "past_due" | "cancelled" | "expired";
 
+export type OrgType =
+  | "university_association"
+  | "department"
+  | "faculty"
+  | "secondary_school"
+  | "tutorial_center"
+  | "other";
+
+export type OrgStatus = "active" | "suspended" | "archived" | "pending" | "rejected";
+export type OrgMemberRole = "owner" | "editor" | "viewer";
+
+export interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  type: OrgType;
+  affiliated_institution: string | null;
+  contact_person: string | null;
+  description: string | null;
+  logo_url: string | null;
+  contact_email: string;
+  status: OrgStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CompetitionStatus = "draft" | "published" | "live" | "ended" | "cancelled";
+export type CompetitionVisibility = "public" | "invite_only";
+export type QuestionDifficulty = "easy" | "medium" | "hard";
+
+export interface Competition {
+  id: string;
+  org_id: string;
+  title: string;
+  description: string | null;
+  banner_url: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  duration_seconds: number;
+  visibility: CompetitionVisibility;
+  invite_code: string | null;
+  eligibility_email_domain: string | null;
+  max_participants: number | null;
+  randomize_questions: boolean;
+  randomize_options: boolean;
+  show_explanations: boolean;
+  status: CompetitionStatus;
+  published_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  // from competition_summary view
+  question_count?: number;
+}
+
+export interface CompetitionQuestion {
+  id: string;
+  competition_id: string;
+  question_text: string;
+  options: string[];          // always 4 items
+  correct_option: number;     // 0-3
+  explanation: string | null;
+  topic: string | null;
+  difficulty: QuestionDifficulty;
+  display_order: number;
+  created_at: string;
+}
+
+export interface OrganizationMember {
+  id: string;
+  org_id: string;
+  user_id: string;
+  role: OrgMemberRole;
+  invited_by: string | null;
+  invited_at: string;
+  accepted_at: string | null;
+  // joined fields
+  profiles?: Pick<Profile, "display_name" | "avatar_url" | "email"> | null;
+  organizations?: Pick<Organization, "id" | "name" | "slug"> | null;
+}
+
 export interface Profile {
   id: string;
   display_name: string;
@@ -65,6 +147,26 @@ export interface Database {
         Row: AiLog;
         Insert: Partial<AiLog>;
         Update: Partial<AiLog>;
+      };
+      organizations: {
+        Row: Organization;
+        Insert: Partial<Organization>;
+        Update: Partial<Organization>;
+      };
+      organization_members: {
+        Row: OrganizationMember;
+        Insert: Partial<OrganizationMember>;
+        Update: Partial<OrganizationMember>;
+      };
+      competitions: {
+        Row: Competition;
+        Insert: Partial<Competition>;
+        Update: Partial<Competition>;
+      };
+      competition_questions: {
+        Row: CompetitionQuestion;
+        Insert: Partial<CompetitionQuestion>;
+        Update: Partial<CompetitionQuestion>;
       };
     };
     Views: Record<string, never>;
