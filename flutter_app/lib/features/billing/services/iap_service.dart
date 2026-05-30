@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:http/http.dart' as http;
@@ -9,12 +9,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 
 // Product IDs must match exactly what is configured in Google Play Console.
-// Format: quizify_{plan}_{cycle}
+// Format: examsaver_{plan}_{cycle}
 const kIapProductIds = <String>{
-  'quizify_standard_monthly',
-  'quizify_standard_yearly',
-  'quizify_premium_monthly',
-  'quizify_premium_yearly',
+  'examsaver_standard_monthly',
+  'examsaver_standard_yearly',
+  'examsaver_premium_monthly',
+  'examsaver_premium_yearly',
 };
 
 enum PurchaseResultStatus { pending, success, error, canceled }
@@ -85,7 +85,7 @@ class IapService {
     required String plan,
     required String cycle,
   }) async {
-    final productId = 'quizify_${plan}_$cycle';
+    final productId = 'examsaver_${plan}_$cycle';
     final product = _products[productId];
     if (product == null) {
       _resultController.add(PurchaseResult.error('Product $productId not found in Play Store'));
@@ -146,7 +146,7 @@ class IapService {
               purchase.verificationData.serverVerificationData,
           'product_id': purchase.productID,
           // Update this to your production package name before publishing.
-          'package_name': 'com.example.quizify',
+          'package_name': 'com.examsaverapp.app',
         }),
       );
       return res.statusCode == 200;

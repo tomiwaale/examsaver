@@ -2,21 +2,21 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 
-enum QuizifyButtonVariant { primary, outline, ghost, accent }
+enum ExamSaverButtonVariant { primary, outline, ghost, accent }
 
-class QuizifyButton extends StatelessWidget {
+class ExamSaverButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
-  final QuizifyButtonVariant variant;
+  final ExamSaverButtonVariant variant;
   final IconData? icon;
   final bool loading;
   final bool fullWidth;
 
-  const QuizifyButton({
+  const ExamSaverButton({
     super.key,
     required this.label,
     this.onTap,
-    this.variant = QuizifyButtonVariant.primary,
+    this.variant = ExamSaverButtonVariant.primary,
     this.icon,
     this.loading = false,
     this.fullWidth = true,
@@ -31,20 +31,20 @@ class QuizifyButton extends StatelessWidget {
     Border? border;
 
     switch (variant) {
-      case QuizifyButtonVariant.primary:
+      case ExamSaverButtonVariant.primary:
         bgColor = isDisabled ? AppColors.primary.withValues(alpha: 0.4) : AppColors.primary;
         fgColor = Colors.white;
         break;
-      case QuizifyButtonVariant.accent:
+      case ExamSaverButtonVariant.accent:
         bgColor = AppColors.accent;
         fgColor = AppColors.textPrimary;
         break;
-      case QuizifyButtonVariant.outline:
+      case ExamSaverButtonVariant.outline:
         bgColor = Colors.transparent;
         fgColor = AppColors.primary;
         border = Border.all(color: AppColors.primary, width: 1.5);
         break;
-      case QuizifyButtonVariant.ghost:
+      case ExamSaverButtonVariant.ghost:
         bgColor = AppColors.surfaceVariant;
         fgColor = AppColors.textPrimary;
         break;

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../providers/challenge_provider.dart';
 
 class ChallengeSetupScreen extends ConsumerStatefulWidget {
@@ -221,7 +221,7 @@ class _ChallengeSetupScreenState extends ConsumerState<ChallengeSetupScreen> {
             ),
 
             const SizedBox(height: 40),
-            QuizifyButton(
+            ExamSaverButton(
               label: 'Send Challenge ⚡',
               loading: _loading,
               onTap: _send,

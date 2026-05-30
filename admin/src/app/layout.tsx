@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Quizify Admin",
-  description: "Admin dashboard for Quizify",
+  title: "ExamSaver",
+  description: "Turn any document into smart study tools — AI-powered flashcards, quizzes, and summaries.",
 };
 
 export default function RootLayout({

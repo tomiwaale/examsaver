@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../providers/auth_provider.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
@@ -228,14 +228,14 @@ class _PhoneVerificationScreenState
               ),
 
               const SizedBox(height: 32),
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Verify',
                 loading: _loading,
                 onTap: _verify,
               ),
               const SizedBox(height: 20),
               Text(
-                'You can keep using Quizify for now, but we\'ll continue prompting you to verify your number so we can reduce spam and account abuse.',
+                'You can keep using ExamSaver for now, but we\'ll continue prompting you to verify your number so we can reduce spam and account abuse.',
                 style: AppTextStyles.bodySmall
                     .copyWith(color: AppColors.textMuted),
               ),

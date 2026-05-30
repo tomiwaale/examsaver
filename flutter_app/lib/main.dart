@@ -27,7 +27,7 @@ Future<void> main() async {
       anonKey: AppConstants.supabaseAnonKey,
     );
   } catch (e) {
-    debugPrint('[Quizify] Supabase init skipped: $e');
+    debugPrint('[ExamSaver] Supabase init skipped: $e');
   }
 
   // ── Notifications (no-op on web via conditional export) ───────────────────
@@ -35,13 +35,13 @@ Future<void> main() async {
 
   runApp(
     const ProviderScope(
-      child: QuizifyApp(),
+      child: ExamSaverApp(),
     ),
   );
 }
 
-class QuizifyApp extends ConsumerWidget {
-  const QuizifyApp({super.key});
+class ExamSaverApp extends ConsumerWidget {
+  const ExamSaverApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

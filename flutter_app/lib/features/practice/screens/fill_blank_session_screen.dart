@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/study_set_provider.dart';
@@ -328,9 +328,9 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
             ],
             const Spacer(),
             if (!_answered)
-              QuizifyButton(label: 'Check Answer', onTap: _check)
+              ExamSaverButton(label: 'Check Answer', onTap: _check)
             else
-              QuizifyButton(
+              ExamSaverButton(
                 label: _index < widget.items.length - 1 ? 'Next →' : 'Finish',
                 onTap: _next,
               ),

@@ -124,7 +124,7 @@ export default async function OrgMembersPage({
       {isOwner && (
         <div className="card p-6">
           <p className="text-sm text-gray-500">
-            To invite new members, contact Quizify support or ask your platform administrator.
+            To invite new members, contact ExamSaver support or ask your platform administrator.
             Self-serve invites are coming soon.
           </p>
         </div>

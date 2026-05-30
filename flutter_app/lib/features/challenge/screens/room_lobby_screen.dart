@@ -9,7 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../models/quiz_room_models.dart';
 import '../providers/room_provider.dart';
 
@@ -76,8 +76,8 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
   void _share(String code, String shareUrl) {
     SharePlus.instance.share(
       ShareParams(
-        text: 'Join my Quizify room! Code: $code\n$shareUrl',
-        subject: 'Quizify Quiz Challenge',
+        text: 'Join my ExamSaver room! Code: $code\n$shareUrl',
+        subject: 'ExamSaver Quiz Challenge',
       ),
     );
   }
@@ -115,7 +115,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
       );
     }
 
-    final shareUrl = 'https://quizify.app/room/${room.shareToken}';
+    final shareUrl = 'https://examsaverapp.com/room/${room.shareToken}';
     final players = state.sortedPlayers;
     final isHost = room.hostId == _myUserId;
 
@@ -233,7 +233,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
                     child: isHost
-                        ? QuizifyButton(
+                        ? ExamSaverButton(
                             label: _starting
                                 ? 'Generating questions…'
                                 : 'Start Game',

@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../models/challenge_models.dart';
 import '../providers/challenge_provider.dart';
 
@@ -258,20 +258,20 @@ class _InviteBody extends StatelessWidget {
                 color: AppColors.success,
               ),
             if (session.status == 'pending' && !expired) ...[
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Accept Challenge',
                 icon: Icons.bolt_rounded,
                 loading: actionLoading,
                 onTap: onAccept,
               ),
               const SizedBox(height: 12),
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Decline',
-                variant: QuizifyButtonVariant.ghost,
+                variant: ExamSaverButtonVariant.ghost,
                 onTap: actionLoading ? null : onDecline,
               ),
             ] else ...[
-              QuizifyButton(
+              ExamSaverButton(
                 label: session.status == 'active' ? 'Join Live Match' : 'Back',
                 onTap: () {
                   if (session.status == 'active') {

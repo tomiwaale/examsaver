@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 
 class SessionLoadingScaffold extends StatelessWidget {
   final String message;
@@ -66,7 +66,7 @@ class SessionErrorScaffold extends StatelessWidget {
                       .copyWith(color: AppColors.textSecondary),
                   textAlign: TextAlign.center),
               const SizedBox(height: 24),
-              QuizifyButton(label: 'Retry', onTap: onRetry),
+              ExamSaverButton(label: 'Retry', onTap: onRetry),
             ],
           ),
         ),

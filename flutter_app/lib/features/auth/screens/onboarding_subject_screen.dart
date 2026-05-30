@@ -4,7 +4,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 
 class _Subject {
   final String name;
@@ -191,16 +191,16 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: QuizifyButton(
+                    child: ExamSaverButton(
                       label: 'Back',
-                      variant: QuizifyButtonVariant.ghost,
+                      variant: ExamSaverButtonVariant.ghost,
                       onTap: () => context.go(AppRoutes.onboardingGoal),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     flex: 2,
-                    child: QuizifyButton(
+                    child: ExamSaverButton(
                       label: 'Continue →',
                       onTap: _selected.isNotEmpty ? _goToRegister : null,
                     ),

@@ -5,7 +5,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../providers/auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -77,7 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           color: Colors.white, size: 22),
                     ),
                     const SizedBox(width: 10),
-                    Text('Quizify',
+                    Text('ExamSaver',
                         style: AppTextStyles.headingLarge
                             .copyWith(color: AppColors.primary)),
                   ],
@@ -131,7 +131,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                QuizifyButton(
+                ExamSaverButton(
                   label: 'Sign In',
                   loading: _loading,
                   onTap: _login,
@@ -140,7 +140,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('New to Quizify? ',
+                    Text('New to ExamSaver? ',
                         style: AppTextStyles.bodyMedium
                             .copyWith(color: AppColors.textSecondary)),
                     GestureDetector(

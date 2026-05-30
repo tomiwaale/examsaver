@@ -122,7 +122,7 @@ export default function NewOrganizationPage() {
           </label>
           <div className="flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary">
             <span className="px-3 py-2.5 bg-gray-50 text-sm text-gray-500 border-r border-gray-200 select-none">
-              quizify.app/org/
+              examsaver.app/org/
             </span>
             <input
               type="text"
@@ -221,7 +221,7 @@ export default function NewOrganizationPage() {
               className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
             />
             <p className="text-xs text-gray-400 mt-1">
-              If this person already has a Quizify account they will be linked immediately.
+              If this person already has an ExamSaver account they will be linked immediately.
               Otherwise they will receive an invite email to set up their account.
             </p>
           </div>

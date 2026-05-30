@@ -1,7 +1,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'Quizify';
+  static const String appName = 'ExamSaver';
   static const String appTagline = 'Study smarter, not harder.';
 
   // Supabase — replace with your actual project URL and anon key
@@ -30,9 +30,15 @@ class AppConstants {
 
   static const String apiVersion = '/api/v1';
 
+  // Flutterwave — used for web inline checkout (replace with your live public key)
+  static const String flutterwavePublicKey = String.fromEnvironment(
+    'FLUTTERWAVE_PUBLIC_KEY',
+    defaultValue: 'FLWPUBK_TEST-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX-X',
+  );
+
   // Legal — update these to match your deployed admin domain
-  static const String privacyPolicyUrl = 'https://quizify-admin.vercel.app/privacy';
-  static const String termsOfServiceUrl = 'https://quizify-admin.vercel.app/terms';
+  static const String privacyPolicyUrl = 'https://examsaverapp.com/privacy';
+  static const String termsOfServiceUrl = 'https://examsaverapp.com/terms';
 
   // Supabase Storage buckets
   static const String documentsBucket = 'documents';

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/models/subscription_model.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../billing/screens/paywall_screen.dart';
@@ -233,7 +233,7 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
           const SizedBox(height: 28),
 
           // ── Generate button ──────────────────────────────────────────────
-          QuizifyButton(
+          ExamSaverButton(
             label:
                 'Generate ${isFree ? 5 : _count} ${_itemLabel(isFree ? 5 : _count)}',
             onTap: _generate,

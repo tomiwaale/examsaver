@@ -85,7 +85,7 @@ export default function SettingsClient({ initial }: { initial: SettingsInitial }
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Slug</label>
             <div className="flex items-center border border-gray-100 rounded-xl overflow-hidden bg-gray-50">
               <span className="px-3 py-2.5 text-sm text-gray-400 border-r border-gray-100 select-none">
-                quizify.app/org/
+                examsaver.app/org/
               </span>
               <span className="px-3 py-2.5 text-sm text-gray-500 font-mono">{initial.slug}</span>
             </div>

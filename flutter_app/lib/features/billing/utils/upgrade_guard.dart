@@ -1,4 +1,4 @@
-import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
+import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

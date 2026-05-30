@@ -137,7 +137,7 @@ class _CompetitionDetailScreenState
                       if (comp.orgLogoUrl != null) const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          comp.orgName ?? 'Quizify',
+                          comp.orgName ?? 'ExamSaver',
                           style: AppTextStyles.labelMedium,
                         ),
                       ),

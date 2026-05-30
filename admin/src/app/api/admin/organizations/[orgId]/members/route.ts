@@ -80,7 +80,7 @@ export async function POST(
 
   // Invite new user
   const { data: inviteData, error: inviteError } = await supabase.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://admin.quizify.app"}/dashboard/org/${orgId}`,
+    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://admin.examsaver.app"}/dashboard/org/${orgId}`,
     data: { invited_org_id: orgId, invited_role: role },
   });
 

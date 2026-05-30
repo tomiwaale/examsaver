@@ -98,7 +98,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    'Quizify',
+                    'ExamSaver',
                     style: AppTextStyles.displayLarge.copyWith(
                       color: AppColors.primary,
                       fontWeight: FontWeight.w800,

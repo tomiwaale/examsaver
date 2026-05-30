@@ -40,8 +40,8 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     SharePlus.instance.share(
       ShareParams(
         text:
-            'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
-        subject: 'Join me on Quizify',
+            'Study smarter with ExamSaver! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://examsaverapp.com',
+        subject: 'Join me on ExamSaver',
       ),
     );
   }
@@ -514,7 +514,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                             style: AppTextStyles.labelLarge),
                         SizedBox(height: 2),
                         Text(
-                          'See which of your contacts are already on Quizify.',
+                          'See which of your contacts are already on ExamSaver.',
                           style: TextStyle(
                               color: AppColors.textSecondary, fontSize: 12),
                         ),
@@ -559,15 +559,15 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                 const Icon(Icons.people_outline_rounded,
                     color: AppColors.textMuted, size: 48),
                 const SizedBox(height: 12),
-                const Text('None of your contacts are on Quizify yet.',
+                const Text('None of your contacts are on ExamSaver yet.',
                     style: TextStyle(color: AppColors.textSecondary)),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   onPressed: () => SharePlus.instance.share(
                     ShareParams(
                       text:
-                          'Study smarter with Quizify! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://quizify.app',
-                      subject: 'Join me on Quizify',
+                          'Study smarter with ExamSaver! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://examsaverapp.com',
+                      subject: 'Join me on ExamSaver',
                     ),
                   ),
                   icon: const Icon(Icons.share_rounded, size: 18),

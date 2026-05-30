@@ -7,7 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 
@@ -727,11 +727,11 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
             ),
             const SizedBox(height: 14),
           ],
-          QuizifyButton(
+          ExamSaverButton(
             label: 'Done',
             variant: config != null
-                ? QuizifyButtonVariant.outline
-                : QuizifyButtonVariant.primary,
+                ? ExamSaverButtonVariant.outline
+                : ExamSaverButtonVariant.primary,
             onTap: () => Navigator.of(context).pop(),
           ),
         ],

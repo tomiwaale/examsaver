@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
   } else {
     // Invite new user via Supabase magic link
     const { data: inviteData, error: inviteError } = await supabase.auth.admin.inviteUserByEmail(owner_email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://admin.quizify.app"}/dashboard/org/${org.id}`,
+      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://admin.examsaver.app"}/dashboard/org/${org.id}`,
       data: {
         invited_org_id: org.id,
         invited_role: "owner",

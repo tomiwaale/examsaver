@@ -63,7 +63,7 @@ export default async function PendingReviewPage({ searchParams }: Props) {
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <a
-              href="mailto:support@quizify.app"
+              href="mailto:support@examsaver.app"
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-gray-200 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
             >
               <Mail className="w-4 h-4" />
@@ -79,7 +79,7 @@ export default async function PendingReviewPage({ searchParams }: Props) {
         </div>
 
         <p className="text-center text-white/40 text-xs mt-6">
-          Quizify · Organisation Portal
+          ExamSaver · Organisation Portal
         </p>
       </div>
     </div>

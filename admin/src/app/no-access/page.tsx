@@ -12,7 +12,7 @@ export default function NoAccessPage() {
           <h1 className="text-2xl font-bold text-gray-900 mb-2">No access</h1>
           <p className="text-gray-500 text-sm leading-relaxed mb-8">
             Your account isn&apos;t linked to an organisation yet. Register your institution
-            to host quiz competitions on Quizify, or contact us if you were already invited.
+            to host quiz competitions on ExamSaver, or contact us if you were already invited.
           </p>
 
           {/* Primary CTA — register */}
@@ -32,7 +32,7 @@ export default function NoAccessPage() {
               Back to login
             </Link>
             <a
-              href="mailto:support@quizify.app"
+              href="mailto:support@examsaver.app"
               className="flex-1 inline-flex items-center justify-center px-5 py-2.5 border border-gray-200 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
             >
               Contact support

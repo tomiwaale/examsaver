@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../models/challenge_models.dart';
 import '../providers/challenge_provider.dart';
 
@@ -192,13 +192,13 @@ class _PendingBody extends StatelessWidget {
             _PendingStatRow(session: session, secondsLeft: secondsLeft),
             const Spacer(),
             if (session.status == 'active')
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Enter Live Match',
                 icon: Icons.play_arrow_rounded,
                 onTap: () => context.go('/challenge/live/${session.id}'),
               )
             else
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Back to Social',
                 onTap: () => context.go('/social'),
               ),

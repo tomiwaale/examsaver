@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
+import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -258,13 +258,13 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
 
       final dir = await getTemporaryDirectory();
       final file = File(
-          '${dir.path}/quizify_export_${DateTime.now().millisecondsSinceEpoch}.$ext');
+          '${dir.path}/examsaver_export_${DateTime.now().millisecondsSinceEpoch}.$ext');
       await file.writeAsString(content);
 
       if (!mounted) return;
       await Share.shareXFiles(
         [XFile(file.path, mimeType: _selectedFormat == 'csv' ? 'text/csv' : 'application/json')],
-        subject: 'Quizify Study Data Export',
+        subject: 'ExamSaver Study Data Export',
       );
     } catch (e) {
       if (!mounted) return;

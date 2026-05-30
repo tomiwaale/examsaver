@@ -253,7 +253,7 @@ function NameEntryScreen({
           <div className="w-14 h-14 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-3">
             <span className="text-white text-2xl font-extrabold">Q</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-gray-900">Quizify</h1>
+          <h1 className="text-2xl font-extrabold text-gray-900">ExamSaver</h1>
           <p className="text-gray-500 text-sm mt-1">You&apos;ve been invited to a quiz!</p>
         </div>
 
@@ -286,7 +286,7 @@ function NameEntryScreen({
         </button>
 
         <p className="text-center text-xs text-gray-400 mt-4">
-          No account needed · Powered by Quizify
+          No account needed · Powered by ExamSaver
         </p>
       </div>
     </div>
@@ -503,10 +503,10 @@ function ResultsScreen({
       <div className="px-5 pb-8 text-center">
         <p className="text-sm text-gray-500 mb-3">Want to create your own quizzes?</p>
         <a
-          href="https://quizify.app"
+          href="https://examsaver.app"
           className="inline-block bg-primary text-white font-bold px-8 py-3 rounded-xl hover:bg-primary/90 transition"
         >
-          Download Quizify Free
+          Download ExamSaver Free
         </a>
       </div>
     </div>

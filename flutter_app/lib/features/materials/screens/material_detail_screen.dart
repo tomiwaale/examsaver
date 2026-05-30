@@ -239,7 +239,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Nothing is auto-generated after upload. Pick the exact format you want, choose the count, and Quizify will save it for you.',
+                        'Nothing is auto-generated after upload. Pick the exact format you want, choose the count, and ExamSaver will save it for you.',
                         style: AppTextStyles.bodySmall
                             .copyWith(color: AppColors.textSecondary),
                       ),

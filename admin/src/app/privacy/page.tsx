@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Quizify",
-  description: "Learn how Quizify collects, uses, and protects your personal information.",
+  title: "Privacy Policy — ExamSaver",
+  description: "Learn how ExamSaver collects, uses, and protects your personal information.",
 };
 
 const LAST_UPDATED = "April 19, 2026";
-const CONTACT_EMAIL = "privacy@quizify.app";
+const CONTACT_EMAIL = "privacy@examsaverapp.com";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -19,7 +19,7 @@ export default function PrivacyPolicyPage() {
             <div className="w-9 h-9 rounded-xl bg-[#00E5CC] flex items-center justify-center text-[#2D3186] font-bold text-lg select-none">
               Q
             </div>
-            <span className="text-xl font-bold tracking-tight">Quizify</span>
+            <span className="text-xl font-bold tracking-tight">ExamSaver</span>
           </div>
           <Link
             href="/terms"
@@ -45,7 +45,7 @@ export default function PrivacyPolicyPage() {
           {/* Intro */}
           <section>
             <p className="text-base">
-              Quizify (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) is committed to protecting your privacy.
+              ExamSaver (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) is committed to protecting your privacy.
               This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use
               our mobile application and related services (collectively, the &ldquo;Service&rdquo;). Please read this
               policy carefully. If you do not agree with the terms of this policy, please do not use the Service.
@@ -83,7 +83,7 @@ export default function PrivacyPolicyPage() {
               <ul>
                 <li>
                   <strong>Contacts:</strong> If you grant permission, we read phone numbers and email addresses from your device contacts
-                  solely to identify existing Quizify users so you can connect with friends. We transmit only normalised digits
+                  solely to identify existing ExamSaver users so you can connect with friends. We transmit only normalised digits
                   and lowercase email strings — contact names are never sent. We do not store your full contact list on our servers.
                 </li>
                 <li>
@@ -170,7 +170,7 @@ export default function PrivacyPolicyPage() {
             <SubSection title="3.2 Public Profile Information">
               <p>
                 Your username, display name, profile picture, XP level, and streak count are visible to
-                other Quizify users through the leaderboard, social feed, and user search. You may limit
+                other ExamSaver users through the leaderboard, social feed, and user search. You may limit
                 this by adjusting your privacy settings.
               </p>
             </SubSection>
@@ -179,13 +179,13 @@ export default function PrivacyPolicyPage() {
               <p>
                 We may disclose your information if required by law, court order, or governmental authority,
                 or when we believe disclosure is necessary to protect the rights, property, or safety of
-                Quizify, our users, or the public.
+                ExamSaver, our users, or the public.
               </p>
             </SubSection>
 
             <SubSection title="3.4 Business Transfers">
               <p>
-                If Quizify is acquired, merged, or sold, your information may be transferred as part of
+                If ExamSaver is acquired, merged, or sold, your information may be transferred as part of
                 that transaction. We will notify you via email or in-app notice before your data becomes
                 subject to a different privacy policy.
               </p>
@@ -267,7 +267,7 @@ export default function PrivacyPolicyPage() {
           {/* 8 */}
           <Section number="8" title="International Data Transfers">
             <p>
-              Quizify is operated from Nigeria. Our service providers (Supabase, Google Firebase, Railway) may
+              ExamSaver is operated from Nigeria. Our service providers (Supabase, Google Firebase, Railway) may
               store and process your data in data centres located in the United States, European Union, or other
               regions. By using the Service, you consent to the transfer of your information to these regions,
               which may have different data protection laws than your country of residence.
@@ -311,7 +311,7 @@ export default function PrivacyPolicyPage() {
               please contact us:
             </p>
             <div className="mt-4 p-5 bg-[#F0F4F8] rounded-xl text-sm space-y-1">
-              <p className="font-semibold text-[#2D3186]">Quizify</p>
+              <p className="font-semibold text-[#2D3186]">ExamSaver</p>
               <p>
                 Email:{" "}
                 <a href={`mailto:${CONTACT_EMAIL}`} className="text-[#2D3186] underline">
@@ -330,7 +330,7 @@ export default function PrivacyPolicyPage() {
             {" · "}
             <Link href="/terms" className="text-[#2D3186] hover:underline">Terms of Service</Link>
           </p>
-          <p>© {new Date().getFullYear()} Quizify. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} ExamSaver. All rights reserved.</p>
         </footer>
       </main>
     </div>

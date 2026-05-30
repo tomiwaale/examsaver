@@ -5,7 +5,7 @@ import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../social/providers/social_provider.dart';
@@ -172,9 +172,9 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
       await SharePlus.instance.share(
         ShareParams(
           text: inviteCount == 0
-              ? 'Join my Quizify challenge on "$challengeTarget". Code: $code\n$shareUrl'
-              : 'I just opened a Quizify challenge room on "$challengeTarget". Code: $code\n$shareUrl',
-          subject: 'Quizify Quiz Challenge',
+              ? 'Join my ExamSaver challenge on "$challengeTarget". Code: $code\n$shareUrl'
+              : 'I just opened a ExamSaver challenge room on "$challengeTarget". Code: $code\n$shareUrl',
+          subject: 'ExamSaver Quiz Challenge',
         ),
       );
 
@@ -410,7 +410,7 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
               },
             ),
             const SizedBox(height: 32),
-            QuizifyButton(
+            ExamSaverButton(
               label: _selectedInvitees.isEmpty
                   ? 'Create Challenge Room'
                   : 'Create Room & Invite Friends',

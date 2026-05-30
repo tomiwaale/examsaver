@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Quizify",
-  description: "Read the Terms of Service governing your use of the Quizify application.",
+  title: "Terms of Service — ExamSaver",
+  description: "Read the Terms of Service governing your use of the ExamSaver application.",
 };
 
 const LAST_UPDATED = "April 19, 2026";
-const CONTACT_EMAIL = "support@quizify.app";
+const CONTACT_EMAIL = "support@examsaverapp.com";
 
 export default function TermsOfServicePage() {
   return (
@@ -19,7 +19,7 @@ export default function TermsOfServicePage() {
             <div className="w-9 h-9 rounded-xl bg-[#00E5CC] flex items-center justify-center text-[#2D3186] font-bold text-lg select-none">
               Q
             </div>
-            <span className="text-xl font-bold tracking-tight">Quizify</span>
+            <span className="text-xl font-bold tracking-tight">ExamSaver</span>
           </div>
           <Link
             href="/privacy"
@@ -45,9 +45,9 @@ export default function TermsOfServicePage() {
           {/* Intro */}
           <section>
             <p>
-              These Terms of Service (&ldquo;Terms&rdquo;) govern your access to and use of the Quizify mobile
+              These Terms of Service (&ldquo;Terms&rdquo;) govern your access to and use of the ExamSaver mobile
               application, website, and related services (collectively, the &ldquo;Service&rdquo;) provided by
-              Quizify (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;). By creating an account or using the
+              ExamSaver (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;). By creating an account or using the
               Service, you agree to be bound by these Terms. If you do not agree, do not use the Service.
             </p>
           </section>
@@ -62,7 +62,7 @@ export default function TermsOfServicePage() {
               confirm that a parent or legal guardian has reviewed and consented to these Terms on your behalf.
             </p>
             <p>
-              You may not use the Service if you have previously been banned or removed by Quizify, or if
+              You may not use the Service if you have previously been banned or removed by ExamSaver, or if
               applicable law prohibits you from receiving the Service.
             </p>
           </Section>
@@ -95,7 +95,7 @@ export default function TermsOfServicePage() {
               <li>Upload malware, viruses, or any code designed to damage or disrupt systems.</li>
               <li>Circumvent or attempt to circumvent any rate limits, usage quotas, or subscription restrictions.</li>
               <li>Use the Service to generate or disseminate misinformation, spam, or misleading content at scale.</li>
-              <li>Use the Service in any way that could harm Quizify, our users, or third parties.</li>
+              <li>Use the Service in any way that could harm ExamSaver, our users, or third parties.</li>
             </ul>
             <p>
               We reserve the right to investigate violations and take appropriate action, including content removal,
@@ -110,7 +110,7 @@ export default function TermsOfServicePage() {
             <SubSection title="4.1 Your Content">
               <p>
                 You retain ownership of the documents, text, voice recordings, and other materials
-                (&ldquo;User Content&rdquo;) you upload to the Service. By uploading User Content, you grant Quizify a
+                (&ldquo;User Content&rdquo;) you upload to the Service. By uploading User Content, you grant ExamSaver a
                 non-exclusive, worldwide, royalty-free licence to store, process, and display your content solely
                 for the purpose of providing the Service to you.
               </p>
@@ -144,7 +144,7 @@ export default function TermsOfServicePage() {
           <Section number="5" title="Subscriptions and Payments">
             <SubSection title="5.1 Free and Paid Tiers">
               <p>
-                Quizify offers a free tier with limited features and paid subscription tiers (Standard and Premium)
+                ExamSaver offers a free tier with limited features and paid subscription tiers (Standard and Premium)
                 that unlock additional functionality. The features available at each tier are described in the app
                 and may change over time.
               </p>
@@ -183,9 +183,9 @@ export default function TermsOfServicePage() {
           {/* 6 */}
           <Section number="6" title="Intellectual Property">
             <p>
-              The Service, including its design, software, AI models, branding, and all content created by Quizify,
-              is owned by Quizify and protected by copyright, trademark, and other intellectual property laws.
-              These Terms do not grant you any right to use the Quizify name, logo, or branding without our
+              The Service, including its design, software, AI models, branding, and all content created by ExamSaver,
+              is owned by ExamSaver and protected by copyright, trademark, and other intellectual property laws.
+              These Terms do not grant you any right to use the ExamSaver name, logo, or branding without our
               prior written consent.
             </p>
             <p>
@@ -199,14 +199,14 @@ export default function TermsOfServicePage() {
           {/* 7 */}
           <Section number="7" title="Social Features and Community Standards">
             <p>
-              Quizify includes social features such as following other users, shared leaderboards, multiplayer
+              ExamSaver includes social features such as following other users, shared leaderboards, multiplayer
               challenges, and public competitions. When using these features:
             </p>
             <ul>
               <li>Treat other users with respect. Harassment, hate speech, or abusive behaviour will result in account suspension.</li>
               <li>Do not cheat in challenges or competitions (e.g., using answer-lookup tools, colluding with opponents).</li>
               <li>Do not share another user&apos;s personal information without their consent.</li>
-              <li>Study sets you choose to share publicly may be viewed and used by other Quizify users.</li>
+              <li>Study sets you choose to share publicly may be viewed and used by other ExamSaver users.</li>
             </ul>
           </Section>
 
@@ -272,7 +272,7 @@ export default function TermsOfServicePage() {
           {/* 12 */}
           <Section number="12" title="Indemnification">
             <p>
-              You agree to indemnify, defend, and hold harmless Quizify and its officers, employees, and agents
+              You agree to indemnify, defend, and hold harmless ExamSaver and its officers, employees, and agents
               from and against any claims, liabilities, damages, losses, and expenses (including reasonable legal
               fees) arising out of or in any way connected with: (a) your access to or use of the Service;
               (b) your User Content; (c) your violation of these Terms; or (d) your violation of any third-party
@@ -290,7 +290,7 @@ export default function TermsOfServicePage() {
                 initiated from Profile → Settings, or by contacting support.
               </p>
             </SubSection>
-            <SubSection title="13.2 By Quizify">
+            <SubSection title="13.2 By ExamSaver">
               <p>
                 We may suspend or terminate your account, with or without notice, if you violate these Terms,
                 engage in fraudulent activity, or if we are required to do so by law. Upon termination, your
@@ -335,7 +335,7 @@ export default function TermsOfServicePage() {
               Questions about these Terms? Contact us:
             </p>
             <div className="mt-4 p-5 bg-[#F0F4F8] rounded-xl text-sm space-y-1">
-              <p className="font-semibold text-[#2D3186]">Quizify Support</p>
+              <p className="font-semibold text-[#2D3186]">ExamSaver Support</p>
               <p>
                 Email:{" "}
                 <a href={`mailto:${CONTACT_EMAIL}`} className="text-[#2D3186] underline">
@@ -354,7 +354,7 @@ export default function TermsOfServicePage() {
             {" · "}
             <Link href="/terms" className="text-[#2D3186] hover:underline">Terms of Service</Link>
           </p>
-          <p>© {new Date().getFullYear()} Quizify. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} ExamSaver. All rights reserved.</p>
         </footer>
       </main>
     </div>

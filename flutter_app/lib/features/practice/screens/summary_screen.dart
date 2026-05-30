@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../providers/study_set_provider.dart';
@@ -133,16 +133,16 @@ class _SummaryBody extends ConsumerWidget {
               child: Column(
                 children: [
                   if (canShare) ...[
-                    QuizifyButton(
+                    ExamSaverButton(
                       label: 'Share Summary',
                       icon: Icons.share_rounded,
                       onTap: () => _share(context, ref),
                     ),
                     const SizedBox(height: 12),
                   ],
-                  QuizifyButton(
+                  ExamSaverButton(
                     label: 'Done',
-                    variant: QuizifyButtonVariant.outline,
+                    variant: ExamSaverButtonVariant.outline,
                     onTap: () => Navigator.of(context).pop(),
                   ),
                 ],

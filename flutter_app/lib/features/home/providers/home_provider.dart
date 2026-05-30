@@ -57,7 +57,7 @@ class HomeMission {
             ? 'We\'re still preparing your material for practice.'
             : '$materialTitle is still processing. Check in and you can start as soon as it finishes.',
         HomeMissionAction.uploadMaterial =>
-          'Add a PDF, image, or note so Quizify can build your first daily study session.',
+          'Add a PDF, image, or note so ExamSaver can build your first daily study session.',
       };
 
   String get ctaLabel => switch (action) {

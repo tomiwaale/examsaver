@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/study_set_provider.dart';
@@ -407,7 +407,7 @@ class _McqSessionState extends State<_McqSession> {
                   ),
                 ),
               ],
-              QuizifyButton(
+              ExamSaverButton(
                 label: _qIndex < widget.questions.length - 1
                     ? 'Next Question →'
                     : 'See Results',

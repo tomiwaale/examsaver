@@ -49,8 +49,8 @@ class NotificationService {
   static void Function(String route)? _routeHandler;
   static String? _pendingRoute;
 
-  static const _channelId = 'quizify_notifications';
-  static const _channelName = 'Quizify Notifications';
+  static const _channelId = 'examsaver_notifications';
+  static const _channelName = 'ExamSaver Notifications';
   static const _channelDesc =
       'Study reminders, streak alerts, and friend activity';
 

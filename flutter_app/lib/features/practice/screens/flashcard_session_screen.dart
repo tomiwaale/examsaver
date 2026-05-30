@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/study_set_provider.dart';
@@ -201,7 +201,7 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Back to Practice',
                 onTap: () => Navigator.of(context).pop(),
               ),
@@ -620,7 +620,7 @@ class _FlashcardSessionState extends State<_FlashcardSession>
                 ],
               ),
             ] else ...[
-              QuizifyButton(
+              ExamSaverButton(
                 label: _submittingRating ? 'Saving…' : 'Flip Card',
                 onTap: _submittingRating ? null : _flip,
               ),

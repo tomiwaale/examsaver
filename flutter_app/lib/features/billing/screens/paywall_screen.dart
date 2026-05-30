@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+
+import '../services/flutterwave_web_service_stub.dart'
+    if (dart.library.html) '../services/flutterwave_web_service.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
@@ -95,7 +99,7 @@ extension UpgradeReasonX on UpgradeReason {
       case UpgradeReason.streakFreezeLocked:
         return "Don't lose your streak. Freeze it and come back tomorrow.";
       case UpgradeReason.generic:
-        return 'Get more out of Quizify with a paid plan.';
+        return 'Get more out of ExamSaver with a paid plan.';
     }
   }
 
@@ -145,7 +149,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       _selectedPlan = PlanTier.premium;
     }
 
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       // Pre-load Play Store products so the purchase sheet opens immediately.
       ref.read(iapInitProvider.future);
 
@@ -257,7 +261,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
               // ── Fine print ──────────────────────────────────────────────
               Text(
                 'Cancel anytime. Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'}. '
-                '${Platform.isAndroid ? 'Managed by Google Play.' : 'Secured by Flutterwave.'}',
+                '${!kIsWeb && Platform.isAndroid ? 'Managed by Google Play.' : 'Secured by Flutterwave.'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 11,
@@ -278,11 +282,89 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
   Future<void> _handleUpgrade() async {
     if (_isLoading) return;
-    if (Platform.isAndroid) {
+    if (kIsWeb) {
+      await _handleFlutterwaveInline();
+    } else if (Platform.isAndroid) {
       await _handlePlayBilling();
     } else {
       await _handleFlutterwaveCheckout();
     }
+  }
+
+  // ── Flutterwave Inline (Web) ───────────────────────────────────────────────
+  Future<void> _handleFlutterwaveInline() async {
+    final authUser = Supabase.instance.client.auth.currentUser;
+    final session = Supabase.instance.client.auth.currentSession;
+    if (authUser == null || session == null) return;
+
+    setState(() => _isLoading = true);
+
+    final planKey = _selectedPlan == PlanTier.premium ? 'premium' : 'standard';
+    final sub = ref.read(subscriptionProvider);
+    final currency = sub.billingCurrency;
+    final amount = _webAmount(planKey, _billingCycle, currency);
+    final txRef = 'examsaver-web-${DateTime.now().millisecondsSinceEpoch}';
+    final userName =
+        authUser.userMetadata?['display_name'] as String? ?? authUser.email ?? 'ExamSaver User';
+
+    try {
+      final result = await openFlutterwaveInline(
+        txRef: txRef,
+        amount: amount,
+        currency: currency,
+        plan: planKey,
+        billingCycle: _billingCycle,
+        userId: authUser.id,
+        userEmail: authUser.email ?? '',
+        userName: userName,
+      );
+
+      if (!mounted) return;
+
+      switch (result.status) {
+        case FwResult.success:
+          final ok =
+              await verifyFlutterwavePayment(result.txRef!, result.transactionId!);
+          if (ok) {
+            await ref.read(subscriptionProvider.notifier).refreshAfterPayment();
+            if (mounted) {
+              Navigator.of(context).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Subscription activated!'),
+                  backgroundColor: AppColors.success,
+                ),
+              );
+            }
+          } else {
+            _showError(
+                'Payment received but verification failed. Contact support if charged.');
+          }
+        case FwResult.canceled:
+          break;
+        case FwResult.error:
+          _showError(result.error ?? 'Payment failed');
+      }
+    } catch (e) {
+      _showError('Something went wrong: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  static double _webAmount(String plan, String cycle, String currency) {
+    const amounts = {
+      'standard': {
+        'monthly': {'NGN': 3500.0, 'USD': 6.99, 'GBP': 5.49},
+        'yearly': {'NGN': 28000.0, 'USD': 56.04, 'GBP': 45.96},
+      },
+      'premium': {
+        'monthly': {'NGN': 6500.0, 'USD': 14.99, 'GBP': 11.99},
+        'yearly': {'NGN': 52000.0, 'USD': 120.00, 'GBP': 99.96},
+      },
+    };
+    final cycleMap = amounts[plan]![cycle]!;
+    return cycleMap.containsKey(currency) ? cycleMap[currency]! : cycleMap['USD']!;
   }
 
   // ── Google Play Billing (Android) ──────────────────────────────────────────

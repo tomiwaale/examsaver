@@ -1,6 +1,6 @@
 {
-    "name": "quizify",
-    "short_name": "quizify",
+    "name": "ExamSaver",
+    "short_name": "ExamSaver",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

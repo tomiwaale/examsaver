@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../models/quiz_room_models.dart';
 import '../providers/room_provider.dart';
 
@@ -135,7 +135,7 @@ class _RoomResultsScreenState extends ConsumerState<RoomResultsScreen> {
           // Done button
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-            child: QuizifyButton(
+            child: ExamSaverButton(
               label: 'Done',
               onTap: () => context.go('/home'),
             ),

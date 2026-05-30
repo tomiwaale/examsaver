@@ -70,7 +70,7 @@ export default function OrgShell({ org, memberRole, children }: Props) {
           )}
           <div className="min-w-0">
             <span className="block text-white font-bold text-base leading-none truncate">{org.name}</span>
-            <span className="block text-white/50 text-xs mt-0.5">via Quizify</span>
+            <span className="block text-white/50 text-xs mt-0.5">via ExamSaver</span>
           </div>
         </div>
         {sidebarOpen && (

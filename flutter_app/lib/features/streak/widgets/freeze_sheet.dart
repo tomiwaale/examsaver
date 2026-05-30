@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/freeze_provider.dart';
 
@@ -379,7 +379,7 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
 
   Widget _buildAction(FreezeState freeze) {
     if (freeze.isLocked) {
-      return QuizifyButton(
+      return ExamSaverButton(
         label: 'Upgrade to Unlock Freezes',
         icon: Icons.workspace_premium,
         onTap: () async {
@@ -389,17 +389,17 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
     }
 
     if (freeze.isFrozenToday) {
-      return QuizifyButton(
+      return ExamSaverButton(
         label: 'Got it',
-        variant: QuizifyButtonVariant.outline,
+        variant: ExamSaverButtonVariant.outline,
         onTap: () => Navigator.of(context).pop(),
       );
     }
 
     if (!freeze.hasFreeze) {
-      return QuizifyButton(
+      return ExamSaverButton(
         label: 'Close',
-        variant: QuizifyButtonVariant.outline,
+        variant: ExamSaverButtonVariant.outline,
         onTap: () => Navigator.of(context).pop(),
       );
     }
@@ -407,7 +407,7 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
     // Can activate
     return Column(
       children: [
-        QuizifyButton(
+        ExamSaverButton(
           label: _streakAtRisk
               ? 'Protect My Streak Now'
               : 'Activate Freeze for Today',

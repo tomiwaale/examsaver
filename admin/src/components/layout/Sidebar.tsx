@@ -59,7 +59,7 @@ export default function Sidebar({ open, onClose }: Props) {
             <BookOpen className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <span className="text-white font-bold text-lg leading-none">Quizify</span>
+            <span className="text-white font-bold text-lg leading-none">ExamSaver</span>
             <span className="block text-white/50 text-xs mt-0.5">Admin Portal</span>
           </div>
         </div>

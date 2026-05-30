@@ -30,7 +30,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
 
-  // Account fields (new users who don't have a Quizify account yet)
+  // Account fields (new users who don't have an ExamSaver account yet)
   const [account, setAccount] = useState({ email: "", password: "", displayName: "" });
 
   // Org fields
@@ -107,7 +107,7 @@ export default function RegisterPage() {
             <BookOpen className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-3xl font-bold text-white">Register your institution</h1>
-          <p className="text-white/60 mt-1">Host quiz competitions on Quizify</p>
+          <p className="text-white/60 mt-1">Host quiz competitions on ExamSaver</p>
         </div>
 
         {/* Progress indicator */}
@@ -235,7 +235,7 @@ export default function RegisterPage() {
                 </label>
                 <div className="flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary">
                   <span className="px-3 py-2.5 bg-gray-50 text-sm text-gray-500 border-r border-gray-200 select-none">
-                    quizify.app/org/
+                    examsaver.app/org/
                   </span>
                   <input
                     type="text"
@@ -324,7 +324,7 @@ export default function RegisterPage() {
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                  placeholder="Tell us a bit about your organisation and what you plan to use Quizify for…"
+                  placeholder="Tell us a bit about your organisation and what you plan to use ExamSaver for…"
                   rows={3}
                   maxLength={500}
                   className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
@@ -360,7 +360,7 @@ export default function RegisterPage() {
         </div>
 
         <p className="text-center text-white/40 text-xs mt-6">
-          By registering you agree to Quizify&apos;s Terms of Service and Usage Policy.
+          By registering you agree to ExamSaver&apos;s Terms of Service and Usage Policy.
         </p>
       </div>
     </div>

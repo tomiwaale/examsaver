@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../providers/social_provider.dart';
 import '../providers/user_profile_provider.dart';
 import '../../challenge/widgets/challenge_entry_sheet.dart';
@@ -233,20 +233,20 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                 Row(
                   children: [
                     Expanded(
-                      child: QuizifyButton(
+                      child: ExamSaverButton(
                         label: _isFollowing ? 'Following' : 'Follow',
                         variant: _isFollowing
-                            ? QuizifyButtonVariant.ghost
-                            : QuizifyButtonVariant.primary,
+                            ? ExamSaverButtonVariant.ghost
+                            : ExamSaverButtonVariant.primary,
                         loading: _inProgress,
                         onTap: _inProgress ? null : _toggleFollow,
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: QuizifyButton(
+                      child: ExamSaverButton(
                         label: 'Challenge',
-                        variant: QuizifyButtonVariant.outline,
+                        variant: ExamSaverButtonVariant.outline,
                         icon: Icons.sports_esports_rounded,
                         onTap: () => _showChallengeModeSheet(
                           context,

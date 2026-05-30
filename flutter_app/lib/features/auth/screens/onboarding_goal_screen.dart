@@ -4,7 +4,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 
 class _GoalOption {
   final String title;
@@ -161,7 +161,7 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              QuizifyButton(
+              ExamSaverButton(
                 label: 'Continue →',
                 onTap: _selected >= 0
                     ? () => context.go(AppRoutes.onboardingSubject)

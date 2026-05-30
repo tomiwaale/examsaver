@@ -63,7 +63,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'Quizify',
+                          'ExamSaver',
                           style: AppTextStyles.headingSmall
                               .copyWith(color: AppColors.primary),
                         ),

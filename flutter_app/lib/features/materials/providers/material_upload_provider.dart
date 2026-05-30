@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io'
-    if (dart.library.html) 'package:quizify/core/stubs/io_stub.dart';
+    if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;

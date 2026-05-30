@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/dashboard": {
     title: "Overview",
-    subtitle: "Welcome back — here's what's happening on Quizify",
+    subtitle: "Welcome back — here's what's happening on ExamSaver",
   },
   "/dashboard/users": {
     title: "User Management",
@@ -36,7 +36,7 @@ interface Props {
 
 export default function Header({ onMenuClick }: Props) {
   const pathname = usePathname();
-  const page = pageTitles[pathname] ?? { title: "Quizify Admin", subtitle: "" };
+  const page = pageTitles[pathname] ?? { title: "ExamSaver Admin", subtitle: "" };
 
   return (
     <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-gray-100 px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-3">

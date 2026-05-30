@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../shared/widgets/quizify_button.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../models/challenge_models.dart';
 import '../providers/challenge_provider.dart';
 
@@ -183,7 +183,7 @@ class _ChallengeResultsScreenState
                       ],
                     ),
                     const SizedBox(height: 18),
-                    QuizifyButton(
+                    ExamSaverButton(
                       label: 'Rematch',
                       icon: Icons.replay_rounded,
                       onTap: () {
@@ -199,9 +199,9 @@ class _ChallengeResultsScreenState
                       },
                     ),
                     const SizedBox(height: 12),
-                    QuizifyButton(
+                    ExamSaverButton(
                       label: 'Done',
-                      variant: QuizifyButtonVariant.ghost,
+                      variant: ExamSaverButtonVariant.ghost,
                       onTap: () => context.go('/social'),
                     ),
                     const SizedBox(height: 20),

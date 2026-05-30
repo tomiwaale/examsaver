@@ -332,7 +332,7 @@ export default function UsersTable({ initialUsers }: Props) {
             Ban {banModal.display_name}?
           </h3>
           <p className="text-sm text-gray-500 mb-5">
-            This will prevent the user from accessing Quizify. You can unban them at any time.
+            This will prevent the user from accessing ExamSaver. You can unban them at any time.
           </p>
           <textarea
             value={banReason}

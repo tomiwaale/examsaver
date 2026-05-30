@@ -1,4 +1,4 @@
-package com.example.quizify
+package com.examsaverapp.app
 
 import io.flutter.embedding.android.FlutterActivity
 
