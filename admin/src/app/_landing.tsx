@@ -227,14 +227,14 @@ export default function LandingPageContent() {
                 <Play /> See what it does
               </a>
             </div>
-            <div className="store-row reveal" data-delay="4">
+            {/* <div className="store-row reveal" data-delay="4">
               <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
                 <Image src="/playstore.png" alt="Get it on Google Play" width={160} height={52} />
               </a>
               <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
                 <Image src="/app_store.png" alt="Download on the App Store" width={160} height={52} />
               </a>
-            </div>
+            </div> */}
             <div className="hero-meta reveal" data-delay="5">
               <span className="avatars"><span /><span /><span /><span /></span>
               <span className="stars"><Star /><Star /><Star /><Star /><Star /></span>
@@ -606,14 +606,14 @@ export default function LandingPageContent() {
             <div className="cta-actions">
               <a href={APP_URL} target="_blank" rel="noopener noreferrer" className="btn btn-mint"><Rocket /> Open the web app</a>
             </div>
-            <div className="cta-stores">
+            {/* <div className="cta-stores">
               <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
                 <Image src="/playstore.png" alt="Get it on Google Play" width={160} height={52} />
               </a>
               <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
                 <Image src="/app_store.png" alt="Download on the App Store" width={160} height={52} />
               </a>
-            </div>
+            </div> */}
           </div>
         </div>
       </section>
