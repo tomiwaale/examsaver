@@ -101,6 +101,9 @@ html { scroll-behavior: smooth; }
 .lp .store-badge svg { width: 26px; height: 26px; flex: none; }
 .lp .store-badge .sb-small { font-size: 11px; color: var(--t-on-dark-soft); letter-spacing: .04em; line-height: 1; }
 .lp .store-badge .sb-big { font-size: 17px; font-weight: 700; color: #fff; line-height: 1.2; font-family: "Bricolage Grotesque", sans-serif; }
+.lp .store-badge-img { display: inline-flex; transition: transform .35s var(--ease), opacity .25s; }
+.lp .store-badge-img:hover { transform: translateY(-3px); opacity: .88; }
+.lp .store-badge-img img { width: 160px; height: 52px; object-fit: contain; display: block; }
 
 /* ============================================================
    NAV

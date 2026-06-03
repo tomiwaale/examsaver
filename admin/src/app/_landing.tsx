@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   Rocket, Play, Star, Check, Sparkles, TrendingUp, FileText,
   Layers, CircleCheckBig, AlignLeft, MousePointerClick, RotateCcw,
   ChevronLeft, ChevronRight, Zap, Swords, Trophy, Mic,
-  HeartPulse, Scale, Languages, Cpu, X, RefreshCw, Plus, Apple,
+  HeartPulse, Scale, Languages, Cpu, X, RefreshCw, Plus,
 } from "lucide-react";
 
-const APP_URL = "https://examsaver.netlify.app/";
+const APP_URL = "https://app.examsaverapp.com";
 const PLAY_STORE_URL = "https://play.google.com/store";
 const APP_STORE_URL = "https://apps.apple.com";
 
@@ -227,11 +228,11 @@ export default function LandingPageContent() {
               </a>
             </div>
             <div className="store-row reveal" data-delay="4">
-              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge">
-                <Play /><span><span className="sb-small">Get it on</span><span className="sb-big">Google Play</span></span>
+              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
+                <Image src="/playstore.png" alt="Get it on Google Play" width={160} height={52} />
               </a>
-              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge">
-                <Apple /><span><span className="sb-small">Download on the</span><span className="sb-big">App Store</span></span>
+              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
+                <Image src="/app_store.png" alt="Download on the App Store" width={160} height={52} />
               </a>
             </div>
             <div className="hero-meta reveal" data-delay="5">
@@ -606,11 +607,11 @@ export default function LandingPageContent() {
               <a href={APP_URL} target="_blank" rel="noopener noreferrer" className="btn btn-mint"><Rocket /> Open the web app</a>
             </div>
             <div className="cta-stores">
-              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge">
-                <Play /><span><span className="sb-small">Get it on</span><span className="sb-big">Google Play</span></span>
+              <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
+                <Image src="/playstore.png" alt="Get it on Google Play" width={160} height={52} />
               </a>
-              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge">
-                <Apple /><span><span className="sb-small">Download on the</span><span className="sb-big">App Store</span></span>
+              <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="store-badge-img">
+                <Image src="/app_store.png" alt="Download on the App Store" width={160} height={52} />
               </a>
             </div>
           </div>
