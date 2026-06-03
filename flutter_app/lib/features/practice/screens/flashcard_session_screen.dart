@@ -8,6 +8,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -215,7 +216,7 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
 
 // ── Session widget ────────────────────────────────────────────────────────────
 
-class _FlashcardSession extends StatefulWidget {
+class _FlashcardSession extends ConsumerStatefulWidget {
   final FlashcardSession session;
   final GenerateParams params;
 
@@ -225,10 +226,10 @@ class _FlashcardSession extends StatefulWidget {
   });
 
   @override
-  State<_FlashcardSession> createState() => _FlashcardSessionState();
+  ConsumerState<_FlashcardSession> createState() => _FlashcardSessionState();
 }
 
-class _FlashcardSessionState extends State<_FlashcardSession>
+class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
     with SingleTickerProviderStateMixin {
   late final List<FlashcardCard> _deck;
   int _index = 0;
@@ -360,6 +361,7 @@ class _FlashcardSessionState extends State<_FlashcardSession>
               oldStreak: _streakBefore,
               newStreak: streakNow,
             );
+            if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
           }
         } catch (_) {}
 

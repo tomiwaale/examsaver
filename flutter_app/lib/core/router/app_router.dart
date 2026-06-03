@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/services/engagement_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../features/auth/providers/auth_provider.dart';
 
 import '../../features/auth/screens/splash_screen.dart';
+import '../../features/auth/screens/first_run_screen.dart';
 import '../../features/auth/screens/onboarding_goal_screen.dart';
 import '../../features/auth/screens/onboarding_subject_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
@@ -32,12 +34,12 @@ import '../../features/practice/providers/study_set_provider.dart';
 import '../../features/chat/screens/chat_screen.dart';
 import '../../features/social/screens/social_screen.dart';
 import '../../features/social/screens/user_profile_screen.dart';
+import '../../features/achievements/screens/achievements_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/settings_screen.dart';
 import '../../features/analytics/screens/analytics_screen.dart';
 import '../../features/export/screens/export_screen.dart';
 import '../../features/competitions/models/competition_models.dart';
-import '../../features/competitions/screens/competitions_screen.dart';
 import '../../features/competitions/screens/competition_detail_screen.dart';
 import '../../features/competitions/screens/competition_live_screen.dart';
 import '../../features/competitions/screens/competition_results_screen.dart';
@@ -55,6 +57,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
 
   final router = GoRouter(
+    navigatorKey: NotificationService.navigatorKey,
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: true,
     refreshListenable: authListenable,
@@ -82,6 +85,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.splash,
         builder: (context, state) => const SplashScreen(),
+      ),
+
+      // First-run experience (post-registration)
+      GoRoute(
+        path: AppRoutes.firstRun,
+        builder: (context, state) => const FirstRunScreen(),
       ),
 
       // Onboarding
@@ -191,10 +200,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
-            path: AppRoutes.competitions,
-            builder: (context, state) => const CompetitionsScreen(),
-          ),
-          GoRoute(
             path: AppRoutes.profile,
             builder: (context, state) => const ProfileScreen(),
             routes: [
@@ -209,6 +214,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'export',
                 builder: (context, state) => const ExportScreen(),
+              ),
+              GoRoute(
+                path: 'achievements',
+                builder: (context, state) => const AchievementsScreen(),
               ),
             ],
           ),
@@ -340,6 +349,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 class AppRoutes {
   AppRoutes._();
   static const splash = '/';
+  static const firstRun = '/first-run';
   static const onboardingGoal = '/onboarding/goal';
   static const onboardingSubject = '/onboarding/subject';
   static const login = '/login';
@@ -352,6 +362,7 @@ class AppRoutes {
   static const profile = '/profile';
   static const analytics = '/profile/analytics';
   static const export = '/profile/export';
+  static const achievements = '/profile/achievements';
   static const chat = '/chat/:materialId';
   static const challengeSetup = '/challenge/setup';
   static const challengeInvite = '/challenge/invite/:sessionId';

@@ -43,7 +43,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (!mounted) return;
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {
-      context.go(AppRoutes.home);
+      final hasCompletedFirstRun = await OnboardingService.hasCompletedFirstRun();
+      if (!mounted) return;
+      context.go(hasCompletedFirstRun ? AppRoutes.home : AppRoutes.firstRun);
       return;
     }
 
@@ -77,10 +79,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 80,
-                    height: 80,
                     decoration: BoxDecoration(
-                      color: AppColors.primary,
                       borderRadius: BorderRadius.circular(22),
                       boxShadow: [
                         BoxShadow(
@@ -90,10 +89,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                         ),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.bolt_rounded,
-                      color: Colors.white,
-                      size: 44,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: Image.asset(
+                        'assets/images/app-icon-1024.png',
+                        width: 80,
+                        height: 80,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),

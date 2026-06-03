@@ -83,6 +83,7 @@ dev_dependencies:
   freezed: ^2.5.2
   json_serializable: ^6.8.0
   hive_generator: ^2.0.1
+  flutter_launcher_icons: ^0.14.3
 
 flutter:
   uses-material-design: true
@@ -104,3 +105,14 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/fonts/
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/app-icon-1024.png"
+  min_sdk_android: 21
+  web:
+    generate: true
+    image_path: "assets/images/app-icon-1024.png"
+    background_color: "#2D3186"
+    theme_color: "#2D3186"

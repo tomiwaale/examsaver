@@ -613,12 +613,21 @@ Future<void> _showChallengeInviteBanner(
   }
 
   final challengerName = session.challengerName ?? 'Someone';
-  NotificationService.showInAppBanner(
-    title: '$challengerName challenged you',
+  final capturedId = session.id;
+  NotificationService.showInviteDialog(
+    title: '$challengerName challenged you!',
     body:
         '${session.questionCount} questions on ${session.displayTopic} · ${session.timePerQuestion}s each',
-    route: '/challenge/invite/${session.id}',
+    acceptLabel: 'Accept Challenge',
+    declineLabel: 'Decline',
     icon: Icons.bolt_rounded,
+    onAccept: () => NotificationService.navigate('/challenge/invite/$capturedId'),
+    onDecline: () async {
+      await client
+          .from('challenge_sessions')
+          .update({'status': 'declined'})
+          .eq('id', capturedId);
+    },
   );
 }
 

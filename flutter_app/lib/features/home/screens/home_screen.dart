@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shimmer/shimmer.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../exam/providers/exam_countdown_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
+import '../../social/providers/social_provider.dart';
 import '../providers/home_provider.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -37,8 +40,21 @@ class HomeScreen extends ConsumerWidget {
         child: const Icon(Icons.add_rounded),
       ),
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () async {
+            ref.invalidate(homeStatsProvider);
+            ref.invalidate(materialsProvider);
+            try {
+              await Future.wait([
+                ref.read(homeStatsProvider.future),
+                ref.read(materialsProvider.future),
+              ]);
+            } catch (_) {}
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
             SliverToBoxAdapter(
               child: Padding(
                 padding:
@@ -48,17 +64,12 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.bolt_rounded,
-                            color: Colors.white,
-                            size: 18,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.asset(
+                            'assets/images/app-icon-1024.png',
+                            width: 32,
+                            height: 32,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -74,7 +85,10 @@ class HomeScreen extends ConsumerWidget {
                         Icons.notifications_outlined,
                         color: AppColors.textPrimary,
                       ),
-                      onPressed: () {},
+                      onPressed: () {
+                        ref.read(socialOpenTabProvider.notifier).state = 3;
+                        context.go(AppRoutes.social);
+                      },
                     ),
                   ],
                 ),
@@ -133,6 +147,25 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 28)),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: ref.watch(nearestExamProvider).when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, __) => const SizedBox.shrink(),
+                  data: (exam) => exam == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(bottom: 28),
+                          child: _ExamCountdownCard(
+                            countdown: exam,
+                            onTap: () =>
+                                context.push('/materials/${exam.material.id}'),
+                          ),
+                        ),
+                ),
+              ),
+            ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -249,6 +282,7 @@ class HomeScreen extends ConsumerWidget {
             ],
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
+        ),
         ),
       ),
     );
@@ -925,11 +959,15 @@ class _MissionSkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 220,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+    return Shimmer.fromColors(
+      baseColor: AppColors.surfaceVariant,
+      highlightColor: Colors.white,
+      child: Container(
+        height: 220,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+        ),
       ),
     );
   }
@@ -985,14 +1023,18 @@ class _StatsRowSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
-      children: [
-        Expanded(child: _SkeletonTile()),
-        SizedBox(width: 12),
-        Expanded(child: _SkeletonTile()),
-        SizedBox(width: 12),
-        Expanded(child: _SkeletonTile()),
-      ],
+    return Shimmer.fromColors(
+      baseColor: AppColors.surfaceVariant,
+      highlightColor: Colors.white,
+      child: const Row(
+        children: [
+          Expanded(child: _SkeletonTile()),
+          SizedBox(width: 12),
+          Expanded(child: _SkeletonTile()),
+          SizedBox(width: 12),
+          Expanded(child: _SkeletonTile()),
+        ],
+      ),
     );
   }
 }
@@ -1017,12 +1059,16 @@ class _SectionSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
-      children: [
-        _SkeletonRow(),
-        SizedBox(height: 10),
-        _SkeletonRow(),
-      ],
+    return Shimmer.fromColors(
+      baseColor: AppColors.surfaceVariant,
+      highlightColor: Colors.white,
+      child: const Column(
+        children: [
+          _SkeletonRow(),
+          SizedBox(height: 10),
+          _SkeletonRow(),
+        ],
+      ),
     );
   }
 }
@@ -1103,6 +1149,130 @@ class _GetStartedCard extends StatelessWidget {
                   fontSize: 15,
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExamCountdownCard extends StatelessWidget {
+  final ExamCountdown countdown;
+  final VoidCallback onTap;
+
+  const _ExamCountdownCard({
+    required this.countdown,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accentColor;
+    if (countdown.isToday) {
+      accentColor = AppColors.error;
+    } else if (countdown.isUrgent) {
+      accentColor = AppColors.error;
+    } else if (countdown.isSoon) {
+      accentColor = AppColors.warning;
+    } else {
+      accentColor = AppColors.info;
+    }
+
+    final String countdownLabel;
+    if (countdown.isToday) {
+      countdownLabel = 'Today!';
+    } else {
+      countdownLabel = '${countdown.daysLeft}';
+    }
+
+    final String countdownUnit = countdown.isToday ? '' : 'days left';
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accentColor.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Countdown circle
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    countdownLabel,
+                    style: AppTextStyles.headingSmall.copyWith(
+                      color: accentColor,
+                      fontSize: countdown.isToday ? 16 : 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (countdownUnit.isNotEmpty)
+                    Text(
+                      countdownUnit,
+                      style: AppTextStyles.caption.copyWith(
+                        color: accentColor,
+                        fontSize: 9,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'UPCOMING EXAM',
+                    style: AppTextStyles.overline,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    countdown.material.title,
+                    style: AppTextStyles.headingSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  if (countdown.dailyQuota > 0)
+                    Text(
+                      'Review ${countdown.dailyQuota} ${countdown.dailyQuota == 1 ? 'card' : 'cards'}/day to be ready',
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: AppColors.textSecondary),
+                    )
+                  else if (countdown.isToday)
+                    Text(
+                      'Exam day — good luck!',
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: accentColor),
+                    )
+                  else
+                    Text(
+                      'Tap to start studying',
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: accentColor.withValues(alpha: 0.6),
+              size: 20,
             ),
           ],
         ),

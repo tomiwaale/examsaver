@@ -4,8 +4,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/material_model.dart';
+import '../models/subject_model.dart';
+import '../providers/mastery_provider.dart';
 import '../providers/material_delete_provider.dart';
 import '../providers/materials_provider.dart';
+import '../providers/subjects_provider.dart';
 
 class MaterialsScreen extends ConsumerStatefulWidget {
   const MaterialsScreen({super.key});
@@ -17,6 +20,7 @@ class MaterialsScreen extends ConsumerStatefulWidget {
 class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   final _searchController = TextEditingController();
   String _query = '';
+  String? _selectedSubjectId; // null = "All"
 
   @override
   void dispose() {
@@ -27,6 +31,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   @override
   Widget build(BuildContext context) {
     final materialsAsync = ref.watch(materialsProvider);
+    final subjectsAsync = ref.watch(subjectsProvider);
     final deletingMaterialId = ref.watch(materialDeleteProvider);
 
     return Scaffold(
@@ -88,6 +93,22 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                 ),
               ),
             ),
+            // Subject filter chips
+            subjectsAsync.when(
+              loading: () =>
+                  const SliverToBoxAdapter(child: SizedBox.shrink()),
+              error: (_, __) =>
+                  const SliverToBoxAdapter(child: SizedBox.shrink()),
+              data: (subjects) => SliverToBoxAdapter(
+                child: _SubjectFilterRow(
+                  subjects: subjects,
+                  selectedId: _selectedSubjectId,
+                  onSelected: (id) => setState(() => _selectedSubjectId = id),
+                  onAdd: () => _showCreateSubjectSheet(context),
+                  onDelete: (s) => _deleteSubject(s),
+                ),
+              ),
+            ),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
             materialsAsync.when(
               loading: () => const SliverFillRemaining(
@@ -114,7 +135,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                 ),
               ),
               data: (materials) {
-                final filtered = _query.isEmpty
+                var filtered = _query.isEmpty
                     ? materials
                     : materials
                         .where((m) =>
@@ -122,6 +143,12 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                             (m.fileName?.toLowerCase().contains(_query) ??
                                 false))
                         .toList();
+
+                if (_selectedSubjectId != null) {
+                  filtered = filtered
+                      .where((m) => m.subjectId == _selectedSubjectId)
+                      .toList();
+                }
 
                 if (filtered.isEmpty) {
                   return SliverFillRemaining(
@@ -133,13 +160,15 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                               color: AppColors.textMuted, size: 48),
                           const SizedBox(height: 12),
                           Text(
-                            _query.isEmpty
-                                ? 'No materials yet'
-                                : 'No results for "$_query"',
+                            _query.isNotEmpty
+                                ? 'No results for "$_query"'
+                                : _selectedSubjectId != null
+                                    ? 'No materials in this subject'
+                                    : 'No materials yet',
                             style: AppTextStyles.labelLarge
                                 .copyWith(color: AppColors.textSecondary),
                           ),
-                          if (_query.isEmpty) ...[
+                          if (_query.isEmpty && _selectedSubjectId == null) ...[
                             const SizedBox(height: 6),
                             Text('Tap + to upload your first document',
                                 style: AppTextStyles.bodySmall
@@ -151,20 +180,35 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                   );
                 }
 
+                final masteryMap =
+                    ref.watch(allMaterialsMasteryProvider).valueOrNull ?? {};
+                final subjectMap = {
+                  for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
+                };
+
                 return SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (ctx, i) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _MaterialListItem(
-                          material: filtered[i],
-                          onTap: () =>
-                              context.push('/materials/${filtered[i].id}'),
-                          isDeleting: deletingMaterialId == filtered[i].id,
-                          onDelete: () => _deleteMaterial(filtered[i]),
-                        ),
-                      ),
+                      (ctx, i) {
+                        final m = filtered[i];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _MaterialListItem(
+                            material: m,
+                            subject: m.subjectId != null
+                                ? subjectMap[m.subjectId]
+                                : null,
+                            mastery: masteryMap[m.id] ?? 0,
+                            onTap: () =>
+                                context.push('/materials/${m.id}'),
+                            isDeleting: deletingMaterialId == m.id,
+                            onDelete: () => _deleteMaterial(m),
+                            onMoveToSubject: () =>
+                                _showMoveToSubjectSheet(context, m),
+                          ),
+                        );
+                      },
                       childCount: filtered.length,
                     ),
                   ),
@@ -227,19 +271,203 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       );
     }
   }
+
+  Future<void> _deleteSubject(SubjectModel subject) async {
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Delete "${subject.name}"?'),
+            content: const Text(
+                'Materials in this subject will become unassigned.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Delete',
+                    style: TextStyle(color: AppColors.error)),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!confirmed || !mounted) return;
+
+    if (_selectedSubjectId == subject.id) {
+      setState(() => _selectedSubjectId = null);
+    }
+
+    await ref.read(subjectsProvider.notifier).deleteSubject(subject.id);
+    if (!mounted) return;
+    // Refresh materials so orphaned subject_ids are cleared in local state
+    await ref.read(materialsProvider.notifier).refresh();
+  }
+
+  Future<void> _showCreateSubjectSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CreateSubjectSheet(
+        onCreated: (subject) =>
+            setState(() => _selectedSubjectId = subject.id),
+      ),
+    );
+  }
+
+  Future<void> _showMoveToSubjectSheet(
+      BuildContext context, MaterialModel material) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _MoveToSubjectSheet(material: material),
+    );
+  }
 }
+
+// ---------------------------------------------------------------------------
+// Subject filter row
+// ---------------------------------------------------------------------------
+
+class _SubjectFilterRow extends StatelessWidget {
+  final List<SubjectModel> subjects;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+  final VoidCallback onAdd;
+  final ValueChanged<SubjectModel> onDelete;
+
+  const _SubjectFilterRow({
+    required this.subjects,
+    required this.selectedId,
+    required this.onSelected,
+    required this.onAdd,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        children: [
+          _SubjectChip(
+            label: 'All',
+            color: AppColors.primary,
+            isSelected: selectedId == null,
+            onTap: () => onSelected(null),
+          ),
+          ...subjects.map(
+            (s) => Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: _SubjectChip(
+                label: s.name,
+                color: s.color,
+                isSelected: selectedId == s.id,
+                onTap: () => onSelected(s.id),
+                onLongPress: () => onDelete(s),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: GestureDetector(
+              onTap: onAdd,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.add_rounded,
+                        size: 14, color: AppColors.textMuted),
+                    SizedBox(width: 4),
+                    Text('New',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted,
+                        )),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubjectChip extends StatelessWidget {
+  final String label;
+  final Color color;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  const _SubjectChip({
+    required this.label,
+    required this.color,
+    required this.isSelected,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? color : color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: isSelected ? Colors.white : color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Material list item
+// ---------------------------------------------------------------------------
 
 class _MaterialListItem extends StatelessWidget {
   final MaterialModel material;
+  final SubjectModel? subject;
+  final int mastery;
   final VoidCallback onTap;
   final bool isDeleting;
   final Future<void> Function() onDelete;
+  final VoidCallback onMoveToSubject;
 
   const _MaterialListItem({
     required this.material,
+    required this.subject,
+    required this.mastery,
     required this.onTap,
     required this.isDeleting,
     required this.onDelete,
+    required this.onMoveToSubject,
   });
 
   static const _colors = [
@@ -294,15 +522,50 @@ class _MaterialListItem extends StatelessWidget {
                 children: [
                   Text(material.title, style: AppTextStyles.labelLarge),
                   const SizedBox(height: 3),
-                  Text(
-                    material.fileExtension.isEmpty
-                        ? _statusLabel(material.status)
-                        : '${material.fileExtension.toUpperCase()} • ${_statusLabel(material.status)}',
-                    style: AppTextStyles.bodySmall
-                        .copyWith(color: AppColors.textSecondary),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          material.fileExtension.isEmpty
+                              ? _statusLabel(material.status)
+                              : '${material.fileExtension.toUpperCase()} • ${_statusLabel(material.status)}',
+                          style: AppTextStyles.bodySmall
+                              .copyWith(color: AppColors.textSecondary),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (subject != null) ...[
+                        Text(
+                          ' • ',
+                          style: AppTextStyles.bodySmall
+                              .copyWith(color: AppColors.textMuted),
+                        ),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(right: 3, top: 1),
+                          decoration: BoxDecoration(
+                            color: subject!.color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            subject!.name,
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: subject!.color),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 8),
                   _StatusBadge(material: material),
+                  if (mastery > 0 && material.isReady) ...[
+                    const SizedBox(height: 6),
+                    _MasteryBadge(percentage: mastery),
+                  ],
                 ],
               ),
             ),
@@ -317,9 +580,23 @@ class _MaterialListItem extends StatelessWidget {
                 onSelected: (value) async {
                   if (value == 'delete') {
                     await onDelete();
+                  } else if (value == 'move') {
+                    onMoveToSubject();
                   }
                 },
                 itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'move',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.folder_outlined,
+                            size: 16, color: AppColors.textSecondary),
+                        SizedBox(width: 8),
+                        Text('Move to Subject'),
+                      ],
+                    ),
+                  ),
                   PopupMenuItem<String>(
                     value: 'delete',
                     child: Text('Delete'),
@@ -345,6 +622,10 @@ class _MaterialListItem extends StatelessWidget {
         _ => status,
       };
 }
+
+// ---------------------------------------------------------------------------
+// Status / mastery badges (unchanged)
+// ---------------------------------------------------------------------------
 
 class _StatusBadge extends StatelessWidget {
   final MaterialModel material;
@@ -387,7 +668,343 @@ class _StatusBadge extends StatelessWidget {
           color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(6),
         ),
-        child:
-            Text(label, style: AppTextStyles.labelSmall.copyWith(color: color)),
+        child: Text(label,
+            style: AppTextStyles.labelSmall.copyWith(color: color)),
       );
+}
+
+class _MasteryBadge extends StatelessWidget {
+  final int percentage;
+  const _MasteryBadge({required this.percentage});
+
+  Color get _color {
+    if (percentage >= 80) return AppColors.success;
+    if (percentage >= 40) return AppColors.warning;
+    return AppColors.error;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 72,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: percentage / 100,
+              minHeight: 4,
+              backgroundColor: AppColors.surfaceVariant,
+              valueColor: AlwaysStoppedAnimation(_color),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '$percentage% mastered',
+          style: AppTextStyles.caption.copyWith(color: _color),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Create Subject bottom sheet
+// ---------------------------------------------------------------------------
+
+class _CreateSubjectSheet extends ConsumerStatefulWidget {
+  final ValueChanged<SubjectModel> onCreated;
+
+  const _CreateSubjectSheet({required this.onCreated});
+
+  @override
+  ConsumerState<_CreateSubjectSheet> createState() =>
+      _CreateSubjectSheetState();
+}
+
+class _CreateSubjectSheetState extends ConsumerState<_CreateSubjectSheet> {
+  final _nameController = TextEditingController();
+  String _selectedColor = '#4B50C8';
+  bool _saving = false;
+
+  static const _palette = [
+    '#4B50C8', // primary
+    '#3B82F6', // info/blue
+    '#22C55E', // success/green
+    '#F59E0B', // warning/amber
+    '#EF4444', // error/red
+    '#00E5CC', // accent/teal
+    '#FF6B35', // orange
+    '#8B5CF6', // purple
+  ];
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Color _hexToColor(String hex) {
+    final h = hex.replaceFirst('#', '');
+    return Color(int.parse('FF$h', radix: 16));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        16,
+        24,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text('New Subject', style: AppTextStyles.headingSmall),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              hintText: 'e.g. Year 3 Medicine',
+              filled: true,
+              fillColor: AppColors.surfaceVariant,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'COLOR',
+            style: AppTextStyles.overline
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: _palette.map((hex) {
+              final color = _hexToColor(hex);
+              final isSelected = _selectedColor == hex;
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: GestureDetector(
+                  onTap: () => setState(() => _selectedColor = hex),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: isSelected
+                          ? Border.all(color: Colors.white, width: 2)
+                          : null,
+                      boxShadow: isSelected
+                          ? [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.5),
+                                blurRadius: 8,
+                                spreadRadius: 2,
+                              )
+                            ]
+                          : null,
+                    ),
+                    child: isSelected
+                        ? const Icon(Icons.check,
+                            color: Colors.white, size: 14)
+                        : null,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _saving ? null : _save,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: _saving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Text(
+                      'Create Subject',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+
+    setState(() => _saving = true);
+    try {
+      final subject =
+          await ref.read(subjectsProvider.notifier).create(name, _selectedColor);
+      if (mounted) {
+        Navigator.of(context).pop();
+        widget.onCreated(subject);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not create subject: $e'),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Move to Subject bottom sheet
+// ---------------------------------------------------------------------------
+
+class _MoveToSubjectSheet extends ConsumerWidget {
+  final MaterialModel material;
+
+  const _MoveToSubjectSheet({required this.material});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final subjects = ref.watch(subjectsProvider).valueOrNull ?? [];
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text('Move to Subject', style: AppTextStyles.headingSmall),
+          const SizedBox(height: 4),
+          Text(
+            material.title,
+            style: AppTextStyles.bodySmall.copyWith(color: AppColors.textMuted),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 16),
+          _SubjectTile(
+            label: 'No Subject',
+            color: AppColors.textMuted,
+            isSelected: material.subjectId == null,
+            onTap: () async {
+              Navigator.of(context).pop();
+              await ref
+                  .read(materialsProvider.notifier)
+                  .assignToSubject(material.id, null);
+            },
+          ),
+          if (subjects.isNotEmpty) const Divider(height: 8),
+          ...subjects.map(
+            (s) => _SubjectTile(
+              label: s.name,
+              color: s.color,
+              isSelected: material.subjectId == s.id,
+              onTap: () async {
+                Navigator.of(context).pop();
+                await ref
+                    .read(materialsProvider.notifier)
+                    .assignToSubject(material.id, s.id);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubjectTile extends StatelessWidget {
+  final String label;
+  final Color color;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _SubjectTile({
+    required this.label,
+    required this.color,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          shape: BoxShape.circle,
+        ),
+        child: isSelected
+            ? Icon(Icons.check_rounded, size: 16, color: color)
+            : null,
+      ),
+      title: Text(
+        label,
+        style: AppTextStyles.labelLarge.copyWith(
+          color: isSelected ? color : AppColors.textPrimary,
+        ),
+      ),
+      onTap: onTap,
+    );
+  }
 }

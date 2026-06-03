@@ -12,6 +12,7 @@ import '../../challenge/providers/room_invites_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
+import '../../competitions/screens/competitions_screen.dart';
 
 class SocialScreen extends ConsumerStatefulWidget {
   const SocialScreen({super.key});
@@ -27,7 +28,15 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this);
+    _tabs = TabController(length: 5, vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final tab = ref.read(socialOpenTabProvider);
+      if (tab != null) {
+        _tabs.animateTo(tab);
+        ref.read(socialOpenTabProvider.notifier).state = null;
+      }
+    });
   }
 
   @override
@@ -48,6 +57,12 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(socialOpenTabProvider, (_, next) {
+      if (next != null) {
+        _tabs.animateTo(next);
+        ref.read(socialOpenTabProvider.notifier).state = null;
+      }
+    });
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -71,6 +86,8 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
             _RankCard(),
             TabBar(
               controller: _tabs,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
               labelColor: AppColors.primary,
               unselectedLabelColor: AppColors.textMuted,
               indicatorColor: AppColors.primary,
@@ -84,16 +101,17 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                   child: Consumer(builder: (ctx, ref, _) {
                     final count = ref.watch(socialInboxBadgeCountProvider);
                     return count == 0
-                        ? const Text('Shared')
+                        ? const Text('Inbox')
                         : Badge.count(
                             count: count,
                             child: const Padding(
                               padding: EdgeInsets.only(right: 8),
-                              child: Text('Shared'),
+                              child: Text('Inbox'),
                             ),
                           );
                   }),
                 ),
+                const Tab(text: 'Compete'),
               ],
             ),
             Expanded(
@@ -104,6 +122,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                   _LeaderboardTab(),
                   _DiscoverTab(),
                   _SharedTab(),
+                  const CompetitionsScreen(),
                 ],
               ),
             ),

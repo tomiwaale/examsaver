@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,28 +7,55 @@ import '../../core/theme/app_colors.dart';
 import '../../core/router/app_router.dart';
 import '../../features/social/providers/share_provider.dart';
 
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   final Widget child;
   const MainShell({super.key, required this.child});
+
+  @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  DateTime? _lastBackPress;
 
   int _selectedIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.toString();
     if (location.startsWith(AppRoutes.home)) return 0;
     if (location.startsWith(AppRoutes.materials)) return 1;
     if (location.startsWith(AppRoutes.practice)) return 2;
-    if (location.startsWith(AppRoutes.competitions)) return 3;
-    if (location.startsWith(AppRoutes.social)) return 4;
-    if (location.startsWith(AppRoutes.profile)) return 5;
+    if (location.startsWith(AppRoutes.social)) return 3;
+    if (location.startsWith(AppRoutes.profile)) return 4;
     return 0;
   }
 
+  void _onPopInvoked(bool didPop) {
+    if (didPop) return;
+    final now = DateTime.now();
+    if (_lastBackPress != null &&
+        now.difference(_lastBackPress!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPress = now;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Press back again to exit'),
+        duration: Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final idx = _selectedIndex(context);
     final socialBadgeCount = ref.watch(socialInboxBadgeCountProvider);
 
-    return Scaffold(
-      body: child,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) => _onPopInvoked(didPop),
+      child: Scaffold(
+        body: widget.child,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -64,28 +92,23 @@ class MainShell extends ConsumerWidget {
                   onTap: () => context.go(AppRoutes.practice),
                 ),
                 _NavItem(
-                  icon: Icons.emoji_events_rounded,
-                  label: 'COMPETE',
-                  selected: idx == 3,
-                  onTap: () => context.go(AppRoutes.competitions),
-                ),
-                _NavItem(
                   icon: Icons.people_rounded,
                   label: 'SOCIAL',
-                  selected: idx == 4,
+                  selected: idx == 3,
                   badgeCount: socialBadgeCount,
                   onTap: () => context.go(AppRoutes.social),
                 ),
                 _NavItem(
                   icon: Icons.person_rounded,
                   label: 'PROFILE',
-                  selected: idx == 5,
+                  selected: idx == 4,
                   onTap: () => context.go(AppRoutes.profile),
                 ),
               ],
             ),
           ),
         ),
+      ),
       ),
     );
   }

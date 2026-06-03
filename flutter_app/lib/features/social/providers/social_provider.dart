@@ -343,3 +343,7 @@ Future<void> unfollowUser(String targetId, WidgetRef ref) async {
     });
   }
 }
+
+/// Set to a tab index (0-3) before navigating to social screen to auto-jump
+/// to that tab. The SocialScreen resets it to null after consuming.
+final socialOpenTabProvider = StateProvider<int?>((ref) => null);

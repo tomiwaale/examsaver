@@ -6,6 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
+import '../../achievements/models/badge_model.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../models/challenge_models.dart';
 import '../providers/challenge_provider.dart';
 
@@ -24,6 +26,8 @@ class ChallengeResultsScreen extends ConsumerStatefulWidget {
 
 class _ChallengeResultsScreenState
     extends ConsumerState<ChallengeResultsScreen> {
+  bool _badgeChecked = false;
+
   @override
   void initState() {
     super.initState();
@@ -47,6 +51,24 @@ class _ChallengeResultsScreenState
   Widget build(BuildContext context) {
     final state = ref.watch(challengeProvider);
     final session = state.session;
+
+    // Award first-win badge exactly once, after result is known
+    if (!_badgeChecked && session != null && !state.loading) {
+      final didWin = state.myScore.compareTo(state.opponentScore) > 0;
+      if (didWin) {
+        _badgeChecked = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          awardBadgeIfNew(
+            BadgeId.firstChallengeWin,
+            context: context,
+            ref: ref,
+          );
+        });
+      } else {
+        _badgeChecked = true;
+      }
+    }
 
     if (state.loading && session == null) {
       return const Scaffold(
@@ -365,9 +387,7 @@ class _QuestionResultTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    myAnswer!.isCorrect
-                        ? '+${myAnswer!.points} pts'
-                        : '0 pts',
+                    myAnswer!.isCorrect ? '+${myAnswer!.points} pts' : '0 pts',
                     style: AppTextStyles.labelLarge.copyWith(
                       fontSize: 12,
                       color: myAnswer!.isCorrect
@@ -444,8 +464,7 @@ class _QuestionResultTile extends StatelessWidget {
                               color: textColor,
                             ),
                           ),
-                        if (iMyPick && isOpponentPick)
-                          const SizedBox(width: 4),
+                        if (iMyPick && isOpponentPick) const SizedBox(width: 4),
                         if (isOpponentPick)
                           Tooltip(
                             message: '$opponentName\'s answer',

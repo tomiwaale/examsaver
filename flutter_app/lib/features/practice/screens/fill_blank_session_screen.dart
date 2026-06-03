@@ -7,6 +7,8 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../materials/providers/mastery_provider.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -17,9 +19,9 @@ class FillBlankSessionScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final itemsAsync = ref.watch(fillBlankProvider(params));
+    final sessionAsync = ref.watch(fillBlankProvider(params));
 
-    return itemsAsync.when(
+    return sessionAsync.when(
       loading: () =>
           const SessionLoadingScaffold(message: 'Generating questions…'),
       error: (e, _) {
@@ -31,8 +33,8 @@ class FillBlankSessionScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(fillBlankProvider(params)),
         );
       },
-      data: (items) => _FillBlankSession(
-        items: items,
+      data: (sessionData) => _FillBlankSession(
+        sessionData: sessionData,
         params: params,
       ),
     );
@@ -88,32 +90,35 @@ class _FillBlankUpgradeScaffold extends ConsumerWidget {
 
 // ── Session widget ────────────────────────────────────────────────────────────
 
-class _FillBlankSession extends StatefulWidget {
-  final List<FillBlankItem> items;
+class _FillBlankSession extends ConsumerStatefulWidget {
+  final FillBlankSessionData sessionData;
   final GenerateParams params;
 
   const _FillBlankSession({
-    required this.items,
+    required this.sessionData,
     required this.params,
   });
 
   @override
-  State<_FillBlankSession> createState() => _FillBlankSessionState();
+  ConsumerState<_FillBlankSession> createState() => _FillBlankSessionState();
 }
 
-class _FillBlankSessionState extends State<_FillBlankSession> {
+class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
   final _ctrl = TextEditingController();
   int _index = 0;
   bool _answered = false;
   bool _correct = false;
   int _score = 0;
   int _streakBefore = 0;
+  late final List<bool> _questionCorrect;
 
-  FillBlankItem get _item => widget.items[_index];
+  List<FillBlankItem> get _items => widget.sessionData.items;
+  FillBlankItem get _item => _items[_index];
 
   @override
   void initState() {
     super.initState();
+    _questionCorrect = List.filled(_items.length, false);
     _fetchStreakBefore();
   }
 
@@ -140,6 +145,7 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
     final userAnswer = _ctrl.text.trim().toLowerCase();
     final correct = _item.answer.toLowerCase();
     final isCorrect = userAnswer == correct;
+    _questionCorrect[_index] = isCorrect;
     setState(() {
       _answered = true;
       _correct = isCorrect;
@@ -148,7 +154,7 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
   }
 
   void _next() {
-    if (_index < widget.items.length - 1) {
+    if (_index < _items.length - 1) {
       setState(() {
         _index++;
         _answered = false;
@@ -176,9 +182,24 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
                 ? widget.params.materialTitle
                 : 'Fill-in-the-blank Quiz',
             'score': _score,
-            'total': widget.items.length,
+            'total': _items.length,
           },
         });
+
+        // Record per-question mastery if we have a study set ID
+        final studySetId = widget.sessionData.studySetId;
+        if (studySetId != null) {
+          final questionResults = List.generate(_items.length, (i) => {
+                'question_index': i,
+                'is_correct': _questionCorrect[i],
+              });
+          await Supabase.instance.client.rpc('record_quiz_results', params: {
+            'p_user_id': userId,
+            'p_study_set_id': studySetId,
+            'p_results': questionResults,
+          });
+        }
+
         final row = await Supabase.instance.client
             .from('profiles')
             .select('streak')
@@ -189,23 +210,34 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
           oldStreak: _streakBefore,
           newStreak: streakNow,
         );
+        if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
+        if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
       }
     } catch (_) {}
 
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => QuizResultScreen.fillBlank(
-          score: _score,
-          total: widget.items.length,
-          shareConfig: widget.params.materialId.isEmpty
-              ? null
-              : ResultShareConfig(
-                  setType: 'fill_blank',
-                  materialId: widget.params.materialId,
-                  materialTitle: widget.params.materialTitle,
-                ),
-        ),
+        builder: (ctx) {
+          // Invalidate mastery providers so the updated % is shown on return
+          ProviderScope.containerOf(ctx)
+              .invalidate(allMaterialsMasteryProvider);
+          if (widget.params.materialId.isNotEmpty) {
+            ProviderScope.containerOf(ctx)
+                .invalidate(materialMasteryProvider(widget.params.materialId));
+          }
+          return QuizResultScreen.fillBlank(
+            score: _score,
+            total: _items.length,
+            shareConfig: widget.params.materialId.isEmpty
+                ? null
+                : ResultShareConfig(
+                    setType: 'fill_blank',
+                    materialId: widget.params.materialId,
+                    materialTitle: widget.params.materialTitle,
+                  ),
+          );
+        },
       ),
     );
   }
@@ -221,7 +253,7 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Question ${_index + 1}/${widget.items.length}',
+          'Question ${_index + 1}/${_items.length}',
           style: AppTextStyles.labelLarge,
         ),
       ),
@@ -233,7 +265,7 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: LinearProgressIndicator(
-                value: (_index + 1) / widget.items.length,
+                value: (_index + 1) / _items.length,
                 minHeight: 5,
                 backgroundColor: AppColors.surfaceVariant,
                 valueColor: const AlwaysStoppedAnimation(AppColors.accent),
@@ -331,7 +363,7 @@ class _FillBlankSessionState extends State<_FillBlankSession> {
               ExamSaverButton(label: 'Check Answer', onTap: _check)
             else
               ExamSaverButton(
-                label: _index < widget.items.length - 1 ? 'Next →' : 'Finish',
+                label: _index < _items.length - 1 ? 'Next →' : 'Finish',
                 onTap: _next,
               ),
             const SizedBox(height: 20),

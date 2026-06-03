@@ -11,11 +11,11 @@ import {
   Zap,
   BellRing,
   LogOut,
-  BookOpen,
   X,
   Activity,
   Building2,
 } from "lucide-react";
+import { AppIcon } from "@/components/AppIcon";
 import { createClient } from "@/lib/supabase/client";
 
 const navItems = [
@@ -55,11 +55,9 @@ export default function Sidebar({ open, onClose }: Props) {
       {/* Brand */}
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-accent rounded-xl flex items-center justify-center flex-shrink-0">
-            <BookOpen className="w-5 h-5 text-primary" />
-          </div>
+          <AppIcon size={36} style={{ borderRadius: 10, boxShadow: "0 4px 12px rgba(31,214,176,.35)", flexShrink: 0 }} />
           <div>
-            <span className="text-white font-bold text-lg leading-none">ExamSaver</span>
+            <span className="text-white font-bold text-lg leading-none">Exam<span style={{ color: "#5cf0d2" }}>Saver</span></span>
             <span className="block text-white/50 text-xs mt-0.5">Admin Portal</span>
           </div>
         </div>

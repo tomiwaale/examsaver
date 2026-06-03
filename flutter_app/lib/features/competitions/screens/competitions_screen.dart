@@ -49,139 +49,128 @@ class _CompetitionsScreenState extends ConsumerState<CompetitionsScreen>
 
     final allAsync = ref.watch(competitionsListProvider(null));
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // ── Header ───────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Row(
-                children: [
-                  const Text('Competitions',
-                      style: AppTextStyles.headingMedium),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(
-                      _showCodeEntry ? Icons.close_rounded : Icons.tag_rounded,
+    return Column(
+      children: [
+        // ── Pill tab bar + invite-code toggle ─────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceVariant,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: TabBar(
+                    controller: _tabs,
+                    indicator: BoxDecoration(
                       color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    tooltip: 'Enter invite code',
-                    onPressed: () =>
-                        setState(() => _showCodeEntry = !_showCodeEntry),
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    labelColor: Colors.white,
+                    unselectedLabelColor: AppColors.textSecondary,
+                    labelStyle: AppTextStyles.labelMedium
+                        .copyWith(fontWeight: FontWeight.w700),
+                    dividerColor: Colors.transparent,
+                    tabs: const [
+                      Tab(text: 'Live'),
+                      Tab(text: 'Upcoming'),
+                      Tab(text: 'Past'),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: Icon(
+                  _showCodeEntry ? Icons.close_rounded : Icons.tag_rounded,
+                  color: AppColors.primary,
+                ),
+                tooltip: 'Enter invite code',
+                onPressed: () =>
+                    setState(() => _showCodeEntry = !_showCodeEntry),
+              ),
+            ],
+          ),
+        ),
+
+        // ── Invite-code entry ─────────────────────────────────────────────
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          child: _showCodeEntry
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: _CodeEntryBar(
+                    controller: _codeController,
+                    onSubmit: (code) {
+                      setState(() => _showCodeEntry = false);
+                      context.push('/competitions/code/$code');
+                    },
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+
+        // ── Tab content ───────────────────────────────────────────────────
+        Expanded(
+          child: allAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            ),
+            error: (e, _) => _ErrorRetry(
+              message: e.toString(),
+              onRetry: () =>
+                  ref.invalidate(competitionsListProvider(null)),
+            ),
+            data: (all) {
+              final now = DateTime.now().toUtc();
+              final live = all
+                  .where((c) => c.status == 'live')
+                  .toList();
+              final upcoming = all
+                  .where((c) =>
+                      c.isActive &&
+                      (c.startsAt == null ||
+                          c.startsAt!.isAfter(now)))
+                  .toList();
+              final past = all
+                  .where((c) => c.isEnded)
+                  .toList();
+
+              return TabBarView(
+                controller: _tabs,
+                children: [
+                  _CompetitionList(
+                    items: live,
+                    emptyTitle: 'No live competitions',
+                    emptySubtitle:
+                        'Check back when a competition goes live.',
+                    emptyIcon: Icons.live_tv_rounded,
+                    onRefresh: _refresh,
+                  ),
+                  _CompetitionList(
+                    items: upcoming,
+                    emptyTitle: 'Nothing scheduled yet',
+                    emptySubtitle:
+                        'Upcoming competitions will appear here.',
+                    emptyIcon: Icons.event_rounded,
+                    onRefresh: _refresh,
+                  ),
+                  _CompetitionList(
+                    items: past,
+                    emptyTitle: 'No past competitions',
+                    emptySubtitle: 'Finished events will appear here.',
+                    emptyIcon: Icons.history_rounded,
+                    onRefresh: _refresh,
                   ),
                 ],
-              ),
-            ),
-
-            // ── Invite-code entry ─────────────────────────────────────────
-            AnimatedSize(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOut,
-              child: _showCodeEntry
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                      child: _CodeEntryBar(
-                        controller: _codeController,
-                        onSubmit: (code) {
-                          setState(() => _showCodeEntry = false);
-                          context.push('/competitions/code/$code');
-                        },
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-
-            // ── Tabs ──────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: TabBar(
-                  controller: _tabs,
-                  indicator: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  labelColor: Colors.white,
-                  unselectedLabelColor: AppColors.textSecondary,
-                  labelStyle: AppTextStyles.labelMedium
-                      .copyWith(fontWeight: FontWeight.w700),
-                  dividerColor: Colors.transparent,
-                  tabs: const [
-                    Tab(text: 'Live'),
-                    Tab(text: 'Upcoming'),
-                    Tab(text: 'Past'),
-                  ],
-                ),
-              ),
-            ),
-
-            // ── Tab content ───────────────────────────────────────────────
-            Expanded(
-              child: allAsync.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: AppColors.primary),
-                ),
-                error: (e, _) => _ErrorRetry(
-                  message: e.toString(),
-                  onRetry: () =>
-                      ref.invalidate(competitionsListProvider(null)),
-                ),
-                data: (all) {
-                  final now = DateTime.now().toUtc();
-                  final live = all
-                      .where((c) => c.status == 'live')
-                      .toList();
-                  final upcoming = all
-                      .where((c) =>
-                          c.isActive &&
-                          (c.startsAt == null ||
-                              c.startsAt!.isAfter(now)))
-                      .toList();
-                  final past = all
-                      .where((c) => c.isEnded)
-                      .toList();
-
-                  return TabBarView(
-                    controller: _tabs,
-                    children: [
-                      _CompetitionList(
-                        items: live,
-                        emptyTitle: 'No live competitions',
-                        emptySubtitle:
-                            'Check back when a competition goes live.',
-                        emptyIcon: Icons.live_tv_rounded,
-                        onRefresh: _refresh,
-                      ),
-                      _CompetitionList(
-                        items: upcoming,
-                        emptyTitle: 'Nothing scheduled yet',
-                        emptySubtitle:
-                            'Upcoming competitions will appear here.',
-                        emptyIcon: Icons.event_rounded,
-                        onRefresh: _refresh,
-                      ),
-                      _CompetitionList(
-                        items: past,
-                        emptyTitle: 'No past competitions',
-                        emptySubtitle: 'Finished events will appear here.',
-                        emptyIcon: Icons.history_rounded,
-                        onRefresh: _refresh,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
-      ),
+      ],
     );
   }
 }

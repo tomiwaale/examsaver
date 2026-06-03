@@ -7,6 +7,8 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../materials/providers/mastery_provider.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -17,9 +19,9 @@ class McqSessionScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final questionsAsync = ref.watch(mcqProvider(params));
+    final sessionAsync = ref.watch(mcqProvider(params));
 
-    return questionsAsync.when(
+    return sessionAsync.when(
       loading: () =>
           const SessionLoadingScaffold(message: 'Generating questions…'),
       error: (e, _) {
@@ -31,8 +33,8 @@ class McqSessionScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(mcqProvider(params)),
         );
       },
-      data: (questions) => _McqSession(
-        questions: questions,
+      data: (session) => _McqSession(
+        session: session,
         params: params,
       ),
     );
@@ -95,20 +97,20 @@ class _UpgradeErrorScaffold extends ConsumerWidget {
 
 // ── Session widget ────────────────────────────────────────────────────────────
 
-class _McqSession extends StatefulWidget {
-  final List<McqQuestion> questions;
+class _McqSession extends ConsumerStatefulWidget {
+  final McqSession session;
   final GenerateParams params;
 
   const _McqSession({
-    required this.questions,
+    required this.session,
     required this.params,
   });
 
   @override
-  State<_McqSession> createState() => _McqSessionState();
+  ConsumerState<_McqSession> createState() => _McqSessionState();
 }
 
-class _McqSessionState extends State<_McqSession> {
+class _McqSessionState extends ConsumerState<_McqSession> {
   int _qIndex = 0;
   int? _selectedOption;
   bool _answered = false;
@@ -116,10 +118,12 @@ class _McqSessionState extends State<_McqSession> {
   late final List<int?> _userAnswers;
   int _streakBefore = 0;
 
+  List<McqQuestion> get _questions => widget.session.questions;
+
   @override
   void initState() {
     super.initState();
-    _userAnswers = List.filled(widget.questions.length, null);
+    _userAnswers = List.filled(_questions.length, null);
     _fetchStreakBefore();
   }
 
@@ -136,7 +140,7 @@ class _McqSessionState extends State<_McqSession> {
     } catch (_) {}
   }
 
-  McqQuestion get _q => widget.questions[_qIndex];
+  McqQuestion get _q => _questions[_qIndex];
 
   void _select(int index) {
     if (_answered) return;
@@ -149,7 +153,7 @@ class _McqSessionState extends State<_McqSession> {
   }
 
   void _next() {
-    if (_qIndex < widget.questions.length - 1) {
+    if (_qIndex < _questions.length - 1) {
       setState(() {
         _qIndex++;
         _selectedOption = null;
@@ -161,8 +165,8 @@ class _McqSessionState extends State<_McqSession> {
   }
 
   Future<void> _finishSession() async {
-    final results = List.generate(widget.questions.length, (i) {
-      final q = widget.questions[i];
+    final results = List.generate(_questions.length, (i) {
+      final q = _questions[i];
       return McqAnswerResult(
         question: q.question,
         options: q.options,
@@ -173,9 +177,6 @@ class _McqSessionState extends State<_McqSession> {
       );
     });
 
-    // MCQ has no backend review endpoint — call update_streak directly.
-    // The RPC is idempotent: if the user already studied via flashcards today,
-    // this is a no-op. Either way, cancel the at-risk notification.
     try {
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId != null) {
@@ -191,9 +192,24 @@ class _McqSessionState extends State<_McqSession> {
                 ? widget.params.materialTitle
                 : 'MCQ Quiz',
             'score': _score,
-            'total': widget.questions.length,
+            'total': _questions.length,
           },
         });
+
+        // Record per-question mastery if we have a study set ID
+        final studySetId = widget.session.studySetId;
+        if (studySetId != null) {
+          final questionResults = List.generate(_questions.length, (i) => {
+                'question_index': i,
+                'is_correct': _userAnswers[i] == _questions[i].correctIndex,
+              });
+          await Supabase.instance.client.rpc('record_quiz_results', params: {
+            'p_user_id': userId,
+            'p_study_set_id': studySetId,
+            'p_results': questionResults,
+          });
+        }
+
         final row = await Supabase.instance.client
             .from('profiles')
             .select('streak')
@@ -204,31 +220,42 @@ class _McqSessionState extends State<_McqSession> {
           oldStreak: _streakBefore,
           newStreak: streakNow,
         );
+        if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
+        if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
       }
     } catch (_) {}
 
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => QuizResultScreen.mcq(
-          score: _score,
-          total: widget.questions.length,
-          mcqResults: results,
-          shareConfig: widget.params.materialId.isEmpty
-              ? null
-              : ResultShareConfig(
-                  setType: 'mcq',
-                  materialId: widget.params.materialId,
-                  materialTitle: widget.params.materialTitle,
-                ),
-        ),
+        builder: (ctx) {
+          // Invalidate mastery providers so the updated % is shown on return
+          ProviderScope.containerOf(ctx)
+              .invalidate(allMaterialsMasteryProvider);
+          if (widget.params.materialId.isNotEmpty) {
+            ProviderScope.containerOf(ctx)
+                .invalidate(materialMasteryProvider(widget.params.materialId));
+          }
+          return QuizResultScreen.mcq(
+            score: _score,
+            total: _questions.length,
+            mcqResults: results,
+            shareConfig: widget.params.materialId.isEmpty
+                ? null
+                : ResultShareConfig(
+                    setType: 'mcq',
+                    materialId: widget.params.materialId,
+                    materialTitle: widget.params.materialTitle,
+                  ),
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final progress = (_qIndex + 1) / widget.questions.length;
+    final progress = (_qIndex + 1) / _questions.length;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -239,7 +266,7 @@ class _McqSessionState extends State<_McqSession> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Question ${_qIndex + 1}/${widget.questions.length}',
+          'Question ${_qIndex + 1}/${_questions.length}',
           style: AppTextStyles.labelLarge,
         ),
         actions: [
@@ -408,7 +435,7 @@ class _McqSessionState extends State<_McqSession> {
                 ),
               ],
               ExamSaverButton(
-                label: _qIndex < widget.questions.length - 1
+                label: _qIndex < _questions.length - 1
                     ? 'Next Question →'
                     : 'See Results',
                 onTap: _next,

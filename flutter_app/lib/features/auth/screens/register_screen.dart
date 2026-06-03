@@ -67,7 +67,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           );
       await OnboardingService.markCompleted();
       if (mounted) {
-        context.go(AppRoutes.home);
+        context.go(AppRoutes.firstRun);
       }
     } catch (e) {
       if (mounted) {

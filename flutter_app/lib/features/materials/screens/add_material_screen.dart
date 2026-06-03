@@ -11,6 +11,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../providers/material_upload_provider.dart';
+import '../../achievements/models/badge_model.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
 
 class AddMaterialScreen extends ConsumerStatefulWidget {
@@ -232,6 +234,7 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                 'Material is ready. Choose how you want to process it next.'),
           ),
         );
+        awardBadgeIfNew(BadgeId.firstUpload, context: context, ref: ref);
         final materialId = next.materialId;
         ref.read(materialUploadProvider.notifier).reset();
         if (materialId != null && context.mounted) {

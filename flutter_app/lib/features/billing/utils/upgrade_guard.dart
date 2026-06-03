@@ -1,4 +1,6 @@
-import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
+import 'dart:async';
+import 'dart:io'
+    if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,14 @@ Future<void> _showPaywall(
 class UpgradeGuard {
   UpgradeGuard._();
 
+  /// Waits up to 4 s for the subscription fetch to complete before gating.
+  static Future<void> _awaitLoad(WidgetRef ref) async {
+    for (var i = 0; i < 40; i++) {
+      if (!ref.read(subscriptionProvider).isLoading) return;
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   /// Check file size BEFORE uploading. Pass [file] and it will measure it.
   static Future<bool> checkFileSize(
     BuildContext context,
@@ -58,10 +68,13 @@ class UpgradeGuard {
     WidgetRef ref,
     double sizeMb,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (sizeMb <= ref.read(planLimitsProvider).maxFileSizeMb) return true;
 
     final limits = ref.read(planLimitsProvider);
-    final nextPlan = limits.maxFileSizeMb <= 5 ? 'Standard (25MB)' : 'Premium (100MB)';
+    final nextPlan =
+        limits.maxFileSizeMb <= 5 ? 'Standard (25MB)' : 'Premium (100MB)';
     await _showPaywall(
       context,
       ref,
@@ -78,6 +91,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     final sub = ref.read(subscriptionProvider);
     final remaining = sub.uploadsRemaining;
     if (remaining == null || remaining > 0) return true;
@@ -91,7 +106,8 @@ class UpgradeGuard {
           "Upgrade to get more uploads.",
     );
     final updated = ref.read(subscriptionProvider);
-    return updated.uploadsRemaining == null || (updated.uploadsRemaining ?? 0) > 0;
+    return updated.uploadsRemaining == null ||
+        (updated.uploadsRemaining ?? 0) > 0;
   }
 
   /// Gate difficulty selection — called when user taps Medium/Hard.
@@ -99,6 +115,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).canSetDifficulty) return true;
     await _showPaywall(context, ref, UpgradeReason.difficultyLocked);
     return ref.read(planLimitsProvider).canSetDifficulty;
@@ -109,6 +127,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).canUsmleMode) return true;
     await _showPaywall(context, ref, UpgradeReason.usmleMode);
     return ref.read(planLimitsProvider).canUsmleMode;
@@ -119,6 +139,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).canExport) return true;
     await _showPaywall(context, ref, UpgradeReason.exportLocked);
     return ref.read(planLimitsProvider).canExport;
@@ -129,6 +151,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).canSendSharedSets) return true;
     await _showPaywall(context, ref, UpgradeReason.shareLocked);
     return ref.read(planLimitsProvider).canSendSharedSets;
@@ -139,6 +163,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).hasAnalytics) return true;
     await _showPaywall(context, ref, UpgradeReason.analyticsLocked);
     return ref.read(planLimitsProvider).hasAnalytics;
@@ -149,6 +175,8 @@ class UpgradeGuard {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     if (ref.read(planLimitsProvider).streakFreezesPerMonth != 0) return true;
     await _showPaywall(context, ref, UpgradeReason.streakFreezeLocked);
     return ref.read(planLimitsProvider).streakFreezesPerMonth != 0;
@@ -162,6 +190,8 @@ class UpgradeGuard {
     required String reason,
     required String message,
   }) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
     final upgradeReason = _reasonFromString(reason);
     await _showPaywall(context, ref, upgradeReason, customMessage: message);
     return ref.read(subscriptionProvider).isPaid;

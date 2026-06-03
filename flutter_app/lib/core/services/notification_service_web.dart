@@ -9,6 +9,7 @@ class NotificationService {
   NotificationService._();
 
   static final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+  static final navigatorKey = GlobalKey<NavigatorState>();
 
   static Future<void> init() async {}
 
@@ -74,4 +75,16 @@ class NotificationService {
   }
 
   static Future<void> removeToken() async {}
+
+  static void navigate(String route) {}
+
+  static void showInviteDialog({
+    required String title,
+    required String body,
+    String acceptLabel = 'Accept',
+    String declineLabel = 'Decline',
+    required VoidCallback onAccept,
+    Future<void> Function()? onDecline,
+    IconData icon = Icons.bolt_rounded,
+  }) {}
 }

@@ -6,6 +6,8 @@ class MaterialModel {
   final String? errorMessage;
   final String? rawText;
   final DateTime createdAt;
+  final DateTime? examDate;
+  final String? subjectId;
 
   const MaterialModel({
     required this.id,
@@ -15,6 +17,8 @@ class MaterialModel {
     this.errorMessage,
     this.rawText,
     required this.createdAt,
+    this.examDate,
+    this.subjectId,
   });
 
   factory MaterialModel.fromJson(Map<String, dynamic> json) {
@@ -26,6 +30,29 @@ class MaterialModel {
       errorMessage: json['error_message'] as String?,
       rawText: json['raw_text'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
+      examDate: json['exam_date'] == null
+          ? null
+          : DateTime.parse(json['exam_date'] as String).toLocal(),
+      subjectId: json['subject_id'] as String?,
+    );
+  }
+
+  MaterialModel copyWith({
+    DateTime? examDate,
+    bool clearExamDate = false,
+    String? subjectId,
+    bool clearSubjectId = false,
+  }) {
+    return MaterialModel(
+      id: id,
+      title: title,
+      status: status,
+      fileName: fileName,
+      errorMessage: errorMessage,
+      rawText: rawText,
+      createdAt: createdAt,
+      examDate: clearExamDate ? null : (examDate ?? this.examDate),
+      subjectId: clearSubjectId ? null : (subjectId ?? this.subjectId),
     );
   }
 

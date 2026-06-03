@@ -3,11 +3,16 @@
     "short_name": "ExamSaver",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#2D3186",
+    "theme_color": "#2D3186",
+    "description": "AI-powered exam prep that turns your study materials into flashcards, MCQs, and fill-in-the-blank questions. Study smarter, not harder.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "categories": [
+        "education",
+        "productivity"
+    ],
+    "lang": "en",
     "icons": [
         {
             "src": "icons/Icon-192.png",

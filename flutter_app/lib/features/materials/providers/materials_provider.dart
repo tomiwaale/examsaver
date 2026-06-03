@@ -12,7 +12,7 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
 
     final response = await Supabase.instance.client
         .from('materials')
-        .select('id, title, file_name, status, error_message, created_at')
+        .select('id, title, file_name, status, error_message, created_at, exam_date, subject_id')
         .eq('user_id', user.id)
         .order('created_at', ascending: false);
 
@@ -24,6 +24,57 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(build);
+  }
+
+  Future<void> setExamDate(String materialId, DateTime date) async {
+    await Supabase.instance.client
+        .from('materials')
+        .update({'exam_date': date.toUtc().toIso8601String()})
+        .eq('id', materialId);
+
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data([
+        for (final m in current)
+          if (m.id == materialId) m.copyWith(examDate: date) else m,
+      ]);
+    }
+  }
+
+  Future<void> clearExamDate(String materialId) async {
+    await Supabase.instance.client
+        .from('materials')
+        .update({'exam_date': null})
+        .eq('id', materialId);
+
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data([
+        for (final m in current)
+          if (m.id == materialId) m.copyWith(clearExamDate: true) else m,
+      ]);
+    }
+  }
+
+  Future<void> assignToSubject(String materialId, String? subjectId) async {
+    await Supabase.instance.client
+        .from('materials')
+        .update({'subject_id': subjectId})
+        .eq('id', materialId);
+
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data([
+        for (final m in current)
+          if (m.id == materialId)
+            m.copyWith(
+              subjectId: subjectId,
+              clearSubjectId: subjectId == null,
+            )
+          else
+            m,
+      ]);
+    }
   }
 }
 
@@ -37,7 +88,7 @@ final materialDetailProvider =
     FutureProvider.family<MaterialModel?, String>((ref, id) async {
   final response = await Supabase.instance.client
       .from('materials')
-      .select('id, title, file_name, status, error_message, raw_text, created_at')
+      .select('id, title, file_name, status, error_message, raw_text, created_at, exam_date')
       .eq('id', id)
       .single();
   return MaterialModel.fromJson(Map<String, dynamic>.from(response as Map));

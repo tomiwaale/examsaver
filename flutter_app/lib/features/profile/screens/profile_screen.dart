@@ -10,8 +10,13 @@ import '../../billing/models/subscription_model.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../billing/screens/subscription_screen.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../achievements/models/badge_model.dart';
+import '../../achievements/providers/achievements_provider.dart';
 import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../core/constants/app_constants.dart';
 import '../providers/profile_provider.dart';
 import 'edit_profile_screen.dart';
 
@@ -392,6 +397,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
             const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
+            // Badge strip
+            SliverToBoxAdapter(
+              child: _BadgeStrip(onViewAll: () => context.push(AppRoutes.achievements)),
+            ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+
             // Menu items
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -401,7 +413,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _MenuItem(
                       icon: Icons.school_rounded,
                       label: 'Subjects',
-                      onTap: () {}),
+                      onTap: () => context.push(AppRoutes.onboardingSubject)),
+                  _MenuItem(
+                      icon: Icons.military_tech_rounded,
+                      label: 'Achievements',
+                      onTap: () => context.push(AppRoutes.achievements)),
                   _MenuItem(
                       icon: Icons.notifications_outlined,
                       label: 'Notifications',
@@ -418,7 +434,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   _MenuItem(
                       icon: Icons.help_outline_rounded,
                       label: 'Help & Support',
-                      onTap: () {}),
+                      onTap: () => launchUrl(
+                            Uri.parse(AppConstants.supportUrl),
+                            mode: LaunchMode.externalApplication,
+                          )),
                   _MenuItem(
                     icon: Icons.logout_rounded,
                     label: 'Sign Out',
@@ -442,6 +461,82 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Badge strip shown on the profile page ────────────────────────────────────
+
+class _BadgeStrip extends ConsumerWidget {
+  final VoidCallback onViewAll;
+  const _BadgeStrip({required this.onViewAll});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final earned = ref.watch(achievementsProvider);
+    final earnedIds = earned.valueOrNull?.map((b) => b.badgeId).toSet() ?? {};
+    final earnedCount = earnedIds.length;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Badges', style: AppTextStyles.labelLarge),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$earnedCount of ${allBadges.length} earned',
+                    style: AppTextStyles.caption
+                        .copyWith(color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            // Mini badge icons
+            Row(
+              children: allBadges.map((def) {
+                final has = earnedIds.contains(def.id);
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: has
+                          ? def.color.withValues(alpha: 0.15)
+                          : AppColors.border.withValues(alpha: 0.4),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      def.icon,
+                      size: 18,
+                      color: has
+                          ? def.color
+                          : AppColors.textMuted.withValues(alpha: 0.4),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textMuted),
+              onPressed: onViewAll,
+              visualDensity: VisualDensity.compact,
+            ),
           ],
         ),
       ),

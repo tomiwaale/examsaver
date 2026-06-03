@@ -168,6 +168,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  Future<void> sendPasswordReset(String email) async {
+    final client = _client;
+    if (client == null) throw Exception('Supabase not configured');
+    await client.auth.resetPasswordForEmail(email);
+  }
+
   Future<void> signIn({required String email, required String password}) async {
     final client = _client;
     if (client == null) throw Exception('Supabase not configured');

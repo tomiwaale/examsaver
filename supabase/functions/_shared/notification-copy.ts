@@ -156,6 +156,51 @@ export function daysSince(dateLike: string): number {
   return Math.max(1, Math.floor((Date.now() - then) / DAY_MS));
 }
 
+// ── Weekly progress digest (sent every Sunday) ───────────────────────────────
+
+export function weeklyDigestCopy(
+  cardsReviewed: number,
+  streak: number,
+  challengeWins: number,
+): CopyPair {
+  if (cardsReviewed > 0 || challengeWins > 0) {
+    const parts: string[] = [];
+    if (cardsReviewed > 0) {
+      parts.push(`reviewed ${cardsReviewed} card${cardsReviewed === 1 ? "" : "s"}`);
+    }
+    if (streak > 0) {
+      parts.push(`kept a ${streak}-day streak`);
+    }
+    if (challengeWins > 0) {
+      parts.push(`won ${challengeWins} challenge${challengeWins === 1 ? "" : "s"}`);
+    }
+    const last = parts.pop()!;
+    const summary = parts.length === 0 ? last : `${parts.join(", ")}, and ${last}`;
+    return {
+      title: "Your week in review 📊",
+      body: `This week you ${summary}. Great work!`,
+    };
+  }
+
+  // Inactive user — rotate re-engagement message by ISO week number
+  const weekNum = Math.floor(Date.now() / (7 * DAY_MS));
+  const pool: CopyPair[] = [
+    {
+      title: "A new week is here 🌅",
+      body: "Start fresh — even a 5-minute session can build momentum.",
+    },
+    {
+      title: "Your materials are waiting 📚",
+      body: "Come back this week and review a few cards. You've got this!",
+    },
+    {
+      title: "New week, fresh start 🚀",
+      body: "Open ExamSaver today and rebuild your study habit.",
+    },
+  ];
+  return pool[weekNum % pool.length];
+}
+
 export function missYouCopy(daysAway: number): CopyPair {
   const pool = daysAway <= 3
     ? RECENTLY_AWAY

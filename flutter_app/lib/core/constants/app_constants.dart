@@ -39,6 +39,7 @@ class AppConstants {
   // Legal — update these to match your deployed admin domain
   static const String privacyPolicyUrl = 'https://examsaverapp.com/privacy';
   static const String termsOfServiceUrl = 'https://examsaverapp.com/terms';
+  static const String supportUrl = 'https://examsaverapp.com/support';
 
   // Supabase Storage buckets
   static const String documentsBucket = 'documents';

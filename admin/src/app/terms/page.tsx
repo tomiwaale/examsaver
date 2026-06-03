@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AppIcon } from "@/components/AppIcon";
 
 export const metadata: Metadata = {
   title: "Terms of Service — ExamSaver",
@@ -16,10 +17,8 @@ export default function TermsOfServicePage() {
       <header className="bg-[#2D3186] text-white">
         <div className="max-w-4xl mx-auto px-6 py-8 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#00E5CC] flex items-center justify-center text-[#2D3186] font-bold text-lg select-none">
-              Q
-            </div>
-            <span className="text-xl font-bold tracking-tight">ExamSaver</span>
+            <AppIcon size={36} style={{ borderRadius: 10, boxShadow: "0 4px 12px rgba(31,214,176,.35)" }} />
+            <span className="text-xl font-bold tracking-tight">Exam<span style={{ color: "#5cf0d2" }}>Saver</span></span>
           </div>
           <Link
             href="/privacy"

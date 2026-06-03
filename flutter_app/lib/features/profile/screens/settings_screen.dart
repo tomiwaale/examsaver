@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/notification_preferences_provider.dart';
 
@@ -36,8 +37,38 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           const _SectionHeader('Account'),
-          _ActionTile(label: 'Change Password', icon: Icons.lock_outline_rounded, onTap: () {}),
-          _ActionTile(label: 'Linked Accounts', icon: Icons.link_rounded, onTap: () {}),
+          _ActionTile(
+            label: 'Change Password',
+            icon: Icons.lock_outline_rounded,
+            onTap: () async {
+              final email = ref.read(currentUserProvider)?.email;
+              if (email == null || email.isEmpty) return;
+              try {
+                await ref.read(authProvider.notifier).sendPasswordReset(email);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Reset link sent — check your inbox.')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                        content: Text(e.toString()),
+                        backgroundColor: AppColors.error),
+                  );
+                }
+              }
+            },
+          ),
+          _ActionTile(
+            label: 'Linked Accounts',
+            icon: Icons.link_rounded,
+            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Linked accounts coming soon.')),
+            ),
+          ),
           _ActionTile(
             label: 'Export Data',
             icon: Icons.download_rounded,

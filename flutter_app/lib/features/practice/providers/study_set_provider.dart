@@ -133,6 +133,23 @@ class FillBlankItem {
       );
 }
 
+/// Wraps MCQ questions together with the study-set ID so session screens
+/// can record mastery data after the quiz finishes.
+class McqSession {
+  final String? studySetId;
+  final List<McqQuestion> questions;
+
+  const McqSession({this.studySetId, required this.questions});
+}
+
+/// Wraps fill-blank items together with the study-set ID for mastery tracking.
+class FillBlankSessionData {
+  final String? studySetId;
+  final List<FillBlankItem> items;
+
+  const FillBlankSessionData({this.studySetId, required this.items});
+}
+
 class SummaryContent {
   final String content;
   final String? studySetId;
@@ -458,7 +475,7 @@ final flashcardSessionProvider =
 
 // ── MCQ provider ──────────────────────────────────────────────────────────────
 
-final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
+final mcqProvider = FutureProvider.family<McqSession, GenerateParams>(
     (ref, params) async {
   if (params.studySetId != null) {
     final existing = await Supabase.instance.client
@@ -469,9 +486,12 @@ final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
     if (existing == null) {
       throw Exception('Shared MCQ set not found.');
     }
-    return (existing['items'] as List)
-        .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
-        .toList();
+    return McqSession(
+      studySetId: params.studySetId,
+      questions: (existing['items'] as List)
+          .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
+          .toList(),
+    );
   }
 
   final useCache =
@@ -480,16 +500,19 @@ final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
   final existing = useCache
       ? await Supabase.instance.client
           .from('study_sets')
-          .select('items')
+          .select('id, items')
           .eq('material_id', params.materialId)
           .eq('type', 'mcq')
           .maybeSingle()
       : null;
 
   if (existing != null) {
-    return (existing['items'] as List)
-        .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
-        .toList();
+    return McqSession(
+      studySetId: existing['id'] as String?,
+      questions: (existing['items'] as List)
+          .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
+          .toList(),
+    );
   }
 
   final data = await _post('/generate/mcqs', {
@@ -498,15 +521,18 @@ final mcqProvider = FutureProvider.family<List<McqQuestion>, GenerateParams>(
     'usmle_mode': params.usmleMode,
     if (params.count != null) 'count': params.count,
   });
-  return (data['questions'] as List)
-      .map((q) => McqQuestion.fromJson(q as Map<String, dynamic>))
-      .toList();
+  return McqSession(
+    studySetId: data['set_id'] as String?,
+    questions: (data['questions'] as List)
+        .map((q) => McqQuestion.fromJson(q as Map<String, dynamic>))
+        .toList(),
+  );
 });
 
 // ── Fill-blank provider ───────────────────────────────────────────────────────
 
 final fillBlankProvider =
-    FutureProvider.family<List<FillBlankItem>, GenerateParams>(
+    FutureProvider.family<FillBlankSessionData, GenerateParams>(
         (ref, params) async {
   if (params.studySetId != null) {
     final existing = await Supabase.instance.client
@@ -517,9 +543,13 @@ final fillBlankProvider =
     if (existing == null) {
       throw Exception('Shared fill-in-the-blank set not found.');
     }
-    return (existing['items'] as List)
-        .map((q) => FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
-        .toList();
+    return FillBlankSessionData(
+      studySetId: params.studySetId,
+      items: (existing['items'] as List)
+          .map((q) =>
+              FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
+          .toList(),
+    );
   }
 
   final useCache =
@@ -528,16 +558,20 @@ final fillBlankProvider =
   final existing = useCache
       ? await Supabase.instance.client
           .from('study_sets')
-          .select('items')
+          .select('id, items')
           .eq('material_id', params.materialId)
           .eq('type', 'fill_blank')
           .maybeSingle()
       : null;
 
   if (existing != null) {
-    return (existing['items'] as List)
-        .map((q) => FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
-        .toList();
+    return FillBlankSessionData(
+      studySetId: existing['id'] as String?,
+      items: (existing['items'] as List)
+          .map((q) =>
+              FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
+          .toList(),
+    );
   }
 
   final data = await _post('/generate/fill-blank', {
@@ -545,9 +579,12 @@ final fillBlankProvider =
     'difficulty': params.difficulty,
     if (params.count != null) 'count': params.count,
   });
-  return (data['questions'] as List)
-      .map((q) => FillBlankItem.fromJson(q as Map<String, dynamic>))
-      .toList();
+  return FillBlankSessionData(
+    studySetId: data['set_id'] as String?,
+    items: (data['questions'] as List)
+        .map((q) => FillBlankItem.fromJson(q as Map<String, dynamic>))
+        .toList(),
+  );
 });
 
 // ── Summary provider ──────────────────────────────────────────────────────────

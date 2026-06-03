@@ -9,7 +9,9 @@ import '../../practice/providers/study_set_provider.dart';
 import '../../practice/widgets/generate_options_sheet.dart';
 import '../../practice/widgets/process_material_sheet.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
+import '../../exam/providers/exam_countdown_provider.dart';
 import '../models/material_model.dart';
+import '../providers/mastery_provider.dart';
 import '../providers/material_delete_provider.dart';
 import '../providers/materials_provider.dart';
 
@@ -101,6 +103,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         ? 'Document'
         : material.fileExtension.toUpperCase();
     final isDeleting = ref.watch(materialDeleteProvider) == material.id;
+    final masteryAsync = ref.watch(materialMasteryProvider(material.id));
 
     return Scaffold(
       appBar: AppBar(
@@ -153,6 +156,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                 _StatusPill(status: material.status),
               ],
             ),
+            const SizedBox(height: 12),
+            _ExamDateRow(material: material),
             const SizedBox(height: 24),
             if (material.isProcessing) ...[
               Container(
@@ -247,6 +252,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              _MasteryCard(masteryAsync: masteryAsync),
               if (material.rawText != null && material.rawText!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 GestureDetector(
@@ -515,6 +522,122 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
   }
 }
 
+class _ExamDateRow extends ConsumerWidget {
+  final MaterialModel material;
+  const _ExamDateRow({required this.material});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final examDate = material.examDate;
+
+    if (examDate != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final examDay =
+          DateTime(examDate.year, examDate.month, examDate.day);
+      final daysLeft = examDay.difference(today).inDays;
+
+      final Color chipColor;
+      final String label;
+      if (daysLeft < 0) {
+        chipColor = AppColors.textMuted;
+        label = 'Exam passed';
+      } else if (daysLeft == 0) {
+        chipColor = AppColors.error;
+        label = 'Exam Today!';
+      } else if (daysLeft <= 3) {
+        chipColor = AppColors.error;
+        label = 'Exam in $daysLeft ${daysLeft == 1 ? 'day' : 'days'}';
+      } else if (daysLeft <= 7) {
+        chipColor = AppColors.warning;
+        label = 'Exam in $daysLeft days';
+      } else {
+        chipColor = AppColors.info;
+        label = 'Exam in $daysLeft days';
+      }
+
+      return Row(
+        children: [
+          GestureDetector(
+            onTap: () => _pickDate(context, ref, examDate),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: chipColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+                border:
+                    Border.all(color: chipColor.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.event_rounded, size: 13, color: chipColor),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: AppTextStyles.labelSmall
+                        .copyWith(color: chipColor),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => _clearDate(ref),
+            child: const Icon(Icons.close_rounded,
+                size: 15, color: AppColors.textMuted),
+          ),
+        ],
+      );
+    }
+
+    return GestureDetector(
+      onTap: () => _pickDate(context, ref, null),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.event_outlined,
+              size: 14, color: AppColors.textMuted),
+          const SizedBox(width: 5),
+          Text(
+            'Set exam date',
+            style: AppTextStyles.labelSmall
+                .copyWith(color: AppColors.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickDate(
+      BuildContext context, WidgetRef ref, DateTime? current) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? now.add(const Duration(days: 7)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 730)),
+      helpText: 'Select exam date',
+    );
+    if (picked == null) return;
+    await ref
+        .read(materialsProvider.notifier)
+        .setExamDate(material.id, picked);
+    ref.invalidate(materialDetailProvider(material.id));
+    ref.invalidate(examCountdownsProvider);
+  }
+
+  Future<void> _clearDate(WidgetRef ref) async {
+    await ref
+        .read(materialsProvider.notifier)
+        .clearExamDate(material.id);
+    ref.invalidate(materialDetailProvider(material.id));
+    ref.invalidate(examCountdownsProvider);
+  }
+}
+
 class _StatusPill extends StatelessWidget {
   final String status;
   const _StatusPill({required this.status});
@@ -584,6 +707,87 @@ class _StudyTool extends StatelessWidget {
             Text(label, style: AppTextStyles.labelLarge.copyWith(color: color)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _MasteryCard extends StatelessWidget {
+  final AsyncValue<int> masteryAsync;
+  const _MasteryCard({required this.masteryAsync});
+
+  Color _color(int pct) {
+    if (pct >= 80) return AppColors.success;
+    if (pct >= 40) return AppColors.warning;
+    return AppColors.error;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = masteryAsync.valueOrNull;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.military_tech_rounded,
+                  size: 16, color: AppColors.primary),
+              const SizedBox(width: 6),
+              const Text('Mastery', style: AppTextStyles.labelMedium),
+              const Spacer(),
+              if (pct == null)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
+                )
+              else
+                Text(
+                  pct > 0 ? '$pct%' : 'Not started',
+                  style: AppTextStyles.labelLarge
+                      .copyWith(color: pct > 0 ? _color(pct) : AppColors.textMuted),
+                ),
+            ],
+          ),
+          if (pct != null && pct > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: pct / 100,
+                minHeight: 7,
+                backgroundColor: AppColors.surfaceVariant,
+                valueColor: AlwaysStoppedAnimation(_color(pct)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              pct >= 100
+                  ? 'All questions mastered!'
+                  : pct >= 80
+                      ? 'Almost there — finish strong!'
+                      : pct >= 40
+                          ? 'Good progress — keep going!'
+                          : 'Keep practicing to improve mastery',
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary),
+            ),
+          ] else if (pct == 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Answer questions correctly 2× in a row to master them',
+              style:
+                  AppTextStyles.bodySmall.copyWith(color: AppColors.textMuted),
+            ),
+          ],
+        ],
       ),
     );
   }

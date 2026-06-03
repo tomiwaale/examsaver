@@ -15,7 +15,7 @@ import '../models/subscription_model.dart';
 class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   final Ref _ref;
 
-  SubscriptionNotifier(this._ref) : super(const SubscriptionState()) {
+  SubscriptionNotifier(this._ref) : super(_buildInitialState(_ref)) {
     // Fetch immediately if a session already exists (app cold-start while logged in).
     final user = _ref.read(currentUserProvider);
     if (user != null) fetchStatus();
@@ -28,6 +28,11 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
         state = const SubscriptionState();
       }
     });
+  }
+
+  static SubscriptionState _buildInitialState(Ref ref) {
+    final user = ref.read(currentUserProvider);
+    return SubscriptionState(isLoading: user != null);
   }
 
   Future<void> fetchStatus() async {

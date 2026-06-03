@@ -160,12 +160,15 @@ Future<void> _showRoomInviteBanner(
         QuizRoomInvite.fromJson(Map<String, dynamic>.from(row as Map));
     if (!invite.canJoin) return;
 
-    NotificationService.showInAppBanner(
+    final code = invite.room.code;
+    NotificationService.showInviteDialog(
       title: '${invite.inviterName} invited you',
       body:
           '${invite.room.questionCount} questions on ${invite.room.displayTopic}',
-      route: '/room/lobby/${invite.room.code}?join=1',
+      acceptLabel: 'Join Room',
+      declineLabel: 'Not now',
       icon: Icons.groups_rounded,
+      onAccept: () => NotificationService.navigate('/room/lobby/$code?join=1'),
     );
   } catch (_) {
     // Invite banners are best-effort only.

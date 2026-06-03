@@ -43,6 +43,7 @@ class NotificationService {
   NotificationService._();
 
   static final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+  static final navigatorKey = GlobalKey<NavigatorState>();
   static final _localNotifications = FlutterLocalNotificationsPlugin();
   static final _fcm = FirebaseMessaging.instance;
   static StreamSubscription<String>? _tokenRefreshSubscription;
@@ -477,6 +478,34 @@ class NotificationService {
       );
   }
 
+  static void navigate(String route) => _dispatchRoute(route);
+
+  static void showInviteDialog({
+    required String title,
+    required String body,
+    String acceptLabel = 'Accept',
+    String declineLabel = 'Decline',
+    required VoidCallback onAccept,
+    Future<void> Function()? onDecline,
+    IconData icon = Icons.bolt_rounded,
+  }) {
+    final context = navigatorKey.currentContext;
+    if (context == null) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _InviteDialog(
+        title: title,
+        body: body,
+        acceptLabel: acceptLabel,
+        declineLabel: declineLabel,
+        onAccept: onAccept,
+        onDecline: onDecline,
+        icon: icon,
+      ),
+    );
+  }
+
   static Future<void> removeToken() async {
     try {
       final token = await _fcm.getToken();
@@ -520,5 +549,192 @@ class NotificationService {
       return;
     }
     handler(normalised);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Global invite dialog — shown on top of any screen via the navigator key
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _InviteDialog extends StatefulWidget {
+  final String title;
+  final String body;
+  final String acceptLabel;
+  final String declineLabel;
+  final VoidCallback onAccept;
+  final Future<void> Function()? onDecline;
+  final IconData icon;
+
+  const _InviteDialog({
+    required this.title,
+    required this.body,
+    required this.acceptLabel,
+    required this.declineLabel,
+    required this.onAccept,
+    this.onDecline,
+    required this.icon,
+  });
+
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog> {
+  bool _declining = false;
+
+  void _handleAccept() {
+    Navigator.of(context).pop();
+    widget.onAccept();
+  }
+
+  Future<void> _handleDecline() async {
+    if (_declining) return;
+    setState(() => _declining = true);
+    try {
+      await widget.onDecline?.call();
+    } finally {
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 28,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+                decoration: const BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(widget.icon, color: Colors.white, size: 30),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      widget.title,
+                      style: const TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+                child: Column(
+                  children: [
+                    Text(
+                      widget.body,
+                      style: const TextStyle(
+                        fontFamily: 'Nunito',
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                        height: 1.5,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: AppColors.primaryGradient,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: ElevatedButton(
+                          onPressed: _declining ? null : _handleAccept,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: Text(
+                            widget.acceptLabel,
+                            style: const TextStyle(
+                              fontFamily: 'Nunito',
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        onPressed: _declining ? null : _handleDecline,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: _declining
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.textSecondary,
+                                ),
+                              )
+                            : Text(
+                                widget.declineLabel,
+                                style: const TextStyle(
+                                  fontFamily: 'Nunito',
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

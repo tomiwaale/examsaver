@@ -202,9 +202,9 @@ class _MaterialPracticeCard extends ConsumerWidget {
 
           const Divider(height: 1, color: AppColors.divider),
 
-          // Mode buttons
+          // Mode buttons — row 1: quiz modes
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
             child: Row(
               children: [
                 _ModeButton(
@@ -250,6 +250,35 @@ class _MaterialPracticeCard extends ConsumerWidget {
                     'fill-blank',
                     hasExisting: status.hasFillBlank,
                   ),
+                ),
+              ],
+            ),
+          ),
+
+          // Mode buttons — row 2: read/explore modes
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Row(
+              children: [
+                _ModeButton(
+                  icon: Icons.summarize_rounded,
+                  label: 'Summary',
+                  color: AppColors.success,
+                  hasContent: status.hasSummary,
+                  onTap: () => context.push(
+                    '/practice/summary/${material.id}',
+                    extra: GenerateParams(
+                      materialId: material.id,
+                      materialTitle: material.title,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _ModeButton(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Chat',
+                  color: AppColors.accent,
+                  onTap: () => context.push('/chat/${material.id}'),
                 ),
               ],
             ),
@@ -399,6 +428,27 @@ class _GenerateOptionsSheetState extends ConsumerState<_GenerateOptionsSheet> {
                 ),
               ),
               const SizedBox(height: 12),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => _practiceNow(FlashcardStudyMode.allCards),
+                  icon: const Icon(Icons.layers_rounded,
+                      color: AppColors.primary),
+                  label: const Text(
+                    'Study All Cards',
+                    style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.primary),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
             ] else ...[
               SizedBox(
                 height: 52,
