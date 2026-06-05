@@ -71,12 +71,28 @@ class Settings(BaseSettings):
     flutterwave_webhook_hash: str = ""         # Set in FLW dashboard → Webhooks → Secret Hash
     flutterwave_base_url: str = "https://api.flutterwave.com/v3"
 
+    # Flutterwave Payment Plan IDs — create each plan on the FLW dashboard under
+    # Subscriptions → Payment Plans, then paste the integer plan IDs here.
+    # Nigeria pays in NGN; everyone else pays in USD.
+    # If a plan ID is blank the first payment still works but won't auto-renew.
+    flw_plan_standard_monthly_ngn: str = ""
+    flw_plan_standard_monthly_usd: str = ""
+    flw_plan_standard_yearly_ngn: str = ""
+    flw_plan_standard_yearly_usd: str = ""
+    flw_plan_premium_monthly_ngn: str = ""
+    flw_plan_premium_monthly_usd: str = ""
+    flw_plan_premium_yearly_ngn: str = ""
+    flw_plan_premium_yearly_usd: str = ""
+
     # Google Play Billing
     # Option A (cloud/Railway): set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to the full JSON string.
     # Option B (local): set GOOGLE_PLAY_SERVICE_ACCOUNT_PATH to the file path.
     google_play_service_account_json: str = ""
     google_play_service_account_path: str = "./google-play-service-account.json"
     google_play_package_name: str = "com.example.quizify"  # Update before publishing
+    # Secret token appended to the Pub/Sub push URL so only Google can call the webhook.
+    # Set the same value in Cloud Pub/Sub → push subscription URL → ?token=VALUE
+    google_play_webhook_token: str = ""
 
     # App public URL (used for redirect after payment)
     app_base_url: str = "https://quizify.app"

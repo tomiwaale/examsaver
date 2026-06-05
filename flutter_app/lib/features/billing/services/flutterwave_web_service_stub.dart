@@ -34,6 +34,7 @@ Future<FwCheckoutResult> openFlutterwaveInline({
   required String userId,
   required String userEmail,
   required String userName,
+  int? paymentPlanId,
 }) async =>
     FwCheckoutResult.error('Not available on this platform');
 

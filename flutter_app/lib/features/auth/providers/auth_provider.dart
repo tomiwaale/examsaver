@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/services/notification_service.dart';
 
 // ---------------------------------------------------------------------------
@@ -184,6 +186,29 @@ class AuthNotifier extends StateNotifier<AuthState> {
       await NotificationService.registerToken();
     } finally {
       state = state.copyWith(loading: false);
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    final client = _client;
+    if (client == null) throw Exception('Supabase not configured');
+
+    final session = client.auth.currentSession;
+    if (session == null) throw Exception('Not authenticated');
+
+    state = state.copyWith(loading: true);
+    try {
+      final response = await http.delete(
+        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/users/me'),
+        headers: {'Authorization': 'Bearer ${session.accessToken}'},
+      );
+      if (response.statusCode != 204) {
+        throw Exception('Failed to delete account');
+      }
+      await signOut();
+    } catch (e) {
+      state = state.copyWith(loading: false);
+      rethrow;
     }
   }
 

@@ -98,6 +98,9 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: '1.0.0'),
+          const SizedBox(height: 24),
+          const _SectionHeader('Danger Zone'),
+          _DeleteAccountTile(),
         ],
       ),
     );
@@ -217,6 +220,58 @@ class _ToggleTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _DeleteAccountTile extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        onTap: () => _confirm(context, ref),
+        tileColor: AppColors.error.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        leading: const Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 22),
+        title: Text('Delete Account', style: AppTextStyles.labelLarge.copyWith(color: AppColors.error)),
+        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.error, size: 20),
+      ),
+    );
+  }
+
+  Future<void> _confirm(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: const Text(
+          'This will permanently delete your account and all your data. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(authProvider.notifier).deleteAccount();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete account: $e'), backgroundColor: AppColors.error),
+        );
+      }
+    }
   }
 }
 

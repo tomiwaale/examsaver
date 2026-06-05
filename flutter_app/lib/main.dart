@@ -9,6 +9,7 @@ import 'core/router/app_router.dart';
 import 'core/services/engagement_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
+import 'features/billing/providers/subscription_provider.dart';
 import 'features/challenge/providers/challenge_provider.dart';
 import 'features/challenge/providers/room_invites_provider.dart';
 
@@ -55,16 +56,17 @@ class ExamSaverApp extends ConsumerWidget {
   }
 }
 
-/// Wraps the app with a lifecycle observer so we can track session duration.
-class _AppWithLifecycle extends StatefulWidget {
+/// Wraps the app with a lifecycle observer so we can track session duration
+/// and refresh subscription state when the app comes back to the foreground.
+class _AppWithLifecycle extends ConsumerStatefulWidget {
   final dynamic router;
   const _AppWithLifecycle({required this.router});
 
   @override
-  State<_AppWithLifecycle> createState() => _AppWithLifecycleState();
+  ConsumerState<_AppWithLifecycle> createState() => _AppWithLifecycleState();
 }
 
-class _AppWithLifecycleState extends State<_AppWithLifecycle>
+class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     with WidgetsBindingObserver {
   @override
   void initState() {
@@ -85,6 +87,7 @@ class _AppWithLifecycleState extends State<_AppWithLifecycle>
     switch (state) {
       case AppLifecycleState.resumed:
         EngagementService.startSession();
+        ref.read(subscriptionProvider.notifier).fetchStatus();
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:

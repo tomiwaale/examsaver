@@ -10,11 +10,12 @@ Endpoints:
 """
 from __future__ import annotations
 
-import uuid
+import base64
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from supabase import acreate_client
 
@@ -46,6 +47,18 @@ class CancelRequest(BaseModel):
     reason: Optional[str] = None
 
 
+class ChangePlanRequest(BaseModel):
+    plan: str             # 'standard' | 'premium'
+    billing_cycle: str    # 'monthly' | 'yearly'
+    currency: str = "NGN"
+
+
+class PrepareInlineRequest(BaseModel):
+    plan: str             # 'standard' | 'premium'
+    billing_cycle: str    # 'monthly' | 'yearly'
+    currency: str = "NGN"
+
+
 class VerifyPlayRequest(BaseModel):
     purchase_token: str
     product_id: str
@@ -56,6 +69,60 @@ def _raise_flutterwave_http_error(exc: flw.FlutterwaveError) -> None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
     raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+
+# ─────────────────────────────────────────────
+# POST /prepare-inline — params for FLW inline JS checkout (web only)
+# ─────────────────────────────────────────────
+
+@router.post("/prepare-inline")
+async def prepare_inline(
+    body: PrepareInlineRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """
+    Called by the Flutter web app before opening the Flutterwave inline JS
+    popup. Returns the tx_ref, amount, currency, and payment_plan_id so the
+    frontend never hard-codes billing amounts or plan IDs.
+    Including payment_plan_id in the popup config makes Flutterwave charge the
+    card automatically on each renewal cycle.
+    """
+    if body.plan not in ("standard", "premium"):
+        raise HTTPException(400, "Invalid plan.")
+    if body.billing_cycle not in ("monthly", "yearly"):
+        raise HTTPException(400, "Invalid billing_cycle.")
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    profile_res = await sb.table("profiles") \
+        .select("display_name, email") \
+        .eq("id", current_user.id) \
+        .single() \
+        .execute()
+    profile = profile_res.data or {}
+
+    # Reuse create_payment_link to generate a consistent tx_ref and resolve
+    # the correct amount/currency — we just won't use the hosted link URL.
+    redirect_url = f"{settings.app_base_url}/billing/callback"
+    try:
+        result = await flw.create_payment_link(
+            user_id=current_user.id,
+            email=profile.get("email", ""),
+            name=profile.get("display_name", ""),
+            plan=body.plan,
+            billing_cycle=body.billing_cycle,
+            currency=body.currency,
+            redirect_url=redirect_url,
+        )
+    except flw.FlutterwaveError as exc:
+        _raise_flutterwave_http_error(exc)
+
+    return {
+        "tx_ref": result["tx_ref"],
+        "amount": result["amount"],
+        "currency": result["currency"],
+        "payment_plan_id": result["payment_plan_id"],  # None if not configured
+    }
 
 
 # ─────────────────────────────────────────────
@@ -166,9 +233,18 @@ async def verify_payment(
 
     await sb.table("profiles").update(update_payload).eq("id", current_user.id).execute()
 
-    # Log billing event
-    event_type = "plan_upgraded" if old_plan != "free" else "subscription_created"
-    await sb.table("billing_events").insert({
+    # Log billing event — detect new subscription, upgrade, or downgrade
+    plan_order = {"free": 0, "standard": 1, "premium": 2}
+    if old_plan == "free":
+        event_type = "subscription_created"
+    elif plan_order.get(plan, 0) > plan_order.get(old_plan, 0):
+        event_type = "plan_upgraded"
+    elif plan_order.get(plan, 0) < plan_order.get(old_plan, 0):
+        event_type = "plan_downgraded"
+    else:
+        event_type = "subscription_renewed"
+
+    events = [{
         "user_id": current_user.id,
         "event_type": event_type,
         "from_plan": old_plan,
@@ -178,7 +254,19 @@ async def verify_payment(
         "flw_tx_ref": body.tx_ref,
         "flw_tx_id": body.tx_id,
         "metadata": {"billing_cycle": billing_cycle},
-    }).execute()
+    }]
+
+    # When switching plans, also record cancellation of the old plan
+    if event_type in ("plan_upgraded", "plan_downgraded"):
+        events.insert(0, {
+            "user_id": current_user.id,
+            "event_type": "subscription_cancelled",
+            "from_plan": old_plan,
+            "metadata": {"reason": "plan_changed"},
+        })
+
+    for event in events:
+        await sb.table("billing_events").insert(event).execute()
 
     return {
         "success": True,
@@ -410,6 +498,256 @@ async def cancel_subscription(
 
 
 # ─────────────────────────────────────────────
+# POST /change-plan — switch between paid plans
+# ─────────────────────────────────────────────
+
+@router.post("/change-plan")
+async def change_plan(
+    body: ChangePlanRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """
+    For existing paid subscribers switching between Standard and Premium.
+    Validates the switch, logs the intent, and returns a Flutterwave payment
+    link. The /verify endpoint finalizes the plan switch once payment completes,
+    atomically replacing the old plan.
+    """
+    if body.plan not in ("standard", "premium"):
+        raise HTTPException(400, "Invalid plan. Must be 'standard' or 'premium'.")
+    if body.billing_cycle not in ("monthly", "yearly"):
+        raise HTTPException(400, "Invalid billing_cycle. Must be 'monthly' or 'yearly'.")
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    profile_res = await sb.table("profiles") \
+        .select("plan, plan_status, display_name, email") \
+        .eq("id", current_user.id) \
+        .single() \
+        .execute()
+    profile = profile_res.data or {}
+    current_plan = profile.get("plan", "free")
+
+    if current_plan == "free":
+        raise HTTPException(400, "No active subscription to change. Use /checkout to subscribe.")
+    if current_plan == body.plan:
+        raise HTTPException(400, "You are already on this plan.")
+    if profile.get("plan_status") == "cancelled":
+        raise HTTPException(400, "Your subscription is already cancelled. Use /checkout to resubscribe.")
+
+    redirect_url = f"{settings.app_base_url}/billing/callback"
+
+    try:
+        result = await flw.create_payment_link(
+            user_id=current_user.id,
+            email=profile["email"],
+            name=profile["display_name"],
+            plan=body.plan,
+            billing_cycle=body.billing_cycle,
+            currency=body.currency,
+            redirect_url=redirect_url,
+        )
+    except flw.FlutterwaveError as exc:
+        _raise_flutterwave_http_error(exc)
+
+    plan_order = {"standard": 1, "premium": 2}
+    direction = "upgrade" if plan_order.get(body.plan, 0) > plan_order.get(current_plan, 0) else "downgrade"
+
+    await sb.table("billing_events").insert({
+        "user_id": current_user.id,
+        "event_type": "plan_change_initiated",
+        "from_plan": current_plan,
+        "to_plan": body.plan,
+        "metadata": {
+            "billing_cycle": body.billing_cycle,
+            "direction": direction,
+        },
+    }).execute()
+
+    return result
+
+
+# ─────────────────────────────────────────────
+# POST /play-webhook — Google Play RTDN via Pub/Sub
+# ─────────────────────────────────────────────
+
+# Notification types from the Play Developer Notifications reference.
+_PLAY_NOTIF_RENEWED   = 2
+_PLAY_NOTIF_CANCELED  = 3
+_PLAY_NOTIF_RECOVERED = 1   # recovered from account hold — treat like renewal
+_PLAY_NOTIF_REVOKED   = 12  # refunded; revoke access immediately
+_PLAY_NOTIF_EXPIRED   = 13  # subscription period ended without renewal
+
+@router.post("/play-webhook")
+async def play_webhook(
+    request: Request,
+    token: str = Query(default=""),
+):
+    """
+    Receives Google Play Real-time Developer Notifications pushed by Cloud Pub/Sub.
+
+    Setup (one-time):
+      1. Create a Pub/Sub topic in Google Cloud and link it in Play Console →
+         Monetisation → Real-time developer notifications.
+      2. Create a push subscription on that topic with URL:
+           https://<your-api>/api/v1/billing/play-webhook?token=<GOOGLE_PLAY_WEBHOOK_TOKEN>
+      3. Set GOOGLE_PLAY_WEBHOOK_TOKEN in backend/.env to the same value.
+    """
+    expected = settings.google_play_webhook_token.strip()
+    if not expected or token != expected:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid webhook token.")
+
+    body = await request.json()
+    encoded_data = body.get("message", {}).get("data", "")
+    if not encoded_data:
+        # Pub/Sub test notification — acknowledge immediately.
+        return {"status": "ok"}
+
+    try:
+        notification = json.loads(base64.b64decode(encoded_data))
+    except Exception:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Could not decode Pub/Sub message.")
+
+    sub_notif = notification.get("subscriptionNotification")
+    if not sub_notif:
+        # Not a subscription event (e.g. one-time product) — ignore.
+        return {"status": "ok"}
+
+    notif_type   = sub_notif.get("notificationType")
+    purchase_token = sub_notif.get("purchaseToken", "")
+    product_id   = sub_notif.get("subscriptionId", "")
+
+    if not purchase_token:
+        return {"status": "ok"}
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    # Look up the user by the purchase token stored when they first subscribed.
+    event_res = await sb.table("billing_events") \
+        .select("user_id") \
+        .filter("metadata->>purchase_token", "eq", purchase_token) \
+        .filter("metadata->>source", "eq", "google_play") \
+        .order("created_at", desc=True) \
+        .limit(1) \
+        .execute()
+
+    rows = event_res.data or []
+    if not rows:
+        # Token not in our DB — nothing to update.
+        return {"status": "ok"}
+
+    user_id = rows[0]["user_id"]
+    now = datetime.now(timezone.utc)
+
+    if notif_type in (_PLAY_NOTIF_RENEWED, _PLAY_NOTIF_RECOVERED):
+        # Verify with Google to get the real expiry date.
+        sa_json = play.load_service_account_json(
+            settings.google_play_service_account_json,
+            settings.google_play_service_account_path,
+        )
+        if not sa_json:
+            return {"status": "ok"}  # Can't verify without credentials — skip silently.
+
+        try:
+            result = await play.verify_subscription(
+                service_account_json=sa_json,
+                package_name=settings.google_play_package_name,
+                product_id=product_id,
+                purchase_token=purchase_token,
+            )
+        except play.PlayVerificationError:
+            return {"status": "ok"}
+
+        expires_at = result["expires_at"] or (now + timedelta(days=31))
+        plan, _ = result["plan"], result["billing_cycle"]
+
+        await sb.table("profiles").update({
+            "plan": plan,
+            "plan_status": "active",
+            "current_period_start": now.isoformat(),
+            "current_period_end": expires_at.isoformat(),
+        }).eq("id", user_id).execute()
+
+        await sb.table("billing_events").insert({
+            "user_id": user_id,
+            "event_type": "subscription_renewed",
+            "to_plan": plan,
+            "metadata": {
+                "source": "google_play",
+                "product_id": product_id,
+                "notification_type": notif_type,
+            },
+        }).execute()
+
+    elif notif_type == _PLAY_NOTIF_CANCELED:
+        # User cancelled — keep access until period end, stop renewing.
+        await sb.table("profiles").update({
+            "plan_status": "cancelled",
+        }).eq("id", user_id).execute()
+
+        await sb.table("billing_events").insert({
+            "user_id": user_id,
+            "event_type": "subscription_cancelled",
+            "metadata": {"source": "google_play", "notification_type": notif_type},
+        }).execute()
+
+    elif notif_type in (_PLAY_NOTIF_REVOKED, _PLAY_NOTIF_EXPIRED):
+        # Revoked (refund) or expired — immediately drop to free.
+        await sb.table("profiles").update({
+            "plan": "free",
+            "plan_status": "active",
+        }).eq("id", user_id).execute()
+
+        await sb.table("billing_events").insert({
+            "user_id": user_id,
+            "event_type": "subscription_expired",
+            "metadata": {"source": "google_play", "notification_type": notif_type},
+        }).execute()
+
+    return {"status": "ok"}
+
+
+# ─────────────────────────────────────────────
+# PATCH /currency — update billing currency (free users only)
+# ─────────────────────────────────────────────
+
+class UpdateCurrencyRequest(BaseModel):
+    currency: str
+
+
+@router.patch("/currency")
+async def update_billing_currency(
+    body: UpdateCurrencyRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """
+    Sets the user's billing currency so the paywall shows local prices.
+    Only allowed while the user is on the free plan — once they pay,
+    the currency is locked to whatever currency Flutterwave or Play charged.
+    """
+    valid = {"NGN", "USD"}
+    if body.currency not in valid:
+        raise HTTPException(400, "Currency must be 'NGN' (Nigeria) or 'USD'.")
+
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    profile_res = await sb.table("profiles") \
+        .select("plan") \
+        .eq("id", current_user.id) \
+        .single() \
+        .execute()
+
+    if (profile_res.data or {}).get("plan", "free") != "free":
+        raise HTTPException(400, "Currency is locked once you have an active subscription.")
+
+    await sb.table("profiles") \
+        .update({"billing_currency": body.currency}) \
+        .eq("id", current_user.id) \
+        .execute()
+
+    return {"currency": body.currency}
+
+
+# ─────────────────────────────────────────────
 # POST /verify-play — verify Google Play purchase
 # ─────────────────────────────────────────────
 
@@ -484,6 +822,9 @@ async def verify_play_purchase(
             "order_id": result["order_id"],
             "payment_state": result["payment_state"],
             "source": "google_play",
+            # Stored so the RTDN webhook can look up this user by purchase token
+            # when Google Play sends renewal / cancellation notifications.
+            "purchase_token": body.purchase_token,
         },
     }).execute()
 

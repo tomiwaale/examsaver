@@ -22,20 +22,15 @@ from app.core.config import settings
 # Amounts must match what's in subscription_plans table
 # ─────────────────────────────────────────────
 
+# Nigeria pays in Naira; everyone else pays in USD.
 PLAN_PRICES: dict[str, dict[str, Any]] = {
     "standard": {
         "NGN": {"amount": 3500,  "currency": "NGN"},
         "USD": {"amount": 6.99,  "currency": "USD"},
-        "GBP": {"amount": 5.49,  "currency": "GBP"},
-        "KES": {"amount": 899,   "currency": "KES"},
-        "GHS": {"amount": 99,    "currency": "GHS"},
     },
     "premium": {
         "NGN": {"amount": 6500,  "currency": "NGN"},
         "USD": {"amount": 14.99, "currency": "USD"},
-        "GBP": {"amount": 11.99, "currency": "GBP"},
-        "KES": {"amount": 1799,  "currency": "KES"},
-        "GHS": {"amount": 199,   "currency": "GHS"},
     },
 }
 
@@ -65,6 +60,18 @@ class FlutterwaveAPIError(FlutterwaveError):
     def __init__(self, message: str, *, status_code: Optional[int] = None):
         super().__init__(message)
         self.status_code = status_code
+
+
+def _get_flw_plan_id(plan: str, billing_cycle: str, currency: str) -> Optional[int]:
+    """
+    Returns the Flutterwave payment plan ID for the given plan/cycle/currency,
+    or None if not configured. The plan ID is set on the initial payment link so
+    that Flutterwave auto-charges the card on every renewal cycle and fires a
+    charge.completed webhook which the /billing/webhook handler processes.
+    """
+    key = f"flw_plan_{plan}_{billing_cycle}_{currency.lower()}"
+    raw = getattr(settings, key, "").strip()
+    return int(raw) if raw.isdigit() else None
 
 
 def _headers() -> dict[str, str]:
@@ -167,6 +174,8 @@ async def create_payment_link(
 
     tx_ref = f"quizify-{user_id[:8]}-{uuid.uuid4().hex[:8]}"
 
+    plan_id = _get_flw_plan_id(plan, billing_cycle, price_info["currency"])
+
     payload = {
         "tx_ref": tx_ref,
         "amount": price_info["amount"],
@@ -178,8 +187,8 @@ async def create_payment_link(
             "name": name,
         },
         "customizations": {
-            "title": "Quizify",
-            "description": f"Quizify {plan.capitalize()} — {billing_cycle}",
+            "title": "ExamSaver",
+            "description": f"ExamSaver {plan.capitalize()} — {billing_cycle}",
             "logo": f"{settings.app_base_url}/assets/logo.png",
         },
         "meta": {
@@ -190,6 +199,9 @@ async def create_payment_link(
         },
     }
 
+    if plan_id:
+        payload["payment_plan"] = plan_id
+
     data = await _request("POST", "/payments", json=payload)
 
     return {
@@ -197,6 +209,7 @@ async def create_payment_link(
         "payment_link": data["data"]["link"],
         "amount": price_info["amount"],
         "currency": price_info["currency"],
+        "payment_plan_id": plan_id,
     }
 
 
@@ -234,7 +247,7 @@ async def charge_saved_card(
     return await _request("POST", "/tokenized-charges", json=payload)
 
 
-def verify_webhook_signature(payload_bytes: bytes, signature: str) -> bool:
+def verify_webhook_signature(_payload_bytes: bytes, signature: str) -> bool:
     """
     Verify Flutterwave webhook signature.
     FLW sends verif-hash header — compare against our secret hash.

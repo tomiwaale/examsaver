@@ -57,6 +57,7 @@ Future<FwCheckoutResult> openFlutterwaveInline({
   required String userId,
   required String userEmail,
   required String userName,
+  int? paymentPlanId,
 }) {
   final completer = Completer<FwCheckoutResult>();
   final description =
@@ -91,7 +92,7 @@ Future<FwCheckoutResult> openFlutterwaveInline({
     return null;
   }
 
-  _flutterwaveCheckout(_makeObj({
+  final config = <String, JSAny?>{
     'public_key': AppConstants.flutterwavePublicKey.toJS,
     'tx_ref': txRef.toJS,
     'amount': amount.toJS,
@@ -112,7 +113,15 @@ Future<FwCheckoutResult> openFlutterwaveInline({
     }),
     'callback': onPayment.toJS,
     'onclose': onClose.toJS,
-  }));
+  };
+
+  // Attaching the payment plan ID makes Flutterwave auto-charge the card on
+  // every renewal cycle and send charge.completed webhooks for each renewal.
+  if (paymentPlanId != null) {
+    config['payment_plan'] = paymentPlanId.toJS;
+  }
+
+  _flutterwaveCheckout(_makeObj(config));
 
   return completer.future;
 }

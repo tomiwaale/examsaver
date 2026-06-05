@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,6 +137,10 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                     const SizedBox(height: 16),
                     if (!sub.isPremium) ...[
                       _UpgradePrompt(sub: sub),
+                      const SizedBox(height: 16),
+                    ],
+                    if (sub.isPaid) ...[
+                      const _ChangePlanCard(),
                       const SizedBox(height: 16),
                     ],
                     _LimitsCard(sub: sub),
@@ -755,7 +759,7 @@ class _BillingInfoCard extends StatelessWidget {
             ),
           if (sub.trialEndsAt != null)
             _InfoRow('Trial ends', _BillingInfoCard.formatDate(sub.trialEndsAt!)),
-          _InfoRow(
+          const _InfoRow(
             'Payment',
             'Card on file (Flutterwave)',
           ),
@@ -932,6 +936,73 @@ class _CancelCard extends StatelessWidget {
             ),
             const Icon(Icons.chevron_right_rounded,
                 size: 18, color: AppColors.error),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Change plan card — lets paid users switch between Standard and Premium
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ChangePlanCard extends StatelessWidget {
+  const _ChangePlanCard();
+
+  void _openPaywall(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.92,
+        maxChildSize: 0.97,
+        minChildSize: 0.6,
+        builder: (_, __) => const ClipRRect(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          child: PaywallScreen(reason: UpgradeReason.generic),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _openPaywall(context),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.swap_horiz_rounded, size: 18, color: AppColors.primary),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Change plan',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Upgrade or switch to a different plan',
+                    style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.textMuted),
           ],
         ),
       ),

@@ -148,6 +148,10 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     if (ref.read(subscriptionProvider).isStandard) {
       _selectedPlan = PlanTier.premium;
     }
+    // Premium subscribers default to their current plan; tapping Standard downgrades.
+    if (ref.read(subscriptionProvider).isPremium) {
+      _selectedPlan = PlanTier.premium;
+    }
 
     if (!kIsWeb && Platform.isAndroid) {
       // Pre-load Play Store products so the purchase sheet opens immediately.
@@ -254,14 +258,17 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 plan: _selectedPlan,
                 billingCycle: _billingCycle,
                 isLoading: _isLoading,
+                isCurrentPlan: (sub.isPremium && _selectedPlan == PlanTier.premium) ||
+                    (sub.isStandard && _selectedPlan == PlanTier.standard),
+                isDowngrade: sub.isPremium && _selectedPlan == PlanTier.standard,
                 onTap: _handleUpgrade,
               ),
               const SizedBox(height: 12),
 
               // ── Fine print ──────────────────────────────────────────────
               Text(
-                'Cancel anytime. Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'}. '
-                '${!kIsWeb && Platform.isAndroid ? 'Managed by Google Play.' : 'Secured by Flutterwave.'}',
+                'Cancel anytime · Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'} · '
+                '${!kIsWeb && Platform.isAndroid ? 'Managed by Google Play' : 'Secured by Flutterwave'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 11,
@@ -282,6 +289,15 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
   Future<void> _handleUpgrade() async {
     if (_isLoading) return;
+
+    final sub = ref.read(subscriptionProvider);
+    final isDowngrade = sub.isPremium && _selectedPlan == PlanTier.standard;
+
+    if (isDowngrade) {
+      final confirmed = await _confirmDowngrade();
+      if (!confirmed || !mounted) return;
+    }
+
     if (kIsWeb) {
       await _handleFlutterwaveInline();
     } else if (Platform.isAndroid) {
@@ -289,6 +305,32 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     } else {
       await _handleFlutterwaveCheckout();
     }
+  }
+
+  Future<bool> _confirmDowngrade() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Switch to Standard?'),
+        content: const Text(
+          "You'll lose Premium features — USMLE mode, 100 uploads/month, "
+          "unlimited streak freezes, and offline access.\n\n"
+          "The switch takes effect once your new Standard payment is processed. "
+          "Your current Premium period will not be refunded.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep Premium'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Switch to Standard'),
+          ),
+        ],
+      ),
+    );
+    return result == true;
   }
 
   // ── Flutterwave Inline (Web) ───────────────────────────────────────────────
@@ -302,10 +344,45 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     final planKey = _selectedPlan == PlanTier.premium ? 'premium' : 'standard';
     final sub = ref.read(subscriptionProvider);
     final currency = sub.billingCurrency;
-    final amount = _webAmount(planKey, _billingCycle, currency);
-    final txRef = 'examsaver-web-${DateTime.now().millisecondsSinceEpoch}';
     final userName =
         authUser.userMetadata?['display_name'] as String? ?? authUser.email ?? 'ExamSaver User';
+
+    // Ask the backend to prepare the inline checkout. This gives us:
+    //  • a fresh tx_ref (server-generated, consistent with verify endpoint)
+    //  • the correct amount and currency
+    //  • the Flutterwave payment_plan_id, which makes Flutterwave charge the
+    //    card automatically every month/year and fire charge.completed webhooks.
+    String txRef;
+    double amount;
+    int? paymentPlanId;
+    try {
+      final prepareRes = await http.post(
+        Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/prepare-inline'),
+        headers: {
+          'Authorization': 'Bearer ${session.accessToken}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'plan': planKey,
+          'billing_cycle': _billingCycle,
+          'currency': currency,
+        }),
+      );
+      if (prepareRes.statusCode != 200) {
+        _showError('Could not prepare payment. Please try again.');
+        setState(() => _isLoading = false);
+        return;
+      }
+      final prepareData = jsonDecode(prepareRes.body) as Map<String, dynamic>;
+      txRef = prepareData['tx_ref'] as String;
+      amount = (prepareData['amount'] as num).toDouble();
+      paymentPlanId = prepareData['payment_plan_id'] as int?;
+    } catch (e) {
+      _showError('Could not prepare payment: $e');
+      setState(() => _isLoading = false);
+      return;
+    }
 
     try {
       final result = await openFlutterwaveInline(
@@ -317,6 +394,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         userId: authUser.id,
         userEmail: authUser.email ?? '',
         userName: userName,
+        paymentPlanId: paymentPlanId,
       );
 
       if (!mounted) return;
@@ -352,21 +430,6 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     }
   }
 
-  static double _webAmount(String plan, String cycle, String currency) {
-    const amounts = {
-      'standard': {
-        'monthly': {'NGN': 3500.0, 'USD': 6.99, 'GBP': 5.49},
-        'yearly': {'NGN': 28000.0, 'USD': 56.04, 'GBP': 45.96},
-      },
-      'premium': {
-        'monthly': {'NGN': 6500.0, 'USD': 14.99, 'GBP': 11.99},
-        'yearly': {'NGN': 52000.0, 'USD': 120.00, 'GBP': 99.96},
-      },
-    };
-    final cycleMap = amounts[plan]![cycle]!;
-    return cycleMap.containsKey(currency) ? cycleMap[currency]! : cycleMap['USD']!;
-  }
-
   // ── Google Play Billing (Android) ──────────────────────────────────────────
   Future<void> _handlePlayBilling() async {
     setState(() => _isLoading = true);
@@ -388,7 +451,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     }
   }
 
-  // ── Flutterwave (Web / non-Android) ────────────────────────────────────────
+  // ── Flutterwave (non-web / non-Android redirect checkout) ─────────────────
   Future<void> _handleFlutterwaveCheckout() async {
     final user = ref.read(currentUserProvider);
     final session = Supabase.instance.client.auth.currentSession;
@@ -398,10 +461,13 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
     try {
       final sub = ref.read(subscriptionProvider);
+      // Use /change-plan when the user already has an active paid subscription
+      // so the backend can log the transition and the /verify endpoint knows
+      // to treat this as a plan switch rather than a new subscription.
+      final endpoint = sub.isPaid ? '/billing/change-plan' : '/billing/checkout';
 
       final res = await http.post(
-        Uri.parse(
-            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/checkout'),
+        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}$endpoint'),
         headers: {
           'Authorization': 'Bearer ${session.accessToken}',
           'Content-Type': 'application/json',
@@ -607,12 +673,12 @@ class _PlanCard extends StatelessWidget {
 
   static const _prices = {
     'standard': {
-      'monthly': {'NGN': '₦3,500', 'USD': r'$6.99', 'GBP': '£5.49'},
-      'yearly': {'NGN': '₦2,333/mo', 'USD': r'$4.67/mo', 'GBP': '£3.83/mo'},
+      'monthly': {'NGN': '₦3,500', 'USD': r'$6.99'},
+      'yearly':  {'NGN': '₦2,333/mo', 'USD': r'$4.67/mo'},
     },
     'premium': {
-      'monthly': {'NGN': '₦6,500', 'USD': r'$14.99', 'GBP': '£11.99'},
-      'yearly': {'NGN': '₦4,333/mo', 'USD': r'$10.00/mo', 'GBP': '£8.33/mo'},
+      'monthly': {'NGN': '₦6,500', 'USD': r'$14.99'},
+      'yearly':  {'NGN': '₦4,333/mo', 'USD': r'$10.00/mo'},
     },
   };
 
@@ -642,10 +708,8 @@ class _PlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
-    final cycleKey = billingCycle;
-    final currKey =
-        _prices[planKey]![cycleKey]!.containsKey(currency) ? currency : 'USD';
-    final price = _prices[planKey]![cycleKey]![currKey]!;
+    final currKey = currency == 'NGN' ? 'NGN' : 'USD';
+    final price = _prices[planKey]![billingCycle]![currKey]!;
     final features = _features[tier]!;
 
     return GestureDetector(
@@ -701,7 +765,7 @@ class _PlanCard extends StatelessWidget {
                         color: AppColors.success.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Text(
+                      child: const Text(
                         'Current plan',
                         style: TextStyle(
                           fontSize: 10,
@@ -802,35 +866,48 @@ class _CtaButton extends StatelessWidget {
   final PlanTier plan;
   final String billingCycle;
   final bool isLoading;
+  final bool isCurrentPlan;
+  final bool isDowngrade;
   final VoidCallback onTap;
 
   const _CtaButton({
     required this.plan,
     required this.billingCycle,
     required this.isLoading,
+    required this.isCurrentPlan,
+    required this.isDowngrade,
     required this.onTap,
   });
 
+  String get _label {
+    if (isCurrentPlan) return 'Current plan';
+    if (isDowngrade) return 'Switch to Standard';
+    return plan == PlanTier.premium ? 'Start 7-day free trial' : 'Upgrade to Standard';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final label = plan == PlanTier.premium
-        ? 'Start 7-day free trial'
-        : 'Upgrade to Standard';
+    final label = _label;
 
+    final disabled = isLoading || isCurrentPlan;
     return GestureDetector(
-      onTap: isLoading ? null : onTap,
-      child: Container(
+      onTap: disabled ? null : onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
         height: 52,
         decoration: BoxDecoration(
-          gradient: AppColors.primaryGradient,
+          gradient: isCurrentPlan ? null : AppColors.primaryGradient,
+          color: isCurrentPlan ? AppColors.surfaceVariant : null,
           borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          boxShadow: isCurrentPlan
+              ? []
+              : [
+                  BoxShadow(
+                    color: AppColors.primary.withValues(alpha: 0.3),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
         ),
         alignment: Alignment.center,
         child: isLoading
@@ -842,8 +919,8 @@ class _CtaButton extends StatelessWidget {
               )
             : Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: isCurrentPlan ? AppColors.textMuted : Colors.white,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
