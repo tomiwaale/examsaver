@@ -227,6 +227,10 @@ async def prepare_inline(
         "amount": result["amount"],
         "currency": result["currency"],
         "payment_plan_id": result["payment_plan_id"],  # None if not configured
+        # Serve the public key from the same account as the (working) secret key
+        # so the web inline popup can't be built with a mismatched/placeholder
+        # key — "Invalid public key passed" otherwise.
+        "public_key": settings.flutterwave_public_key.strip(),
     }
 
 

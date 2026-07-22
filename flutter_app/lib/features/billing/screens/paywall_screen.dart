@@ -378,6 +378,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     String txRef;
     double amount;
     int? paymentPlanId;
+    String? publicKey;
     try {
       final prepareRes = await http.post(
         Uri.parse(
@@ -402,6 +403,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       txRef = prepareData['tx_ref'] as String;
       amount = (prepareData['amount'] as num).toDouble();
       paymentPlanId = prepareData['payment_plan_id'] as int?;
+      publicKey = prepareData['public_key'] as String?;
     } catch (e) {
       _showError('Could not prepare payment: $e');
       setState(() => _isLoading = false);
@@ -419,6 +421,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         userEmail: authUser.email ?? '',
         userName: userName,
         paymentPlanId: paymentPlanId,
+        publicKey: publicKey,
       );
 
       if (!mounted) return;

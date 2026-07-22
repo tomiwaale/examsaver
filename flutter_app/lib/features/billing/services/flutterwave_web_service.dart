@@ -58,6 +58,7 @@ Future<FwCheckoutResult> openFlutterwaveInline({
   required String userEmail,
   required String userName,
   int? paymentPlanId,
+  String? publicKey,
 }) {
   final completer = Completer<FwCheckoutResult>();
   final description =
@@ -92,8 +93,14 @@ Future<FwCheckoutResult> openFlutterwaveInline({
     return null;
   }
 
+  // Prefer the key the backend serves (guaranteed to match the account whose
+  // secret key is charging), falling back to the compile-time constant.
+  final resolvedPublicKey = (publicKey != null && publicKey.isNotEmpty)
+      ? publicKey
+      : AppConstants.flutterwavePublicKey;
+
   final config = <String, JSAny?>{
-    'public_key': AppConstants.flutterwavePublicKey.toJS,
+    'public_key': resolvedPublicKey.toJS,
     'tx_ref': txRef.toJS,
     'amount': amount.toJS,
     'currency': currency.toJS,
