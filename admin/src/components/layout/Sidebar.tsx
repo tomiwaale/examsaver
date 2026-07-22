@@ -14,6 +14,7 @@ import {
   X,
   Activity,
   Building2,
+  Tag,
 } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { createClient } from "@/lib/supabase/client";
@@ -22,6 +23,7 @@ const navItems = [
   { label: "Overview",       href: "/dashboard",                  icon: LayoutDashboard, exact: true },
   { label: "Users",          href: "/dashboard/users",            icon: Users },
   { label: "Organizations",  href: "/dashboard/organizations",    icon: Building2 },
+  { label: "Pricing",        href: "/dashboard/pricing",          icon: Tag },
   { label: "Content",        href: "/dashboard/moderation",       icon: Shield },
   { label: "Analytics",      href: "/dashboard/analytics",        icon: BarChart3 },
   { label: "Engagement",     href: "/dashboard/engagement",       icon: Activity },

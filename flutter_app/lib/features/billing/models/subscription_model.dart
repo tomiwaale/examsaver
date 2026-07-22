@@ -80,6 +80,28 @@ class UsageStats {
       );
 }
 
+/// Prices for one plan, straight from the subscription_plans table (admin-editable).
+class PlanPricing {
+  final double monthlyNgn;
+  final double monthlyUsd;
+  final double yearlyNgn;
+  final double yearlyUsd;
+
+  const PlanPricing({
+    required this.monthlyNgn,
+    required this.monthlyUsd,
+    required this.yearlyNgn,
+    required this.yearlyUsd,
+  });
+
+  factory PlanPricing.fromJson(Map<String, dynamic> j) => PlanPricing(
+        monthlyNgn: (j['monthly_price_ngn'] as num?)?.toDouble() ?? 0,
+        monthlyUsd: (j['monthly_price_usd'] as num?)?.toDouble() ?? 0,
+        yearlyNgn: (j['yearly_price_ngn'] as num?)?.toDouble() ?? 0,
+        yearlyUsd: (j['yearly_price_usd'] as num?)?.toDouble() ?? 0,
+      );
+}
+
 enum PlanTier { free, standard, premium }
 
 enum PlanStatus { active, trialing, pastDue, cancelled, expired }
@@ -89,6 +111,8 @@ class SubscriptionState {
   final PlanStatus planStatus;
   final String billingCurrency;
   final String countryCode;
+  // Which channel owns the live subscription: 'flutterwave' | 'google_play' | null.
+  final String? billingProvider;
   final DateTime? currentPeriodEnd;
   final DateTime? trialEndsAt;
   final PlanLimits limits;
@@ -101,6 +125,7 @@ class SubscriptionState {
     this.planStatus = PlanStatus.active,
     this.billingCurrency = 'NGN',
     this.countryCode = 'NG',
+    this.billingProvider,
     this.currentPeriodEnd,
     this.trialEndsAt,
     this.limits = PlanLimits.free,
@@ -112,6 +137,9 @@ class SubscriptionState {
   bool get isPaid => plan != PlanTier.free;
   bool get isPremium => plan == PlanTier.premium;
   bool get isStandard => plan == PlanTier.standard;
+
+  bool get isGooglePlayManaged => billingProvider == 'google_play';
+  bool get isFlutterwaveManaged => billingProvider == 'flutterwave';
 
   /// How many uploads are left this month. Returns null if unlimited.
   int? get uploadsRemaining {
@@ -136,6 +164,7 @@ class SubscriptionState {
     PlanStatus? planStatus,
     String? billingCurrency,
     String? countryCode,
+    String? billingProvider,
     DateTime? currentPeriodEnd,
     DateTime? trialEndsAt,
     PlanLimits? limits,
@@ -148,6 +177,7 @@ class SubscriptionState {
         planStatus: planStatus ?? this.planStatus,
         billingCurrency: billingCurrency ?? this.billingCurrency,
         countryCode: countryCode ?? this.countryCode,
+        billingProvider: billingProvider ?? this.billingProvider,
         currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
         trialEndsAt: trialEndsAt ?? this.trialEndsAt,
         limits: limits ?? this.limits,

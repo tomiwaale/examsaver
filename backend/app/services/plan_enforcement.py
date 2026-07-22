@@ -11,10 +11,70 @@ never hardcoded here — so you can update limits without a deploy.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
 
 from fastapi import HTTPException, status
 from supabase import AClient
+
+# ─────────────────────────────────────────────
+# Expiry / grace
+# ─────────────────────────────────────────────
+
+# Grace window after a paid period ends before paid access is revoked. Covers
+# webhook-delivery lag and Flutterwave's card-retry window, and MUST match the
+# threshold used by the expire_lapsed_subscriptions() cron (migration 051) so
+# read-time enforcement and the DB downgrade agree.
+SUBSCRIPTION_GRACE = timedelta(days=3)
+
+
+def is_period_expired(
+    current_period_end: Optional[str],
+    *,
+    now: Optional[datetime] = None,
+    grace: timedelta = SUBSCRIPTION_GRACE,
+) -> bool:
+    """
+    True when a subscription's paid period (plus grace) has already ended.
+
+    Auto-renewal (Flutterwave charge.completed / Play RENEWED) always pushes
+    current_period_end into the future *before* the old period lapses, so a
+    timestamp older than now-grace means no active paid period is on record —
+    regardless of whether a renewal webhook was ever delivered.
+    """
+    if not current_period_end:
+        return False
+    ref = (now or datetime.now(timezone.utc)) - grace
+    try:
+        end = datetime.fromisoformat(current_period_end.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        # Unparseable timestamp — fail open (don't revoke on bad data).
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return end < ref
+
+
+def effective_plan(
+    plan: str,
+    plan_status: str,
+    current_period_end: Optional[str],
+    *,
+    now: Optional[datetime] = None,
+) -> tuple[str, str]:
+    """
+    Collapse a lapsed paid plan to free at read time.
+
+    The hourly expire_lapsed_subscriptions() cron writes the same downgrade to
+    the DB, but this guard makes enforcement correct the moment the grace window
+    passes — closing the gap where a missed or late webhook would otherwise keep
+    paid access alive. Returns (effective_plan, effective_status).
+    """
+    if plan == "free":
+        return plan, plan_status
+    if is_period_expired(current_period_end, now=now):
+        return "free", "expired"
+    return plan, plan_status
 
 # ─────────────────────────────────────────────
 # Types
@@ -171,7 +231,12 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         # New user — default to free
         profile = {"plan": "free", "plan_status": "active"}
 
-    plan_id = profile.get("plan", "free")
+    # Treat a lapsed paid plan as free immediately, before enforcing any quota.
+    plan_id, plan_status = effective_plan(
+        profile.get("plan", "free"),
+        profile.get("plan_status", "active"),
+        profile.get("current_period_end"),
+    )
 
     # Fetch plan details and usage in parallel
     plan_res, usage_res = await asyncio.gather(
@@ -184,7 +249,7 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
 
     return PlanLimits(
         plan=plan_id,
-        plan_status=profile.get("plan_status", "active"),
+        plan_status=plan_status,
         uploads_per_month=p["uploads_per_month"],
         max_file_size_mb=p["max_file_size_mb"],
         mcq_per_doc=p["mcq_per_doc"],

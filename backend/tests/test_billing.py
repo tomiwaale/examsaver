@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from app.api.dependencies import AuthUser
 from app.api.routes import billing
 from app.core.config import Settings
 from app.services import flutterwave as flw
+from app.services import plan_enforcement as pe
 
 
 class _FakeProfilesQuery:
@@ -61,6 +63,113 @@ class BillingTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(ctx.exception.status_code, 502)
         self.assertIn("Billing provider authentication failed", ctx.exception.detail)
+
+
+class EffectivePlanTests(unittest.TestCase):
+    """Read-time expiry collapse — must agree with the expire_lapsed_subscriptions() cron."""
+
+    def setUp(self):
+        self.now = datetime(2026, 7, 22, 12, 0, tzinfo=timezone.utc)
+
+    def _end(self, **delta):
+        return (self.now + timedelta(**delta)).isoformat()
+
+    def test_free_plan_untouched(self):
+        self.assertEqual(
+            pe.effective_plan("free", "active", self._end(days=-100), now=self.now),
+            ("free", "active"),
+        )
+
+    def test_active_within_period_stays_paid(self):
+        self.assertEqual(
+            pe.effective_plan("premium", "active", self._end(days=20), now=self.now),
+            ("premium", "active"),
+        )
+
+    def test_lapsed_within_grace_stays_paid(self):
+        # Ended 1 day ago — inside the 3-day grace, so still paid.
+        self.assertEqual(
+            pe.effective_plan("standard", "active", self._end(days=-1), now=self.now),
+            ("standard", "active"),
+        )
+
+    def test_lapsed_beyond_grace_collapses_to_free(self):
+        self.assertEqual(
+            pe.effective_plan("premium", "active", self._end(days=-4), now=self.now),
+            ("free", "expired"),
+        )
+
+    def test_cancelled_but_still_in_period_keeps_access(self):
+        self.assertEqual(
+            pe.effective_plan("premium", "cancelled", self._end(days=5), now=self.now),
+            ("premium", "cancelled"),
+        )
+
+    def test_missing_period_end_does_not_expire(self):
+        self.assertEqual(
+            pe.effective_plan("premium", "active", None, now=self.now),
+            ("premium", "active"),
+        )
+
+    def test_unparseable_period_end_fails_open(self):
+        self.assertFalse(pe.is_period_expired("not-a-date", now=self.now))
+
+    def test_z_suffix_timestamp_parsed(self):
+        self.assertTrue(
+            pe.is_period_expired("2026-07-01T00:00:00Z", now=self.now)  # >3 days before now
+        )
+
+
+class _FakePlanQuery:
+    def __init__(self, row):
+        self._row = row
+
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def eq(self, *_args, **_kwargs):
+        return self
+
+    def single(self):
+        return self
+
+    async def execute(self):
+        return SimpleNamespace(data=self._row)
+
+
+class _FakePlanClient:
+    def __init__(self, row):
+        self._row = row
+
+    def table(self, _name):
+        return _FakePlanQuery(self._row)
+
+
+class ResolvePlanAmountTests(unittest.IsolatedAsyncioTestCase):
+    """Charge amount must come from subscription_plans, so admin edits take effect."""
+
+    async def test_reads_db_price(self):
+        sb = _FakePlanClient({"monthly_price_ngn": 4200})
+        amt, cur = await billing.resolve_plan_amount(sb, "standard", "monthly", "NGN")
+        self.assertEqual(amt, 4200.0)
+        self.assertEqual(cur, "NGN")
+
+    async def test_unsupported_currency_falls_back_to_usd(self):
+        sb = _FakePlanClient({"monthly_price_usd": 14.99})
+        amt, cur = await billing.resolve_plan_amount(sb, "premium", "monthly", "GBP")
+        self.assertEqual(amt, 14.99)
+        self.assertEqual(cur, "USD")
+
+    async def test_missing_price_returns_none_for_fallback(self):
+        sb = _FakePlanClient({"monthly_price_ngn": None})
+        amt, cur = await billing.resolve_plan_amount(sb, "standard", "monthly", "NGN")
+        self.assertIsNone(amt)
+        self.assertEqual(cur, "NGN")
+
+    async def test_zero_price_returns_none_for_fallback(self):
+        sb = _FakePlanClient({"yearly_price_usd": 0})
+        amt, _cur = await billing.resolve_plan_amount(sb, "premium", "yearly", "USD")
+        self.assertIsNone(amt)
 
 
 class SettingsTests(unittest.TestCase):

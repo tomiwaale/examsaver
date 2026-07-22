@@ -24,8 +24,65 @@ from app.core.config import settings
 from app.services import flutterwave as flw
 from app.services import google_play as play
 from app.services.google_play import load_service_account_json
+from app.services.plan_enforcement import effective_plan, is_period_expired
 
 router = APIRouter()
+
+
+async def _assert_no_active_play_sub(sb, user_id: str) -> None:
+    """
+    Block starting a Flutterwave (web) subscription while a Google Play
+    subscription is still live — otherwise the user gets double-charged and we
+    end up with two auto-renewing subscriptions the backend can't reconcile.
+    Play subscriptions must be cancelled/managed in the Play Store.
+    """
+    res = await sb.table("profiles") \
+        .select("plan, billing_provider, current_period_end") \
+        .eq("id", user_id) \
+        .single() \
+        .execute()
+    p = res.data or {}
+    if (
+        p.get("billing_provider") == "google_play"
+        and p.get("plan", "free") != "free"
+        and not is_period_expired(p.get("current_period_end"))
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "You have an active Google Play subscription. Manage or cancel it in "
+            "the Play Store before subscribing on the web.",
+        )
+
+
+async def resolve_plan_amount(
+    sb, plan: str, billing_cycle: str, currency: str
+) -> tuple[Optional[float], str]:
+    """
+    Read the price for (plan, billing_cycle, currency) from subscription_plans —
+    the single, admin-editable source of truth for pricing.
+
+    Returns (amount, normalized_currency). ``amount`` is None when the price
+    isn't configured, so create_payment_link falls back to its built-in default
+    and checkout never breaks. Only NGN/USD are priced; anything else bills USD.
+    """
+    cur = currency.upper() if currency.upper() in ("NGN", "USD") else "USD"
+    col = f"{billing_cycle}_price_{cur.lower()}"  # e.g. monthly_price_ngn
+    try:
+        res = await sb.table("subscription_plans") \
+            .select(col) \
+            .eq("id", plan) \
+            .single() \
+            .execute()
+    except Exception:
+        return None, cur
+    val = (res.data or {}).get(col)
+    if val is None:
+        return None, cur
+    try:
+        amt = float(val)
+    except (TypeError, ValueError):
+        return None, cur
+    return (amt if amt > 0 else None), cur
 
 
 # ─────────────────────────────────────────────
@@ -94,6 +151,8 @@ async def prepare_inline(
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
+    await _assert_no_active_play_sub(sb, current_user.id)
+
     profile_res = await sb.table("profiles") \
         .select("display_name, email") \
         .eq("id", current_user.id) \
@@ -104,6 +163,7 @@ async def prepare_inline(
     # Reuse create_payment_link to generate a consistent tx_ref and resolve
     # the correct amount/currency — we just won't use the hosted link URL.
     redirect_url = f"{settings.app_base_url}/billing/callback"
+    amount, currency = await resolve_plan_amount(sb, body.plan, body.billing_cycle, body.currency)
     try:
         result = await flw.create_payment_link(
             user_id=current_user.id,
@@ -111,8 +171,9 @@ async def prepare_inline(
             name=profile.get("display_name", ""),
             plan=body.plan,
             billing_cycle=body.billing_cycle,
-            currency=body.currency,
+            currency=currency,
             redirect_url=redirect_url,
+            amount=amount,
         )
     except flw.FlutterwaveError as exc:
         _raise_flutterwave_http_error(exc)
@@ -141,6 +202,8 @@ async def create_checkout(
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
+    await _assert_no_active_play_sub(sb, current_user.id)
+
     # Fetch user profile for name/email
     profile_res = await sb.table("profiles") \
         .select("display_name, email") \
@@ -151,6 +214,7 @@ async def create_checkout(
 
     redirect_url = f"{settings.app_base_url}/billing/callback"
 
+    amount, currency = await resolve_plan_amount(sb, body.plan, body.billing_cycle, body.currency)
     try:
         result = await flw.create_payment_link(
             user_id=current_user.id,
@@ -158,8 +222,9 @@ async def create_checkout(
             name=profile["display_name"],
             plan=body.plan,
             billing_cycle=body.billing_cycle,
-            currency=body.currency,
+            currency=currency,
             redirect_url=redirect_url,
+            amount=amount,
         )
     except flw.FlutterwaveError as exc:
         _raise_flutterwave_http_error(exc)
@@ -222,6 +287,7 @@ async def verify_payment(
         "plan": plan,
         "plan_status": "trialing" if is_trial else "active",
         "billing_currency": currency,
+        "billing_provider": "flutterwave",
         "flw_customer_id": flw_customer_id,
         "flw_card_token": card_token,
         "current_period_start": now.isoformat(),
@@ -338,11 +404,19 @@ async def _handle_charge_completed(data: dict, sb) -> None:
     now = datetime.now(timezone.utc)
     new_end = now + timedelta(days=period_days)
 
-    await sb.table("profiles").update({
+    renewal_update: dict = {
         "plan_status": "active",
+        "billing_provider": "flutterwave",
         "current_period_start": now.isoformat(),
         "current_period_end": new_end.isoformat(),
-    }).eq("id", user_id).execute()
+    }
+    # Restore the plan from the charge meta so a late/retried renewal self-heals
+    # a subscription the expiry cron may have already downgraded to free.
+    renewal_plan = meta.get("plan")
+    if renewal_plan in ("standard", "premium"):
+        renewal_update["plan"] = renewal_plan
+
+    await sb.table("profiles").update(renewal_update).eq("id", user_id).execute()
 
     await sb.table("billing_events").insert({
         "user_id": user_id,
@@ -394,7 +468,7 @@ async def get_billing_status(
     async def fetch_profile():
         return await sb.table("profiles") \
             .select(
-                "plan, plan_status, billing_currency, country_code, "
+                "plan, plan_status, billing_currency, country_code, billing_provider, "
                 "current_period_start, current_period_end, trial_ends_at, plan_changed_at"
             ) \
             .eq("id", current_user.id) \
@@ -415,7 +489,14 @@ async def get_billing_status(
 
     profile_res = await fetch_profile()
     profile = profile_res.data or {}
-    plan_id = profile.get("plan", "free")
+
+    # Collapse a lapsed paid plan to free/expired at read time so the client and
+    # every quota check see the same effective plan the expiry cron will write.
+    plan_id, plan_status = effective_plan(
+        profile.get("plan", "free"),
+        profile.get("plan_status", "active"),
+        profile.get("current_period_end"),
+    )
 
     plan_res, usage_res = await asyncio.gather(
         fetch_plan(plan_id),
@@ -427,9 +508,10 @@ async def get_billing_status(
 
     return {
         "plan": plan_id,
-        "plan_status": profile.get("plan_status", "active"),
+        "plan_status": plan_status,
         "billing_currency": profile.get("billing_currency", "NGN"),
         "country_code": profile.get("country_code", "NG"),
+        "billing_provider": profile.get("billing_provider"),
         "current_period_end": profile.get("current_period_end"),
         "trial_ends_at": profile.get("trial_ends_at"),
         "limits": {
@@ -453,6 +535,27 @@ async def get_billing_status(
             "chat_messages_used": u.get("chat_messages_used", 0),
         },
     }
+
+
+# ─────────────────────────────────────────────
+# GET /plans — plan prices (admin-editable source of truth) for the paywall
+# ─────────────────────────────────────────────
+
+@router.get("/plans")
+async def get_plans(current_user: AuthUser = Depends(get_current_user)):
+    """
+    Returns Standard/Premium prices straight from subscription_plans so the app's
+    paywall renders whatever an admin has set, instead of hard-coded numbers.
+    """
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    res = await sb.table("subscription_plans") \
+        .select(
+            "id, display_name, monthly_price_ngn, monthly_price_usd, "
+            "yearly_price_ngn, yearly_price_usd"
+        ) \
+        .in_("id", ["standard", "premium"]) \
+        .execute()
+    return {"plans": res.data or []}
 
 
 # ─────────────────────────────────────────────
@@ -519,6 +622,8 @@ async def change_plan(
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
+    await _assert_no_active_play_sub(sb, current_user.id)
+
     profile_res = await sb.table("profiles") \
         .select("plan, plan_status, display_name, email") \
         .eq("id", current_user.id) \
@@ -536,6 +641,7 @@ async def change_plan(
 
     redirect_url = f"{settings.app_base_url}/billing/callback"
 
+    amount, currency = await resolve_plan_amount(sb, body.plan, body.billing_cycle, body.currency)
     try:
         result = await flw.create_payment_link(
             user_id=current_user.id,
@@ -543,8 +649,9 @@ async def change_plan(
             name=profile["display_name"],
             plan=body.plan,
             billing_cycle=body.billing_cycle,
-            currency=body.currency,
+            currency=currency,
             redirect_url=redirect_url,
+            amount=amount,
         )
     except flw.FlutterwaveError as exc:
         _raise_flutterwave_http_error(exc)
@@ -663,6 +770,7 @@ async def play_webhook(
         await sb.table("profiles").update({
             "plan": plan,
             "plan_status": "active",
+            "billing_provider": "google_play",
             "current_period_start": now.isoformat(),
             "current_period_end": expires_at.isoformat(),
         }).eq("id", user_id).execute()
@@ -805,6 +913,7 @@ async def verify_play_purchase(
     await sb.table("profiles").update({
         "plan": plan,
         "plan_status": "active",
+        "billing_provider": "google_play",
         "current_period_start": now.isoformat(),
         "current_period_end": expires_at.isoformat(),
         "plan_changed_at": now.isoformat(),

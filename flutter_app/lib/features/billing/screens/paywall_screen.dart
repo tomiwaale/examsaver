@@ -199,6 +199,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   @override
   Widget build(BuildContext context) {
     final sub = ref.watch(subscriptionProvider);
+    final pricing = ref.watch(planPricingProvider).valueOrNull;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -235,6 +236,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 tier: PlanTier.standard,
                 billingCycle: _billingCycle,
                 currency: sub.billingCurrency,
+                pricing: pricing?['standard'],
                 isSelected: _selectedPlan == PlanTier.standard,
                 isCurrentPlan: sub.isStandard,
                 onTap: sub.isStandard
@@ -246,6 +248,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 tier: PlanTier.premium,
                 billingCycle: _billingCycle,
                 currency: sub.billingCurrency,
+                pricing: pricing?['premium'],
                 isSelected: _selectedPlan == PlanTier.premium,
                 isCurrentPlan: sub.isPremium,
                 onTap: () => setState(() => _selectedPlan = PlanTier.premium),
@@ -291,6 +294,26 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     if (_isLoading) return;
 
     final sub = ref.read(subscriptionProvider);
+
+    // Prevent double-subscribing across providers: a live subscription must be
+    // managed on the channel that owns it, or the user gets charged twice.
+    if (sub.isPaid) {
+      if (kIsWeb && sub.isGooglePlayManaged) {
+        _showError(
+          'Your subscription is managed by Google Play. Open the ExamSaver app '
+          'on Android to change or cancel it.',
+        );
+        return;
+      }
+      if (!kIsWeb && Platform.isAndroid && sub.isFlutterwaveManaged) {
+        _showError(
+          'Your subscription was purchased on the web. Manage or cancel it there '
+          'before changing plans.',
+        );
+        return;
+      }
+    }
+
     final isDowngrade = sub.isPremium && _selectedPlan == PlanTier.standard;
 
     if (isDowngrade) {
@@ -660,6 +683,8 @@ class _PlanCard extends StatelessWidget {
   final bool isCurrentPlan;
   final VoidCallback onTap;
   final String? badge;
+  // Admin-editable prices from the backend; null → fall back to _prices below.
+  final PlanPricing? pricing;
 
   const _PlanCard({
     required this.tier,
@@ -669,7 +694,40 @@ class _PlanCard extends StatelessWidget {
     required this.onTap,
     this.isCurrentPlan = false,
     this.badge,
+    this.pricing,
   });
+
+  // Group thousands: 3500 -> "3,500".
+  static String _grouped(int n) {
+    final s = n.abs().toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
+  /// Per-month price string (e.g. "₦3,500", "$14.99", "₦2,333/mo").
+  /// Uses live DB pricing when available, else the built-in fallback.
+  String get _priceLabel {
+    final isNgn = currency == 'NGN';
+    if (pricing != null) {
+      final full = billingCycle == 'yearly'
+          ? (isNgn ? pricing!.yearlyNgn : pricing!.yearlyUsd)
+          : (isNgn ? pricing!.monthlyNgn : pricing!.monthlyUsd);
+      if (full > 0) {
+        final perMonth = billingCycle == 'yearly' ? full / 12 : full;
+        final suffix = billingCycle == 'yearly' ? '/mo' : '';
+        return isNgn
+            ? '₦${_grouped(perMonth.round())}$suffix'
+            : '\$${perMonth.toStringAsFixed(2)}$suffix';
+      }
+    }
+    final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
+    final currKey = isNgn ? 'NGN' : 'USD';
+    return _prices[planKey]![billingCycle]![currKey]!;
+  }
 
   static const _prices = {
     'standard': {
@@ -707,9 +765,7 @@ class _PlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
-    final currKey = currency == 'NGN' ? 'NGN' : 'USD';
-    final price = _prices[planKey]![billingCycle]![currKey]!;
+    final price = _priceLabel;
     final features = _features[tier]!;
 
     return GestureDetector(

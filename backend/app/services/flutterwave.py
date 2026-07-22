@@ -159,18 +159,25 @@ async def create_payment_link(
     currency: str,        # 'NGN' | 'USD' etc
     redirect_url: str,
     meta: Optional[dict] = None,
+    amount: Optional[float] = None,   # resolved from subscription_plans by the caller
 ) -> dict[str, Any]:
     """
     Create a Flutterwave hosted payment link.
     On success the user is redirected to redirect_url with ?tx_ref=...&status=successful
     The response.meta.authorization.card_token is stored for recurring charges.
-    """
-    prices = PLAN_PRICES_YEARLY if billing_cycle == "yearly" else PLAN_PRICES
-    price_info = prices.get(plan, {}).get(currency)
 
-    if not price_info:
-        # Fallback to USD
-        price_info = prices[plan]["USD"]
+    ``amount`` is the price resolved from the subscription_plans DB table (the
+    single source of truth, admin-editable). When it's None — e.g. the row/price
+    isn't configured — we fall back to the built-in PLAN_PRICES so checkout never
+    breaks on a misconfigured plan.
+    """
+    norm_currency = currency.upper() if currency.upper() in ("NGN", "USD") else "USD"
+
+    if amount is not None and amount > 0:
+        price_info = {"amount": amount, "currency": norm_currency}
+    else:
+        prices = PLAN_PRICES_YEARLY if billing_cycle == "yearly" else PLAN_PRICES
+        price_info = prices.get(plan, {}).get(norm_currency) or prices[plan]["USD"]
 
     tx_ref = f"quizify-{user_id[:8]}-{uuid.uuid4().hex[:8]}"
 

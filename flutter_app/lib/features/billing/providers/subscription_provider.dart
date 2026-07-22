@@ -123,6 +123,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       planStatus: _parsePlanStatus(statusStr),
       billingCurrency: currency,
       countryCode: data['country_code'] as String? ?? 'NG',
+      billingProvider: data['billing_provider'] as String?,
       currentPeriodEnd: _parseDate(data['current_period_end']),
       trialEndsAt: _parseDate(data['trial_ends_at']),
       limits: PlanLimits.fromJson(data['limits'] as Map<String, dynamic>),
@@ -159,6 +160,30 @@ final subscriptionProvider =
     StateNotifierProvider<SubscriptionNotifier, SubscriptionState>(
   (ref) => SubscriptionNotifier(ref),
 );
+
+/// Plan prices from the backend (subscription_plans table, admin-editable),
+/// keyed by plan id ('standard' | 'premium'). Empty map on error/no session —
+/// the paywall falls back to its built-in defaults so it never shows blank.
+final planPricingProvider = FutureProvider<Map<String, PlanPricing>>((ref) async {
+  final session = Supabase.instance.client.auth.currentSession;
+  if (session == null) return {};
+
+  final res = await http.get(
+    Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/plans'),
+    headers: {'Authorization': 'Bearer ${session.accessToken}'},
+  );
+  if (res.statusCode != 200) return {};
+
+  final data = jsonDecode(res.body) as Map<String, dynamic>;
+  final plans = (data['plans'] as List?) ?? const [];
+  final map = <String, PlanPricing>{};
+  for (final p in plans) {
+    final m = p as Map<String, dynamic>;
+    final id = m['id'] as String?;
+    if (id != null) map[id] = PlanPricing.fromJson(m);
+  }
+  return map;
+});
 
 /// Convenience — read plan tier anywhere
 final planTierProvider = Provider<PlanTier>((ref) {
