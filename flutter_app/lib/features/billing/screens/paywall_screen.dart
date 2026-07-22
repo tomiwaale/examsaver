@@ -393,7 +393,8 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
         }),
       );
       if (prepareRes.statusCode != 200) {
-        _showError('Could not prepare payment. Please try again.');
+        _showError(_extractError(
+            prepareRes.body, 'Could not prepare payment. Please try again.'));
         setState(() => _isLoading = false);
         return;
       }
@@ -503,7 +504,8 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       );
 
       if (res.statusCode != 200) {
-        _showError('Could not create payment link. Please try again.');
+        _showError(_extractError(
+            res.body, 'Could not create payment link. Please try again.'));
         return;
       }
 
@@ -546,6 +548,20 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: AppColors.error),
     );
+  }
+
+  /// Surfaces the backend's real error (FastAPI puts it in `detail`) instead of
+  /// a generic message, so billing failures — e.g. a misconfigured Flutterwave
+  /// key returning a 502 — are diagnosable from the app rather than opaque.
+  String _extractError(String body, String fallback) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['detail'] is String) {
+        final detail = (decoded['detail'] as String).trim();
+        if (detail.isNotEmpty) return detail;
+      }
+    } catch (_) {}
+    return fallback;
   }
 }
 

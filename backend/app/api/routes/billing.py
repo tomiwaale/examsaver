@@ -22,6 +22,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services import flutterwave as flw
+from app.services import geo
 from app.services import google_play as play
 from app.services.google_play import load_service_account_json
 from app.services.plan_enforcement import effective_plan, is_period_expired
@@ -83,6 +84,49 @@ async def resolve_plan_amount(
     except (TypeError, ValueError):
         return None, cur
     return (amt if amt > 0 else None), cur
+
+
+async def _resolve_currency(
+    request: Request, sb, user_id: str, plan_id: str, profile: dict
+) -> tuple[str, str]:
+    """
+    Decide the (billing_currency, country_code) to report for /status.
+
+    The client's browser locale is an unreliable signal on the web — a Nigerian
+    user on an en-US browser resolves to USD — so the server geo-locates free
+    users from their request IP instead and is the source of truth. Paid users
+    are left untouched: their currency is locked to whatever they were charged.
+
+    Best-effort throughout: if there's no usable client IP or the geo lookup is
+    unavailable, we keep the stored value (which defaults to NGN, our primary
+    market), so a Nigerian user is never shown USD by mistake and status never
+    fails on a geo call.
+    """
+    stored_currency = profile.get("billing_currency") or geo.DEFAULT_CURRENCY
+    stored_country = profile.get("country_code") or "NG"
+
+    if plan_id != "free":
+        return stored_currency, stored_country
+
+    ip = geo.client_ip_from_headers(
+        request.headers.get("x-forwarded-for"),
+        request.headers.get("x-real-ip"),
+    )
+    country = await geo.country_from_ip(ip) if ip else None
+    if not country:
+        return stored_currency, stored_country
+
+    currency = geo.currency_for_country(country)
+    # Self-heal rows the old browser-locale push mislabelled (e.g. NG user → USD).
+    if currency != stored_currency or country != stored_country:
+        try:
+            await sb.table("profiles").update(
+                {"country_code": country, "billing_currency": currency}
+            ).eq("id", user_id).execute()
+        except Exception:
+            pass  # Persisting is an optimization; still report the resolved value.
+
+    return currency, country
 
 
 # ─────────────────────────────────────────────
@@ -453,6 +497,7 @@ async def _handle_subscription_cancelled(data: dict, sb) -> None:
 
 @router.get("/status")
 async def get_billing_status(
+    request: Request,
     current_user: AuthUser = Depends(get_current_user),
 ):
     """
@@ -498,6 +543,14 @@ async def get_billing_status(
         profile.get("current_period_end"),
     )
 
+    # Resolve billing currency from the client's IP for free users who haven't
+    # been geo-located yet. Browser locale is unreliable on the web (a Nigerian
+    # user on an en-US browser looked like USD), so the server is authoritative.
+    # Paid users keep whatever currency they were charged in — never re-derive.
+    billing_currency, country_code = await _resolve_currency(
+        request, sb, current_user.id, plan_id, profile
+    )
+
     plan_res, usage_res = await asyncio.gather(
         fetch_plan(plan_id),
         fetch_usage(),
@@ -509,8 +562,8 @@ async def get_billing_status(
     return {
         "plan": plan_id,
         "plan_status": plan_status,
-        "billing_currency": profile.get("billing_currency", "NGN"),
-        "country_code": profile.get("country_code", "NG"),
+        "billing_currency": billing_currency,
+        "country_code": country_code,
         "billing_provider": profile.get("billing_provider"),
         "current_period_end": profile.get("current_period_end"),
         "trial_ends_at": profile.get("trial_ends_at"),

@@ -118,8 +118,8 @@ def _raise_api_error(exc: httpx.HTTPStatusError) -> None:
 
     if status_code == 401:
         message = (
-            "Billing provider authentication failed. "
-            "Check FLUTTERWAVE_SECRET_KEY in backend/.env."
+            "Billing provider authentication failed — FLUTTERWAVE_SECRET_KEY is "
+            "missing or invalid in the server environment (e.g. Railway variables)."
         )
     elif 400 <= status_code < 500:
         message = provider_message or "Flutterwave rejected the billing request."

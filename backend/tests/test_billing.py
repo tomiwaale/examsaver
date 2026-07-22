@@ -11,6 +11,7 @@ from app.api.dependencies import AuthUser
 from app.api.routes import billing
 from app.core.config import Settings
 from app.services import flutterwave as flw
+from app.services import geo
 from app.services import plan_enforcement as pe
 
 
@@ -170,6 +171,145 @@ class ResolvePlanAmountTests(unittest.IsolatedAsyncioTestCase):
         sb = _FakePlanClient({"yearly_price_usd": 0})
         amt, _cur = await billing.resolve_plan_amount(sb, "premium", "yearly", "USD")
         self.assertIsNone(amt)
+
+
+class GeoHelpersTests(unittest.TestCase):
+    """Pure helpers behind IP-based currency selection."""
+
+    def test_forwarded_for_picks_first_public_client(self):
+        self.assertEqual(
+            geo.client_ip_from_headers("102.90.81.53, 10.0.0.1"), "102.90.81.53"
+        )
+
+    def test_skips_private_hops_for_first_public_ip(self):
+        self.assertEqual(
+            geo.client_ip_from_headers("10.0.0.5, 102.90.81.53"), "102.90.81.53"
+        )
+
+    def test_strips_port_and_rejects_loopback(self):
+        self.assertEqual(geo.client_ip_from_headers("1.2.3.4:5678"), "1.2.3.4")
+        self.assertIsNone(geo.client_ip_from_headers("127.0.0.1"))
+        self.assertIsNone(geo.client_ip_from_headers(None, None))
+
+    def test_currency_for_country(self):
+        self.assertEqual(geo.currency_for_country("NG"), "NGN")
+        self.assertEqual(geo.currency_for_country("ng"), "NGN")
+        self.assertEqual(geo.currency_for_country("US"), "USD")
+        self.assertEqual(geo.currency_for_country(None), "USD")
+
+
+class _FakeUpdateQuery:
+    def __init__(self, sink):
+        self._sink = sink
+
+    def update(self, payload):
+        self._sink["update"] = payload
+        return self
+
+    def eq(self, *_args, **_kwargs):
+        return self
+
+    async def execute(self):
+        self._sink["executed"] = True
+        return SimpleNamespace(data=None)
+
+
+class _FakeUpdateClient:
+    def __init__(self):
+        self.sink: dict = {}
+
+    def table(self, _name):
+        return _FakeUpdateQuery(self.sink)
+
+
+class _FakeRequest:
+    def __init__(self, headers):
+        self.headers = headers
+
+
+class ResolveCurrencyTests(unittest.IsolatedAsyncioTestCase):
+    """Server-side currency: geo-locate free users, never touch paid users."""
+
+    def _req(self, xff="102.90.81.53"):
+        return _FakeRequest({"x-forwarded-for": xff} if xff else {})
+
+    async def test_paid_user_keeps_stored_currency_without_geo(self):
+        sb = _FakeUpdateClient()
+        with patch.object(billing.geo, "country_from_ip") as geo_mock:
+            cur, cc = await billing._resolve_currency(
+                self._req(), sb, "u1", "premium",
+                {"billing_currency": "USD", "country_code": "US"},
+            )
+        self.assertEqual((cur, cc), ("USD", "US"))
+        geo_mock.assert_not_called()
+        self.assertNotIn("update", sb.sink)
+
+    async def test_free_user_nigeria_ip_resolves_ngn(self):
+        sb = _FakeUpdateClient()
+
+        async def fake_country(_ip, **_kw):
+            return "NG"
+
+        with patch.object(billing.geo, "country_from_ip", fake_country):
+            cur, cc = await billing._resolve_currency(
+                self._req(), sb, "u2", "free",
+                {"billing_currency": "NGN", "country_code": "NG"},
+            )
+        self.assertEqual((cur, cc), ("NGN", "NG"))
+        # Already consistent — no needless self-heal write.
+        self.assertNotIn("update", sb.sink)
+
+    async def test_free_user_us_ip_flips_to_usd_and_self_heals(self):
+        sb = _FakeUpdateClient()
+
+        async def fake_country(_ip, **_kw):
+            return "US"
+
+        with patch.object(billing.geo, "country_from_ip", fake_country):
+            cur, cc = await billing._resolve_currency(
+                self._req(), sb, "u3", "free",
+                {"billing_currency": "NGN", "country_code": "NG"},
+            )
+        self.assertEqual((cur, cc), ("USD", "US"))
+        self.assertEqual(sb.sink["update"], {"country_code": "US", "billing_currency": "USD"})
+
+    async def test_poisoned_ngn_user_healed_back_to_ngn(self):
+        sb = _FakeUpdateClient()
+
+        async def fake_country(_ip, **_kw):
+            return "NG"
+
+        with patch.object(billing.geo, "country_from_ip", fake_country):
+            cur, _cc = await billing._resolve_currency(
+                self._req(), sb, "u4", "free",
+                {"billing_currency": "USD", "country_code": "NG"},  # old browser-locale poison
+            )
+        self.assertEqual(cur, "NGN")
+        self.assertEqual(sb.sink["update"]["billing_currency"], "NGN")
+
+    async def test_no_client_ip_keeps_stored_and_skips_geo(self):
+        sb = _FakeUpdateClient()
+        with patch.object(billing.geo, "country_from_ip") as geo_mock:
+            cur, cc = await billing._resolve_currency(
+                self._req(xff=None), sb, "u5", "free",
+                {"billing_currency": "NGN", "country_code": "NG"},
+            )
+        self.assertEqual((cur, cc), ("NGN", "NG"))
+        geo_mock.assert_not_called()
+
+    async def test_geo_unavailable_keeps_stored(self):
+        sb = _FakeUpdateClient()
+
+        async def fake_country(_ip, **_kw):
+            return None  # lookup failed / rate-limited
+
+        with patch.object(billing.geo, "country_from_ip", fake_country):
+            cur, cc = await billing._resolve_currency(
+                self._req(), sb, "u6", "free",
+                {"billing_currency": "USD", "country_code": "NG"},
+            )
+        self.assertEqual((cur, cc), ("USD", "NG"))
+        self.assertNotIn("update", sb.sink)
 
 
 class SettingsTests(unittest.TestCase):
