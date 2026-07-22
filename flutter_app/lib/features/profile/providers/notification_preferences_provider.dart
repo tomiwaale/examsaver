@@ -11,12 +11,14 @@ class NotificationPreferences {
   final bool dailyReminder;
   final bool streakAlerts;
   final bool friendActivity;
+  final bool reviewReminders;
 
   const NotificationPreferences({
     this.pushEnabled = true,
     this.dailyReminder = true,
     this.streakAlerts = true,
     this.friendActivity = false,
+    this.reviewReminders = true,
   });
 
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) {
@@ -25,6 +27,7 @@ class NotificationPreferences {
       dailyReminder: json['daily_reminder'] as bool? ?? true,
       streakAlerts: json['streak_alerts'] as bool? ?? true,
       friendActivity: json['friend_activity'] as bool? ?? false,
+      reviewReminders: json['review_reminders'] as bool? ?? true,
     );
   }
 
@@ -33,6 +36,7 @@ class NotificationPreferences {
         'daily_reminder': dailyReminder,
         'streak_alerts': streakAlerts,
         'friend_activity': friendActivity,
+        'review_reminders': reviewReminders,
       };
 
   NotificationPreferences copyWith({
@@ -40,12 +44,14 @@ class NotificationPreferences {
     bool? dailyReminder,
     bool? streakAlerts,
     bool? friendActivity,
+    bool? reviewReminders,
   }) {
     return NotificationPreferences(
       pushEnabled: pushEnabled ?? this.pushEnabled,
       dailyReminder: dailyReminder ?? this.dailyReminder,
       streakAlerts: streakAlerts ?? this.streakAlerts,
       friendActivity: friendActivity ?? this.friendActivity,
+      reviewReminders: reviewReminders ?? this.reviewReminders,
     );
   }
 }

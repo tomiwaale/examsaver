@@ -285,6 +285,20 @@ Future<FlashcardReviewResult> reviewFlashcard({
   return FlashcardReviewResult.fromJson(data);
 }
 
+/// Records per-question correct/incorrect results for an MCQ or fill-blank
+/// session, schedules each question for spaced re-review (same SM-2 engine
+/// flashcards use), and updates the mastery latch — replaces the old direct
+/// `record_quiz_results` RPC call.
+Future<void> recordQuizResults({
+  required String studySetId,
+  required List<Map<String, dynamic>> results,
+}) async {
+  await _post('/quiz/results', {
+    'study_set_id': studySetId,
+    'results': results,
+  });
+}
+
 // ── Study set status (which modes have cached content) ───────────────────────
 
 class StudySetStatus {
@@ -328,16 +342,29 @@ final studySetStatusProvider = FutureProvider.autoDispose
 });
 
 // ── Due-today count ───────────────────────────────────────────────────────────
+// Counts flashcards AND MCQ/fill-blank questions due for spaced re-review.
+// question_mastery rows with next_review_at = null predate the SM-2 columns
+// (migration 049) and are treated as due, same as a never-reviewed flashcard.
 
 final dueReviewsCountProvider = FutureProvider<int>((ref) async {
   final userId = Supabase.instance.client.auth.currentUser?.id;
   if (userId == null) return 0;
-  final rows = await Supabase.instance.client
-      .from('card_reviews')
-      .select('id')
-      .eq('user_id', userId)
-      .lte('next_review_at', DateTime.now().toIso8601String());
-  return (rows as List).length;
+
+  final now = DateTime.now().toIso8601String();
+  final results = await Future.wait([
+    Supabase.instance.client
+        .from('card_reviews')
+        .select('id')
+        .eq('user_id', userId)
+        .lte('next_review_at', now),
+    Supabase.instance.client
+        .from('question_mastery')
+        .select('id')
+        .eq('user_id', userId)
+        .or('next_review_at.is.null,next_review_at.lte.$now'),
+  ]);
+
+  return results.fold<int>(0, (sum, rows) => sum + (rows as List).length);
 });
 
 // ── Flashcard session provider ────────────────────────────────────────────────

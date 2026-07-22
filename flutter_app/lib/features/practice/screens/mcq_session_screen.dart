@@ -196,18 +196,18 @@ class _McqSessionState extends ConsumerState<_McqSession> {
           },
         });
 
-        // Record per-question mastery if we have a study set ID
+        // Record per-question mastery + spaced-repetition schedule if we
+        // have a study set ID
         final studySetId = widget.session.studySetId;
         if (studySetId != null) {
           final questionResults = List.generate(_questions.length, (i) => {
                 'question_index': i,
                 'is_correct': _userAnswers[i] == _questions[i].correctIndex,
               });
-          await Supabase.instance.client.rpc('record_quiz_results', params: {
-            'p_user_id': userId,
-            'p_study_set_id': studySetId,
-            'p_results': questionResults,
-          });
+          await recordQuizResults(
+            studySetId: studySetId,
+            results: questionResults,
+          );
         }
 
         final row = await Supabase.instance.client
@@ -283,165 +283,194 @@ class _McqSessionState extends ConsumerState<_McqSession> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
+      body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 5,
-                backgroundColor: AppColors.surfaceVariant,
-                valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 5,
+                  backgroundColor: AppColors.surfaceVariant,
+                  valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+                ),
               ),
             ),
-            const SizedBox(height: 32),
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: MathText(_q.question, style: AppTextStyles.headingSmall),
-            ),
-            const SizedBox(height: 24),
             Expanded(
-              child: ListView.separated(
-                itemCount: _q.options.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (ctx, i) {
-                  Color? borderColor;
-                  Color? bg;
-                  IconData? trailingIcon;
-
-                  if (_answered) {
-                    if (i == _q.correctIndex) {
-                      borderColor = AppColors.success;
-                      bg = AppColors.success.withValues(alpha: 0.08);
-                      trailingIcon = Icons.check_circle_rounded;
-                    } else if (i == _selectedOption) {
-                      borderColor = AppColors.error;
-                      bg = AppColors.error.withValues(alpha: 0.08);
-                      trailingIcon = Icons.cancel_rounded;
-                    }
-                  } else if (_selectedOption == i) {
-                    borderColor = AppColors.primary;
-                    bg = AppColors.primary.withValues(alpha: 0.06);
-                  }
-
-                  return GestureDetector(
-                    onTap: () => _select(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 16),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
-                        color: bg ?? AppColors.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: borderColor ?? AppColors.border,
-                          width: borderColor != null ? 2 : 1,
-                        ),
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: const BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                String.fromCharCode(65 + i),
-                                style: AppTextStyles.labelMedium,
+                      child: MathText(_q.question,
+                          style: AppTextStyles.headingSmall),
+                    ),
+                    const SizedBox(height: 24),
+                    ...List.generate(_q.options.length, (i) {
+                      Color? borderColor;
+                      Color? bg;
+                      IconData? trailingIcon;
+
+                      if (_answered) {
+                        if (i == _q.correctIndex) {
+                          borderColor = AppColors.success;
+                          bg = AppColors.success.withValues(alpha: 0.08);
+                          trailingIcon = Icons.check_circle_rounded;
+                        } else if (i == _selectedOption) {
+                          borderColor = AppColors.error;
+                          bg = AppColors.error.withValues(alpha: 0.08);
+                          trailingIcon = Icons.cancel_rounded;
+                        }
+                      } else if (_selectedOption == i) {
+                        borderColor = AppColors.primary;
+                        bg = AppColors.primary.withValues(alpha: 0.06);
+                      }
+
+                      return Padding(
+                        padding: EdgeInsets.only(
+                            bottom: i == _q.options.length - 1 ? 0 : 10),
+                        child: GestureDetector(
+                          onTap: () => _select(i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 16),
+                            decoration: BoxDecoration(
+                              color: bg ?? AppColors.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: borderColor ?? AppColors.border,
+                                width: borderColor != null ? 2 : 1,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                              child: MathText(_q.options[i],
-                                  style: AppTextStyles.bodyMedium)),
-                          if (trailingIcon != null)
-                            Icon(
-                              trailingIcon,
-                              color: i == _q.correctIndex
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              size: 22,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.surfaceVariant,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      String.fromCharCode(65 + i),
+                                      style: AppTextStyles.labelMedium,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                    child: MathText(_q.options[i],
+                                        style: AppTextStyles.bodyMedium)),
+                                if (trailingIcon != null)
+                                  Icon(
+                                    trailingIcon,
+                                    color: i == _q.correctIndex
+                                        ? AppColors.success
+                                        : AppColors.error,
+                                    size: 22,
+                                  ),
+                              ],
                             ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            if (_answered) ...[
-              if (_q.explanation != null) ...[
-                Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: AppColors.info.withValues(alpha: 0.2)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.lightbulb_rounded,
-                          color: AppColors.info, size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: MathText(_q.explanation!,
-                            style: AppTextStyles.bodySmall
-                                .copyWith(color: AppColors.info)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (_q.reference != null) ...[
-                Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.format_quote_rounded,
-                          color: AppColors.textSecondary, size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _q.reference!,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
-                            fontStyle: FontStyle.italic,
                           ),
                         ),
-                      ),
+                      );
+                    }),
+                    if (_answered) ...[
+                      const SizedBox(height: 14),
+                      if (_q.explanation != null) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.info.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: AppColors.info.withValues(alpha: 0.2)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.lightbulb_rounded,
+                                      color: AppColors.info, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text('Explanation',
+                                      style: AppTextStyles.labelMedium
+                                          .copyWith(color: AppColors.info)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              MathText(_q.explanation!,
+                                  style: AppTextStyles.bodySmall
+                                      .copyWith(color: AppColors.info)),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_q.reference != null) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.format_quote_rounded,
+                                  color: AppColors.textSecondary, size: 18),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _q.reference!,
+                                  style: AppTextStyles.bodySmall.copyWith(
+                                    color: AppColors.textSecondary,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
+                  ],
+                ),
+              ),
+            ),
+            if (_answered)
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  border: Border(
+                    top: BorderSide(color: AppColors.border.withValues(alpha: 0.6)),
                   ),
                 ),
-              ],
-              ExamSaverButton(
-                label: _qIndex < _questions.length - 1
-                    ? 'Next Question →'
-                    : 'See Results',
-                onTap: _next,
+                child: SafeArea(
+                  top: false,
+                  child: ExamSaverButton(
+                    label: _qIndex < _questions.length - 1
+                        ? 'Next Question →'
+                        : 'See Results',
+                    onTap: _next,
+                  ),
+                ),
               ),
-            ],
-            const SizedBox(height: 16),
           ],
         ),
       ),

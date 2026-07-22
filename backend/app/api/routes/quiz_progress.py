@@ -1,0 +1,110 @@
+"""
+MCQ / fill-blank progress endpoint.
+POST /api/v1/quiz/results
+
+Records per-question correct/incorrect results at the end of an MCQ or
+fill-blank session and schedules each question for spaced re-review using
+the same SM-2 algorithm flashcards use (app.services.spaced_repetition).
+
+This replaces the client's old direct call to the `record_quiz_results`
+Postgres RPC (which only tracked a one-way mastery latch, no forgetting
+curve). The mastery latch semantics are preserved here byte-for-byte —
+correct answers still need a 2-in-a-row streak to flip `is_mastered`, and
+once true it never reverts — this just also computes a real next_review_at
+alongside it.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from supabase import acreate_client
+
+from app.api.dependencies import AuthUser, get_current_user
+from app.core.config import settings
+from app.services.spaced_repetition import compute_sm2
+
+router = APIRouter()
+
+
+class QuizQuestionResult(BaseModel):
+    question_index: int = Field(ge=0)
+    is_correct: bool
+
+
+class QuizResultsRequest(BaseModel):
+    study_set_id: str
+    results: list[QuizQuestionResult]
+
+
+@router.post("/results")
+async def record_quiz_results(
+    req: QuizResultsRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    await _verify_owned_quiz_set(sb, req.study_set_id, current_user.id)
+
+    if not req.results:
+        return {"ok": True, "updated": 0}
+
+    existing_resp = await sb.table("question_mastery").select(
+        "question_index, consecutive_correct, is_mastered, ease_factor, interval_days"
+    ).eq("user_id", current_user.id).eq("study_set_id", req.study_set_id).execute()
+
+    prior_by_index: dict[int, dict[str, Any]] = {
+        row["question_index"]: row for row in (existing_resp.data or [])
+    }
+
+    rows: list[dict[str, Any]] = []
+    for result in req.results:
+        prior = prior_by_index.get(result.question_index, {})
+
+        next_state = compute_sm2(
+            rating="good" if result.is_correct else "again",
+            prev_repetitions=int(prior.get("consecutive_correct") or 0),
+            prev_ease_factor=float(prior.get("ease_factor") or 2.5),
+            prev_interval_days=int(prior.get("interval_days") or 0),
+        )
+
+        rows.append({
+            "user_id": current_user.id,
+            "study_set_id": req.study_set_id,
+            "question_index": result.question_index,
+            # next_state.repetitions is the same "consecutive correct, reset
+            # on any miss" counter the old mastery-only RPC tracked — SM-2's
+            # repetitions and the mastery streak are the same number.
+            "consecutive_correct": next_state.repetitions,
+            "is_mastered": bool(prior.get("is_mastered")) or next_state.repetitions >= 2,
+            "ease_factor": next_state.ease_factor,
+            "interval_days": next_state.interval_days,
+            "next_review_at": next_state.next_review_at.isoformat(),
+            "last_answered_at": next_state.reviewed_at.isoformat(),
+            "updated_at": next_state.reviewed_at.isoformat(),
+        })
+
+    await sb.table("question_mastery").upsert(
+        rows, on_conflict="user_id,study_set_id,question_index"
+    ).execute()
+
+    return {"ok": True, "updated": len(rows)}
+
+
+async def _verify_owned_quiz_set(sb, study_set_id: str, user_id: str) -> None:
+    study_set_resp = await sb.table("study_sets").select(
+        "id, material_id, type"
+    ).eq("id", study_set_id).maybe_single().execute()
+    study_set = getattr(study_set_resp, "data", None)
+    if not study_set:
+        raise HTTPException(404, "Study set not found")
+    if study_set["type"] not in ("mcq", "fill_blank"):
+        raise HTTPException(400, "Study set is not an MCQ or fill-blank set")
+
+    material_resp = await sb.table("materials").select("user_id").eq(
+        "id", study_set["material_id"]
+    ).maybe_single().execute()
+    material = getattr(material_resp, "data", None)
+    if not material or material["user_id"] != user_id:
+        raise HTTPException(403, "Access denied")

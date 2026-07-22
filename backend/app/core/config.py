@@ -55,6 +55,12 @@ class Settings(BaseSettings):
 
     # Generation
     generation_model: str = "gemini-2.5-flash-lite"
+    # Chat needs stronger reasoning over retrieved context than bulk generation,
+    # so it defaults to the full flash tier via Google's rolling alias rather
+    # than a pinned version — pinned versions (e.g. gemini-2.5-flash) can get
+    # cut off from new API keys/projects with a 404 while still listed as
+    # available. Override with CHAT_MODEL env var.
+    chat_model: str = "gemini-flash-latest"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20

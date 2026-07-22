@@ -1,6 +1,7 @@
 """
 Document chat endpoint — RAG-powered Q&A with plan enforcement.
-POST /api/v1/chat/{material_id}
+POST /api/v1/chat/{material_id}  — ask a question, persists the turn
+GET  /api/v1/chat/{material_id}  — fetch the saved conversation
 """
 from __future__ import annotations
 
@@ -15,6 +16,8 @@ from app.services.plan_enforcement import enforce_chat_quota, get_plan_limits
 
 router = APIRouter()
 
+_HISTORY_LIMIT = 300  # most recent messages returned to the client
+
 
 class ChatMessage(BaseModel):
     role: str  # "user" | "assistant"
@@ -24,6 +27,42 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     question: str
     history: list[ChatMessage] = []
+
+
+async def _verify_material_access(material_id: str, user_id: str, sb) -> dict:
+    result = await sb.table("materials") \
+        .select("status, user_id") \
+        .eq("id", material_id) \
+        .single() \
+        .execute()
+    if not result.data:
+        raise HTTPException(404, "Material not found")
+    if result.data["user_id"] != user_id:
+        raise HTTPException(403, "Access denied")
+    return result.data
+
+
+@router.get("/{material_id}")
+async def get_chat_history(
+    material_id: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    sb = await acreate_client(
+        settings.supabase_url, settings.supabase_service_role_key
+    )
+    await _verify_material_access(material_id, current_user.id, sb)
+
+    # Ordered by id (not created_at) — both turns of an exchange are inserted
+    # in a single statement and can share the same timestamp.
+    result = await sb.table("chat_history") \
+        .select("role, content, created_at") \
+        .eq("material_id", material_id) \
+        .order("id", desc=True) \
+        .limit(_HISTORY_LIMIT) \
+        .execute()
+
+    messages = list(reversed(result.data or []))
+    return {"messages": messages}
 
 
 @router.post("/{material_id}")
@@ -37,16 +76,8 @@ async def chat(
     )
 
     # ── Verify material exists, is ready, and belongs to this user ────────────
-    result = await sb.table("materials") \
-        .select("status, user_id") \
-        .eq("id", material_id) \
-        .single() \
-        .execute()
-    if not result.data:
-        raise HTTPException(404, "Material not found")
-    if result.data["user_id"] != current_user.id:
-        raise HTTPException(403, "Access denied")
-    if result.data["status"] != "ready":
+    material = await _verify_material_access(material_id, current_user.id, sb)
+    if material["status"] != "ready":
         raise HTTPException(409, "Material is not ready for chat yet")
 
     # ── Plan enforcement ──────────────────────────────────────────────────────

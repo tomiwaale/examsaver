@@ -142,6 +142,13 @@ class _NotificationToggles extends ConsumerWidget {
           onChanged: (v) => _save(ref, prefs.copyWith(streakAlerts: v)),
         ),
         _ToggleTile(
+          label: 'Review Reminders',
+          subtitle: 'Notify me when flashcards are due for review',
+          value: prefs.reviewReminders && prefs.pushEnabled,
+          enabled: prefs.pushEnabled,
+          onChanged: (v) => _save(ref, prefs.copyWith(reviewReminders: v)),
+        ),
+        _ToggleTile(
           label: 'Friend Activity',
           subtitle: 'See when friends complete activities',
           value: prefs.friendActivity && prefs.pushEnabled,

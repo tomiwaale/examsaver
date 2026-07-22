@@ -33,3 +33,48 @@ final allMaterialsMasteryProvider =
   }
   return map;
 });
+
+/// A single topic the user is weak on within one material, with its
+/// question-level mastery breakdown.
+class WeakTopic {
+  final String topic;
+  final int totalQuestions;
+  final int masteredQuestions;
+  final int masteryPercentage;
+
+  const WeakTopic({
+    required this.topic,
+    required this.totalQuestions,
+    required this.masteredQuestions,
+    required this.masteryPercentage,
+  });
+
+  factory WeakTopic.fromJson(Map<String, dynamic> j) => WeakTopic(
+        topic: j['topic'] as String,
+        totalQuestions: j['total_questions'] as int,
+        masteredQuestions: j['mastered_questions'] as int,
+        masteryPercentage: j['mastery_percentage'] as int,
+      );
+}
+
+/// The weakest topics (lowest mastery% first) for one material. Empty for
+/// materials generated before topic tagging shipped, or once every tagged
+/// topic is fully mastered — both are valid, non-error states.
+final weakTopicsProvider = FutureProvider.autoDispose
+    .family<List<WeakTopic>, String>((ref, materialId) async {
+  final userId = Supabase.instance.client.auth.currentUser?.id;
+  if (userId == null) return [];
+
+  final rows = await Supabase.instance.client.rpc(
+    'get_weak_topics',
+    params: {
+      'p_user_id': userId,
+      'p_material_id': materialId,
+      'p_limit': 5,
+    },
+  );
+
+  return (rows as List)
+      .map((r) => WeakTopic.fromJson(Map<String, dynamic>.from(r as Map)))
+      .toList();
+});

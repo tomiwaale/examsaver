@@ -46,6 +46,7 @@ class NotificationPreferences(BaseModel):
     daily_reminder: bool = True
     streak_alerts: bool = True
     friend_activity: bool = False
+    review_reminders: bool = True
 
 
 class UpdatePreferencesRequest(BaseModel):

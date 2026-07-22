@@ -148,6 +148,30 @@ export function challengeAcceptedCopy(opponentName: string, topic: string): Copy
   };
 }
 
+// ── Due review reminder copy ──────────────────────────────────────────────────
+// Sent when a user has spaced-repetition flashcards due for re-review.
+
+export function dueReviewCopy(dueCount: number): CopyPair {
+  const cards = dueCount === 1 ? "1 card" : `${dueCount} cards`;
+
+  const variants: CopyPair[] = [
+    {
+      title: `${cards} ready for review 🧠`,
+      body: "A quick review now locks it into long-term memory. Takes 2 minutes.",
+    },
+    {
+      title: "Time to review! ⏳",
+      body: `${cards} due right now — review while it's fresh to keep your memory sharp.`,
+    },
+    {
+      title: "Don't forget what you learned 📌",
+      body: `${cards} waiting for a quick review. A little now saves a lot of re-learning later.`,
+    },
+  ];
+
+  return variants[dueCount % variants.length];
+}
+
 export function daysSince(dateLike: string): number {
   const then = new Date(dateLike).getTime();
   if (Number.isNaN(then)) {

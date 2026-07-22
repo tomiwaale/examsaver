@@ -15,8 +15,12 @@ import '../../materials/providers/materials_provider.dart';
 class _Message {
   final String text;
   final bool isUser;
-  _Message(this.text, this.isUser);
+  final bool isGreeting;
+  _Message(this.text, this.isUser, {this.isGreeting = false});
 }
+
+const _kGreeting =
+    "Hi! I've analysed your document. Ask me anything about it — concepts, summaries, definitions, you name it.";
 
 class ChatScreen extends ConsumerStatefulWidget {
   final String materialId;
@@ -31,22 +35,64 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _scrollCtrl = ScrollController();
   bool _loading = false;
   bool _limitReached = false;
+  bool _loadingHistory = true;
 
   // Baseline usage when this screen was opened; incremented locally on each send.
   late int _usedAtOpen;
   int _sentThisSession = 0;
 
-  final List<_Message> _messages = [
-    _Message(
-      "Hi! I've analysed your document. Ask me anything about it — concepts, summaries, definitions, you name it.",
-      false,
-    ),
-  ];
+  final List<_Message> _messages = [];
 
   @override
   void initState() {
     super.initState();
     _usedAtOpen = ref.read(subscriptionProvider).usage.chatMessagesUsed;
+    _loadHistory();
+  }
+
+  // ── History ──────────────────────────────────────────────────────────────
+
+  Future<void> _loadHistory() async {
+    try {
+      final session = Supabase.instance.client.auth.currentSession;
+      final uri = Uri.parse(
+          '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/chat/${widget.materialId}');
+
+      final response = await http.get(
+        uri,
+        headers: {
+          if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
+        },
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final rows = (data['messages'] as List<dynamic>?) ?? [];
+        setState(() {
+          if (rows.isEmpty) {
+            _messages.add(_Message(_kGreeting, false, isGreeting: true));
+          } else {
+            _messages.addAll(rows.map((r) {
+              final row = r as Map<String, dynamic>;
+              return _Message(
+                row['content'] as String? ?? '',
+                row['role'] == 'user',
+              );
+            }));
+          }
+        });
+      } else {
+        setState(() => _messages.add(_Message(_kGreeting, false, isGreeting: true)));
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _messages.add(_Message(_kGreeting, false, isGreeting: true)));
+    } finally {
+      if (mounted) setState(() => _loadingHistory = false);
+      _scrollToBottom();
+    }
   }
 
   @override
@@ -86,6 +132,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
 
+    // Build history from the conversation so far (excluding the onboarding
+    // greeting) before appending the new question that's about to be sent.
+    final priorTurns = _messages.where((m) => !m.isGreeting).toList();
+    final recentTurns = priorTurns.length > 20
+        ? priorTurns.sublist(priorTurns.length - 20)
+        : priorTurns;
+    final history = recentTurns
+        .map((m) => {'role': m.isUser ? 'user' : 'assistant', 'content': m.text})
+        .toList();
+
     _ctrl.clear();
     setState(() {
       _messages.add(_Message(text, true));
@@ -94,13 +150,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToBottom();
 
     try {
-      final history = _messages
-          .skip(1)
-          .take(_messages.length - 2)
-          .map((m) =>
-              {'role': m.isUser ? 'user' : 'assistant', 'content': m.text})
-          .toList();
-
       final session = Supabase.instance.client.auth.currentSession;
       final uri = Uri.parse(
           '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/chat/${widget.materialId}');
@@ -311,17 +360,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
           // Messages
           Expanded(
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.all(16),
-              itemCount: _messages.length + (_loading ? 1 : 0),
-              itemBuilder: (ctx, i) {
-                if (i == _messages.length) {
-                  return const _TypingBubble();
-                }
-                return _MessageBubble(message: _messages[i]);
-              },
-            ),
+            child: _loadingHistory
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.primary,
+                      strokeWidth: 2.5,
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollCtrl,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _messages.length + (_loading ? 1 : 0),
+                    itemBuilder: (ctx, i) {
+                      if (i == _messages.length) {
+                        return const _TypingBubble();
+                      }
+                      return _MessageBubble(message: _messages[i]);
+                    },
+                  ),
           ),
 
           // Limit reached banner OR input bar

@@ -186,18 +186,18 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
           },
         });
 
-        // Record per-question mastery if we have a study set ID
+        // Record per-question mastery + spaced-repetition schedule if we
+        // have a study set ID
         final studySetId = widget.sessionData.studySetId;
         if (studySetId != null) {
           final questionResults = List.generate(_items.length, (i) => {
                 'question_index': i,
                 'is_correct': _questionCorrect[i],
               });
-          await Supabase.instance.client.rpc('record_quiz_results', params: {
-            'p_user_id': userId,
-            'p_study_set_id': studySetId,
-            'p_results': questionResults,
-          });
+          await recordQuizResults(
+            studySetId: studySetId,
+            results: questionResults,
+          );
         }
 
         final row = await Supabase.instance.client

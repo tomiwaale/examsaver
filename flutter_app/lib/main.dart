@@ -8,6 +8,7 @@ import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/services/engagement_service.dart';
 import 'core/services/notification_service.dart';
+import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/billing/providers/subscription_provider.dart';
 import 'features/challenge/providers/challenge_provider.dart';
@@ -106,6 +107,45 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
       theme: AppTheme.lightTheme,
       scaffoldMessengerKey: NotificationService.scaffoldMessengerKey,
       routerConfig: widget.router,
+      builder: (context, child) => _WebFrame(child: child),
+    );
+  }
+}
+
+/// On web, constrains the app to a centered, phone-width frame so it doesn't
+/// stretch edge-to-edge on large screens. On mobile/desktop it's a no-op.
+class _WebFrame extends StatelessWidget {
+  const _WebFrame({required this.child});
+
+  /// Max width of the app frame on web. Increase for a wider layout.
+  static const double _maxWidth = 480;
+
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = child ?? const SizedBox.shrink();
+
+    // Only reshape on web, and only once the viewport is wider than the frame.
+    if (!kIsWeb || MediaQuery.sizeOf(context).width <= _maxWidth) {
+      return content;
+    }
+
+    return ColoredBox(
+      color: AppColors.surfaceVariant,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.all(Radius.circular(24)),
+            child: Material(
+              color: AppColors.background,
+              elevation: 12,
+              child: content,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

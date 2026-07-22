@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, rooms, users
+from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, quiz_progress, rooms, users
 from app.core.config import settings
 from app.services.document_processor.extractor import get_ocr_health
 
@@ -55,6 +55,7 @@ app.include_router(health.router, prefix="/api/v1", tags=["health"])
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["documents"])
 app.include_router(generate.router, prefix="/api/v1/generate", tags=["generate"])
 app.include_router(flashcards.router, prefix="/api/v1/flashcards", tags=["flashcards"])
+app.include_router(quiz_progress.router, prefix="/api/v1/quiz", tags=["quiz"])
 app.include_router(chat.router, prefix="/api/v1/chat", tags=["chat"])
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["notifications"])
 app.include_router(billing.router, prefix="/api/v1/billing", tags=["billing"])

@@ -104,6 +104,8 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         : material.fileExtension.toUpperCase();
     final isDeleting = ref.watch(materialDeleteProvider) == material.id;
     final masteryAsync = ref.watch(materialMasteryProvider(material.id));
+    final weakTopics =
+        ref.watch(weakTopicsProvider(material.id)).valueOrNull ?? [];
 
     return Scaffold(
       appBar: AppBar(
@@ -254,6 +256,10 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
               ),
               const SizedBox(height: 12),
               _MasteryCard(masteryAsync: masteryAsync),
+              if (weakTopics.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _WeakTopicsCard(topics: weakTopics),
+              ],
               if (material.rawText != null && material.rawText!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 GestureDetector(
@@ -789,6 +795,95 @@ class _MasteryCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _WeakTopicsCard extends StatelessWidget {
+  final List<WeakTopic> topics;
+  const _WeakTopicsCard({required this.topics});
+
+  Color _color(int pct) {
+    if (pct >= 80) return AppColors.success;
+    if (pct >= 40) return AppColors.warning;
+    return AppColors.error;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.gps_fixed_rounded,
+                  size: 16, color: AppColors.primary),
+              const SizedBox(width: 6),
+              const Text('Focus Areas', style: AppTextStyles.labelMedium),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Topics with the most room to improve',
+            style: AppTextStyles.bodySmall.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < topics.length; i++) ...[
+            _WeakTopicRow(
+              topic: topics[i],
+              color: _color(topics[i].masteryPercentage),
+            ),
+            if (i != topics.length - 1) const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WeakTopicRow extends StatelessWidget {
+  final WeakTopic topic;
+  final Color color;
+  const _WeakTopicRow({required this.topic, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                topic.topic,
+                style: AppTextStyles.bodyMedium,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${topic.masteryPercentage}%',
+              style: AppTextStyles.labelMedium.copyWith(color: color),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: topic.masteryPercentage / 100,
+            minHeight: 5,
+            backgroundColor: AppColors.surfaceVariant,
+            valueColor: AlwaysStoppedAnimation(color),
+          ),
+        ),
+      ],
     );
   }
 }
