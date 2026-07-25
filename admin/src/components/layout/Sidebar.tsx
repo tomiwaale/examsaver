@@ -15,6 +15,7 @@ import {
   Activity,
   Building2,
   Tag,
+  Mail,
 } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { createClient } from "@/lib/supabase/client";
@@ -29,6 +30,7 @@ const navItems = [
   { label: "Engagement",     href: "/dashboard/engagement",       icon: Activity },
   { label: "AI Logs",        href: "/dashboard/ai-logs",          icon: Zap },
   { label: "Notifications",  href: "/dashboard/notifications",    icon: BellRing },
+  { label: "Email",          href: "/dashboard/email",            icon: Mail },
 ];
 
 interface Props {

@@ -44,3 +44,20 @@ export function getFirebaseServiceAccount(): FirebaseServiceAccount {
     privateKey: normalisePrivateKey(requiredEnv("FIREBASE_PRIVATE_KEY")),
   };
 }
+
+export function getResendConfig() {
+  return {
+    apiKey: requiredEnv("RESEND_API_KEY"),
+    fromEmail: requiredEnv("RESEND_FROM_EMAIL"),
+  };
+}
+
+export function getUnsubscribeSecret(): string {
+  return requiredEnv("UNSUBSCRIBE_TOKEN_SECRET");
+}
+
+// e.g. "https://admin.examsaverapp.com/api/public/unsubscribe" — the Next.js
+// admin app's public unsubscribe route, not an edge function (see admin-email-campaign).
+export function getUnsubscribeBaseUrl(): string {
+  return requiredEnv("UNSUBSCRIBE_BASE_URL").replace(/\/+$/, "");
+}
