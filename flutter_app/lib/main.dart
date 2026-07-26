@@ -74,6 +74,12 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     EngagementService.startSession();
+    // Eagerly instantiate the subscription notifier so the user's plan loads on
+    // cold start. It's a lazy StateNotifierProvider whose constructor kicks off
+    // the initial fetch (and listens for login) — without this read nothing
+    // touches it until the subscription screen, so the plan appears unloaded
+    // everywhere else until then.
+    ref.read(subscriptionProvider);
   }
 
   @override
