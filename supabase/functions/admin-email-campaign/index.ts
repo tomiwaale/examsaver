@@ -169,12 +169,24 @@ Deno.serve(async (request) => {
     const sentCount = results.filter((result) => result.ok).length;
     const failedCount = results.length - sentCount;
 
+    // Distinct failure reasons from Resend (was previously discarded — only
+    // console.error'd — leaving a bare "failed" status with no diagnosis).
+    const errorSample = [
+      ...new Set(
+        results
+          .filter((result) => !result.ok && result.errorMessage)
+          .map((result) => result.errorMessage as string),
+      ),
+    ].slice(0, 5);
+    const errorText = errorSample.length > 0 ? errorSample.join(" | ") : null;
+
     await supabase
       .from("email_campaigns")
       .update({
         status: failedCount > 0 && sentCount === 0 ? "failed" : "sent",
         sent_count: sentCount,
         failed_count: failedCount,
+        error: errorText,
         sent_at: new Date().toISOString(),
       })
       .eq("id", campaign.id);
@@ -186,6 +198,7 @@ Deno.serve(async (request) => {
       target_contacts: targetContacts.length,
       emails_sent: sentCount,
       emails_failed: failedCount,
+      errors: errorSample,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected error";
