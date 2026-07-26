@@ -6,9 +6,11 @@ import {
   Eye,
   Info,
   Loader2,
+  Mail,
   Send,
   Upload,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
@@ -24,6 +26,7 @@ type CampaignResponse = {
   target_contacts?: number;
   emails_sent?: number;
   emails_failed?: number;
+  errors?: string[];
 };
 
 type ImportResponse = {
@@ -83,11 +86,13 @@ export default function EmailCampaignClient({ data }: Props) {
   const [activeAction, setActiveAction] = useState<"preview" | "send" | null>(null);
   const [result, setResult] = useState<CampaignResponse | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
 
   const [importText, setImportText] = useState("");
   const [importBatchLabel, setImportBatchLabel] = useState("");
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResponse | null>(null);
+  const [importBatches, setImportBatches] = useState<string[]>(data.importBatches);
 
   const parsedImportEmails = parseEmails(importText);
 
@@ -173,15 +178,61 @@ export default function EmailCampaignClient({ data }: Props) {
       const payload = (await response.json().catch(() => null)) as ImportResponse | null;
       setImportResult(payload);
       if (response.ok) {
+        const newBatch = importBatchLabel.trim();
         setImportText("");
+        setImportBatches((current) => (current.includes(newBatch) ? current : [...current, newBatch].sort()));
+        setImportBatch(newBatch);
       }
     } finally {
       setImporting(false);
     }
   }
 
+  const previewHtml = htmlBody.replaceAll(
+    "{{unsubscribe_url}}",
+    "https://examsaverapp.com/unsubscribe?token=preview"
+  );
+
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.9fr)] gap-5">
+      {showEmailPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowEmailPreview(false)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-xs uppercase tracking-wide text-gray-400">Subject</p>
+                <p className="truncate font-semibold text-gray-900">
+                  {subject.trim() || <span className="text-gray-400">(no subject)</span>}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEmailPreview(false)}
+                className="btn-ghost -mr-2 inline-flex h-8 w-8 items-center justify-center p-0"
+                aria-label="Close preview"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <iframe
+              title="Email preview"
+              sandbox=""
+              srcDoc={previewHtml}
+              className="min-h-[420px] w-full flex-1 bg-white"
+            />
+            <p className="border-t border-gray-100 px-5 py-2.5 text-xs text-gray-400">
+              Rendered from your HTML. The <code>{"{{unsubscribe_url}}"}</code> link is a demo placeholder;
+              each recipient gets a unique unsubscribe URL when sent.
+            </p>
+          </div>
+        </div>
+      )}
       <div className="card space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -226,6 +277,15 @@ export default function EmailCampaignClient({ data }: Props) {
         )}
 
         <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setShowEmailPreview(true)}
+            disabled={!htmlBody.trim()}
+            className="btn-ghost inline-flex items-center gap-2"
+          >
+            <Mail className="w-4 h-4" />
+            Preview email
+          </button>
           <button
             type="button"
             onClick={() => submitCampaign(true)}
@@ -342,7 +402,7 @@ export default function EmailCampaignClient({ data }: Props) {
               className="input"
             >
               <option value="">None</option>
-              {data.importBatches.map((batch) => (
+              {importBatches.map((batch) => (
                 <option key={batch} value={batch}>
                   {batch}
                 </option>
@@ -465,6 +525,17 @@ export default function EmailCampaignClient({ data }: Props) {
                       {formatNumber(result.emails_failed ?? 0)}
                     </p>
                   </div>
+                </div>
+              )}
+
+              {!result.dry_run && result.errors && result.errors.length > 0 && (
+                <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+                  <p className="text-xs font-medium text-red-700/70 mb-1">Delivery errors</p>
+                  <ul className="list-disc space-y-0.5 pl-4 text-sm text-red-700">
+                    {result.errors.map((message, index) => (
+                      <li key={index}>{message}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
