@@ -72,10 +72,12 @@ class _PhoneVerificationScreenState
       );
       _startCountdown();
     } catch (e) {
+      debugPrint('[phone-verification · send-code] $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to send code: ${e.toString()}'),
+          const SnackBar(
+            content: Text(
+                "We couldn't send the code. Check the number and try again."),
             backgroundColor: AppColors.error,
           ),
         );
@@ -138,10 +140,11 @@ class _PhoneVerificationScreenState
         );
       }
     } catch (e) {
+      debugPrint('[phone-verification · resend] $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
+          const SnackBar(
+            content: Text("We couldn't resend the code. Please try again."),
             backgroundColor: AppColors.error,
           ),
         );

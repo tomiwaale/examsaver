@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
+import '../../../core/utils/auth_error_messages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
@@ -73,7 +74,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(friendlyAuthError(e, context: 'register')),
             backgroundColor: AppColors.error,
           ),
         );

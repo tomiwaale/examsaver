@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/onboarding_service.dart';
+import '../../../core/utils/auth_error_messages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
@@ -43,7 +44,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text(e.toString()), backgroundColor: AppColors.error),
+              content: Text(friendlyAuthError(e, context: 'login')),
+              backgroundColor: AppColors.error),
         );
       }
     } finally {
@@ -126,7 +128,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         if (ctx.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(e.toString()),
+                              content: Text(
+                                  friendlyAuthError(e, context: 'password-reset')),
                               backgroundColor: AppColors.error,
                             ),
                           );
