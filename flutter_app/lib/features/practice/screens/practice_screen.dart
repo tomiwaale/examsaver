@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../materials/models/material_model.dart';
@@ -98,7 +99,9 @@ class PracticeScreen extends ConsumerWidget {
               error: (e, _) => SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _ErrorCard(message: e.toString()),
+                  child: _ErrorCard(
+                      message: friendlyError(e,
+                          context: 'practice', action: 'load this material')),
                 ),
               ),
               data: (_) {

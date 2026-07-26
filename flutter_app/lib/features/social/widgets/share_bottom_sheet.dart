@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
 
@@ -155,7 +156,8 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to share: $e'),
+            content: Text(friendlyError(e,
+                context: 'share-set', action: 'share this set')),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -268,7 +270,9 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-            error: (e, _) => Text('Could not load friends: $e',
+            error: (e, _) => Text(
+                friendlyError(e,
+                    context: 'load-friends', action: 'load your friends'),
                 style:
                     AppTextStyles.bodySmall.copyWith(color: AppColors.error)),
             data: (mutuals) {

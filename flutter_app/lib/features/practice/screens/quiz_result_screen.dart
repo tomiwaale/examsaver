@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -105,6 +106,17 @@ class QuizResultScreen extends ConsumerStatefulWidget {
 
   double get _pct => total > 0 ? score / total : 0;
 
+  /// Performance ratio used to pick the completion haptic. Flashcards have no
+  /// score, so derive it from how many cards the user rated good/easy.
+  double get _hapticPct {
+    final r = flashcardRatings;
+    if (_type == _QuizType.flashcard && r != null) {
+      final rated = r.again + r.hard + r.good + r.easy;
+      return rated > 0 ? (r.good + r.easy) / rated : 1.0;
+    }
+    return _pct;
+  }
+
   String get _grade {
     if (_pct >= 0.9) return 'A+';
     if (_pct >= 0.8) return 'A';
@@ -174,6 +186,9 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
   @override
   void initState() {
     super.initState();
+
+    // Celebratory buzz scaled to performance — the reward for finishing.
+    HapticService.quizComplete(widget._hapticPct);
 
     _enterCtrl = AnimationController(
       vsync: this,
@@ -293,8 +308,7 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                     SliverToBoxAdapter(child: _buildReviewHeader()),
                     SliverList(
                       delegate: SliverChildBuilderDelegate(
-                        (ctx, i) =>
-                            _buildReviewItem(widget.mcqResults![i], i),
+                        (ctx, i) => _buildReviewItem(widget.mcqResults![i], i),
                         childCount: widget.mcqResults!.length,
                       ),
                     ),
@@ -369,13 +383,13 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                 const SizedBox(height: 22),
                 // Grade pill
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 22, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3)),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -430,8 +444,8 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                 const SizedBox(height: 6),
                 Text(
                   'Next review scheduled based on your ratings',
-                  style: AppTextStyles.bodySmall
-                      .copyWith(color: Colors.white70),
+                  style:
+                      AppTextStyles.bodySmall.copyWith(color: Colors.white70),
                 ),
               ],
               const SizedBox(height: 4),
@@ -533,8 +547,7 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
             decoration: BoxDecoration(
               color: AppColors.info.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(16),
-              border:
-                  Border.all(color: AppColors.info.withValues(alpha: 0.2)),
+              border: Border.all(color: AppColors.info.withValues(alpha: 0.2)),
             ),
             child: Row(
               children: [
@@ -608,9 +621,8 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                         ? Icons.check_rounded
                         : Icons.close_rounded,
                     size: 14,
-                    color: result.isCorrect
-                        ? AppColors.success
-                        : AppColors.error,
+                    color:
+                        result.isCorrect ? AppColors.success : AppColors.error,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -763,8 +775,7 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
       return;
     }
 
-    final studySetId =
-        config.studySetId ?? await _resolveStudySetId(config);
+    final studySetId = config.studySetId ?? await _resolveStudySetId(config);
     if (!context.mounted) return;
     final materialTitle = config.materialTitle;
     if (studySetId == null || materialTitle == null || materialTitle.isEmpty) {
@@ -829,9 +840,13 @@ class _ChallengeNudgeBanner extends StatelessWidget {
   }
 
   String get _subtext {
-    if (isFlashcard) return 'Turn it into a live quiz — see who masters it faster.';
+    if (isFlashcard) {
+      return 'Turn it into a live quiz — see who masters it faster.';
+    }
     if (pct >= 0.7) return 'Send them a live challenge and find out right now.';
-    if (pct >= 0.5) return 'Send a challenge — competition makes studying stick.';
+    if (pct >= 0.5) {
+      return 'Send a challenge — competition makes studying stick.';
+    }
     return 'Challenge a friend and tackle this material side by side.';
   }
 
@@ -1022,8 +1037,7 @@ class _ConfettiPainter extends CustomPainter {
     for (final p in particles) {
       final t = (progress * p.speed).clamp(0.0, 1.0);
       final y = (p.startY + t * 1.4) * size.height;
-      final x =
-          (p.x + sin(t * p.swayFreq * pi) * p.sway) * size.width;
+      final x = (p.x + sin(t * p.swayFreq * pi) * p.sway) * size.width;
       final opacity = (1.0 - t * 0.85).clamp(0.0, 1.0);
 
       if (y > size.height || opacity <= 0) continue;
@@ -1039,9 +1053,7 @@ class _ConfettiPainter extends CustomPainter {
       } else {
         canvas.drawRect(
           Rect.fromCenter(
-              center: Offset.zero,
-              width: p.size,
-              height: p.size * 0.55),
+              center: Offset.zero, width: p.size, height: p.size * 0.55),
           paint,
         );
       }

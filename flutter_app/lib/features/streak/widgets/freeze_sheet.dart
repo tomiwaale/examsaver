@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -132,7 +133,8 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
         setState(() => _activating = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not activate freeze: $e'),
+            content: Text(friendlyError(e,
+                context: 'activate-freeze', action: 'activate your freeze')),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

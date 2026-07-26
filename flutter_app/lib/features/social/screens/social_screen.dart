@@ -5,6 +5,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
+import '../../../shared/widgets/skeleton.dart';
 import '../../challenge/models/challenge_models.dart';
 import '../../challenge/models/quiz_room_models.dart';
 import '../../challenge/providers/challenge_provider.dart';
@@ -212,89 +214,95 @@ class _FollowingTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(followingUsersProvider);
 
-    return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Text('Error: $e',
-            style: AppTextStyles.bodySmall
-                .copyWith(color: AppColors.textSecondary)),
-      ),
-      data: (users) {
-        if (users.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.people_outline_rounded,
-                    color: AppColors.textMuted, size: 48),
-                SizedBox(height: 12),
-                Text('Not following anyone yet.',
-                    style: TextStyle(color: AppColors.textSecondary)),
-                SizedBox(height: 6),
-                Text('Find friends in the Discover tab.',
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-              ],
-            ),
-          );
-        }
-
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: users.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (ctx, i) {
-            final u = users[i];
-            return GestureDetector(
-              onTap: () => context.push('/social/user/${u.id}'),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor:
-                          AppColors.primaryLight.withValues(alpha: 0.2),
-                      child: Text(
-                        u.displayName[0].toUpperCase(),
-                        style: AppTextStyles.headingSmall
-                            .copyWith(color: AppColors.primary),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child:
-                          Text(u.displayName, style: AppTextStyles.labelLarge),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.local_fire_department_rounded,
-                                color: AppColors.streakFire, size: 16),
-                            const SizedBox(width: 3),
-                            Text('${u.streak} days',
-                                style: AppTextStyles.labelMedium
-                                    .copyWith(color: AppColors.streakFire)),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text('${u.xp} XP',
-                            style: AppTextStyles.caption
-                                .copyWith(color: AppColors.primary)),
-                      ],
-                    ),
-                  ],
-                ),
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () => ref.refresh(followingUsersProvider.future),
+      child: async.when(
+        loading: () => ListView(children: const [SkeletonList(count: 8)]),
+        error: (e, _) => Center(
+          child: Text(friendlyError(e, context: 'social'),
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary)),
+        ),
+        data: (users) {
+          if (users.isEmpty) {
+            return const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.people_outline_rounded,
+                      color: AppColors.textMuted, size: 48),
+                  SizedBox(height: 12),
+                  Text('Not following anyone yet.',
+                      style: TextStyle(color: AppColors.textSecondary)),
+                  SizedBox(height: 6),
+                  Text('Find friends in the Discover tab.',
+                      style:
+                          TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                ],
               ),
             );
-          },
-        );
-      },
+          }
+
+          return ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            itemCount: users.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (ctx, i) {
+              final u = users[i];
+              return GestureDetector(
+                onTap: () => context.push('/social/user/${u.id}'),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor:
+                            AppColors.primaryLight.withValues(alpha: 0.2),
+                        child: Text(
+                          u.displayName[0].toUpperCase(),
+                          style: AppTextStyles.headingSmall
+                              .copyWith(color: AppColors.primary),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(u.displayName,
+                            style: AppTextStyles.labelLarge),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.local_fire_department_rounded,
+                                  color: AppColors.streakFire, size: 16),
+                              const SizedBox(width: 3),
+                              Text('${u.streak} days',
+                                  style: AppTextStyles.labelMedium
+                                      .copyWith(color: AppColors.streakFire)),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text('${u.xp} XP',
+                              style: AppTextStyles.caption
+                                  .copyWith(color: AppColors.primary)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -306,112 +314,117 @@ class _LeaderboardTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(leaderboardProvider);
 
-    return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Text('Error: $e',
-            style: AppTextStyles.bodySmall
-                .copyWith(color: AppColors.textSecondary)),
-      ),
-      data: (entries) {
-        if (entries.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.emoji_events_outlined,
-                    color: AppColors.textMuted, size: 48),
-                SizedBox(height: 12),
-                Text('Follow people to see the leaderboard.',
-                    style: TextStyle(color: AppColors.textSecondary)),
-              ],
-            ),
-          );
-        }
-
-        final medalColors = [
-          AppColors.gold,
-          Colors.grey[400]!,
-          AppColors.streakFire,
-        ];
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: entries.length,
-          itemBuilder: (ctx, i) {
-            final e = entries[i];
-            final rank = i + 1;
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: e.isMe
-                    ? AppColors.primary.withValues(alpha: 0.06)
-                    : AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: e.isMe
-                    ? Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.3))
-                    : null,
-              ),
-              child: Row(
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () => ref.refresh(leaderboardProvider.future),
+      child: async.when(
+        loading: () => ListView(children: const [SkeletonList(count: 8)]),
+        error: (e, _) => Center(
+          child: Text(friendlyError(e, context: 'social'),
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary)),
+        ),
+        data: (entries) {
+          if (entries.isEmpty) {
+            return const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 32,
-                    child: rank <= 3
-                        ? Icon(Icons.emoji_events_rounded,
-                            color: medalColors[rank - 1], size: 24)
-                        : Text('#$rank',
-                            style: AppTextStyles.labelLarge
-                                .copyWith(color: AppColors.textSecondary),
-                            textAlign: TextAlign.center),
-                  ),
-                  const SizedBox(width: 12),
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor:
-                        AppColors.primaryLight.withValues(alpha: 0.15),
-                    child: Text(
-                      e.displayName[0].toUpperCase(),
-                      style: AppTextStyles.labelLarge
-                          .copyWith(color: AppColors.primary),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.isMe ? 'You' : e.displayName,
-                          style: AppTextStyles.labelLarge.copyWith(
-                            color: e.isMe
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            const Icon(Icons.local_fire_department_rounded,
-                                color: AppColors.streakFire, size: 13),
-                            const SizedBox(width: 3),
-                            Text('${e.streak} day streak',
-                                style: AppTextStyles.caption),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text('${e.xp} XP',
-                      style: AppTextStyles.labelLarge
-                          .copyWith(color: AppColors.primary)),
+                  Icon(Icons.emoji_events_outlined,
+                      color: AppColors.textMuted, size: 48),
+                  SizedBox(height: 12),
+                  Text('Follow people to see the leaderboard.',
+                      style: TextStyle(color: AppColors.textSecondary)),
                 ],
               ),
             );
-          },
-        );
-      },
+          }
+
+          final medalColors = [
+            AppColors.gold,
+            Colors.grey[400]!,
+            AppColors.streakFire,
+          ];
+
+          return ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            itemCount: entries.length,
+            itemBuilder: (ctx, i) {
+              final e = entries[i];
+              final rank = i + 1;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: e.isMe
+                      ? AppColors.primary.withValues(alpha: 0.06)
+                      : AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: e.isMe
+                      ? Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.3))
+                      : null,
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 32,
+                      child: rank <= 3
+                          ? Icon(Icons.emoji_events_rounded,
+                              color: medalColors[rank - 1], size: 24)
+                          : Text('#$rank',
+                              style: AppTextStyles.labelLarge
+                                  .copyWith(color: AppColors.textSecondary),
+                              textAlign: TextAlign.center),
+                    ),
+                    const SizedBox(width: 12),
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor:
+                          AppColors.primaryLight.withValues(alpha: 0.15),
+                      child: Text(
+                        e.displayName[0].toUpperCase(),
+                        style: AppTextStyles.labelLarge
+                            .copyWith(color: AppColors.primary),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.isMe ? 'You' : e.displayName,
+                            style: AppTextStyles.labelLarge.copyWith(
+                              color: e.isMe
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              const Icon(Icons.local_fire_department_rounded,
+                                  color: AppColors.streakFire, size: 13),
+                              const SizedBox(width: 3),
+                              Text('${e.streak} day streak',
+                                  style: AppTextStyles.caption),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text('${e.xp} XP',
+                        style: AppTextStyles.labelLarge
+                            .copyWith(color: AppColors.primary)),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -465,7 +478,9 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
           const SizedBox(height: 16),
           searchAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => _ErrorBanner(message: e.toString()),
+            error: (e, _) => _ErrorBanner(
+                message: friendlyError(e,
+                    context: 'user-search', action: 'search for users')),
             data: (results) {
               if (results.isEmpty) {
                 return const Padding(
@@ -750,97 +765,110 @@ class _SharedTab extends ConsumerWidget {
     final challengesAsync = ref.watch(pendingChallengesProvider);
     final roomInvitesAsync = ref.watch(pendingRoomInvitesProvider);
 
-    return inboxAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Text('Error: $e',
-            style: AppTextStyles.bodySmall
-                .copyWith(color: AppColors.textSecondary)),
-      ),
-      data: (items) {
-        return challengesAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(
-            child: Text('Error: $e',
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: AppColors.textSecondary)),
-          ),
-          data: (challenges) => roomInvitesAsync.when(
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () async {
+        await Future.wait([
+          ref.refresh(inboxProvider.future),
+          ref.refresh(pendingChallengesProvider.future),
+          ref.refresh(pendingRoomInvitesProvider.future),
+        ]);
+      },
+      child: inboxAsync.when(
+        loading: () => ListView(children: const [SkeletonList(count: 6)]),
+        error: (e, _) => Center(
+          child: Text(friendlyError(e, context: 'social'),
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary)),
+        ),
+        data: (items) {
+          return challengesAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(
-              child: Text('Error: $e',
+              child: Text(friendlyError(e, context: 'social'),
                   style: AppTextStyles.bodySmall
                       .copyWith(color: AppColors.textSecondary)),
             ),
-            data: (roomInvites) {
-              if (items.isEmpty && challenges.isEmpty && roomInvites.isEmpty) {
-                return const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.share_outlined,
-                          color: AppColors.textMuted, size: 48),
-                      SizedBox(height: 12),
-                      Text('No invites yet.',
-                          style: TextStyle(color: AppColors.textSecondary)),
-                      SizedBox(height: 6),
-                      Text(
-                        'Quiz room invites, live challenges, and shared study sets from friends will appear here.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.textMuted,
-                          fontSize: 12,
+            data: (challenges) => roomInvitesAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Text(friendlyError(e, context: 'social'),
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary)),
+              ),
+              data: (roomInvites) {
+                if (items.isEmpty &&
+                    challenges.isEmpty &&
+                    roomInvites.isEmpty) {
+                  return const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.share_outlined,
+                            color: AppColors.textMuted, size: 48),
+                        SizedBox(height: 12),
+                        Text('No invites yet.',
+                            style: TextStyle(color: AppColors.textSecondary)),
+                        SizedBox(height: 6),
+                        Text(
+                          'Quiz room invites, live challenges, and shared study sets from friends will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (roomInvites.isNotEmpty) ...[
+                      const Text('Quiz Room Invites',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 12),
+                      ...roomInvites.map(
+                        (invite) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _RoomInviteCard(invite: invite),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (challenges.isNotEmpty) ...[
+                      const Text('Live Challenges',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 12),
+                      ...challenges.map(
+                        (challenge) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _PendingChallengeCard(challenge: challenge),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (items.isNotEmpty) ...[
+                      const Text('Shared Sets',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 12),
+                      ...items.map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _SharedItemCard(item: item),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 );
-              }
-
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (roomInvites.isNotEmpty) ...[
-                    const Text('Quiz Room Invites',
-                        style: AppTextStyles.headingSmall),
-                    const SizedBox(height: 12),
-                    ...roomInvites.map(
-                      (invite) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _RoomInviteCard(invite: invite),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (challenges.isNotEmpty) ...[
-                    const Text('Live Challenges',
-                        style: AppTextStyles.headingSmall),
-                    const SizedBox(height: 12),
-                    ...challenges.map(
-                      (challenge) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _PendingChallengeCard(challenge: challenge),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (items.isNotEmpty) ...[
-                    const Text('Shared Sets',
-                        style: AppTextStyles.headingSmall),
-                    const SizedBox(height: 12),
-                    ...items.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _SharedItemCard(item: item),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        );
-      },
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 }

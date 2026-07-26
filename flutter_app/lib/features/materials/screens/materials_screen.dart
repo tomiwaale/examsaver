@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
+import '../../../shared/widgets/skeleton.dart';
 import '../models/material_model.dart';
 import '../models/subject_model.dart';
 import '../providers/mastery_provider.dart';
@@ -36,187 +38,194 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Materials', style: AppTextStyles.headingLarge),
-                    IconButton(
-                      onPressed: () => context.push('/materials/add'),
-                      icon: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.add_rounded,
-                            color: Colors.white, size: 20),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _query = v.toLowerCase()),
-                  decoration: InputDecoration(
-                    hintText: 'Search materials…',
-                    prefixIcon: const Icon(Icons.search_rounded,
-                        color: AppColors.textMuted),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded,
-                                color: AppColors.textMuted),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // Subject filter chips
-            subjectsAsync.when(
-              loading: () =>
-                  const SliverToBoxAdapter(child: SizedBox.shrink()),
-              error: (_, __) =>
-                  const SliverToBoxAdapter(child: SizedBox.shrink()),
-              data: (subjects) => SliverToBoxAdapter(
-                child: _SubjectFilterRow(
-                  subjects: subjects,
-                  selectedId: _selectedSubjectId,
-                  onSelected: (id) => setState(() => _selectedSubjectId = id),
-                  onAdd: () => _showCreateSubjectSheet(context),
-                  onDelete: (s) => _deleteSubject(s),
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 8)),
-            materialsAsync.when(
-              loading: () => const SliverFillRemaining(
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (e, _) => SliverFillRemaining(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () async {
+            ref.invalidate(subjectsProvider);
+            await ref.read(materialsProvider.notifier).refresh();
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Icon(Icons.error_outline_rounded,
-                          color: AppColors.error, size: 40),
-                      const SizedBox(height: 12),
-                      const Text('Failed to load materials',
-                          style: AppTextStyles.labelLarge),
-                      const SizedBox(height: 6),
-                      TextButton(
-                        onPressed: () =>
-                            ref.read(materialsProvider.notifier).refresh(),
-                        child: const Text('Retry'),
+                      const Text('Materials',
+                          style: AppTextStyles.headingLarge),
+                      IconButton(
+                        onPressed: () => context.push('/materials/add'),
+                        icon: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.add_rounded,
+                              color: Colors.white, size: 20),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              data: (materials) {
-                var filtered = _query.isEmpty
-                    ? materials
-                    : materials
-                        .where((m) =>
-                            m.title.toLowerCase().contains(_query) ||
-                            (m.fileName?.toLowerCase().contains(_query) ??
-                                false))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (v) => setState(() => _query = v.toLowerCase()),
+                    decoration: InputDecoration(
+                      hintText: 'Search materials…',
+                      prefixIcon: const Icon(Icons.search_rounded,
+                          color: AppColors.textMuted),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded,
+                                  color: AppColors.textMuted),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Subject filter chips
+              subjectsAsync.when(
+                loading: () =>
+                    const SliverToBoxAdapter(child: SizedBox.shrink()),
+                error: (_, __) =>
+                    const SliverToBoxAdapter(child: SizedBox.shrink()),
+                data: (subjects) => SliverToBoxAdapter(
+                  child: _SubjectFilterRow(
+                    subjects: subjects,
+                    selectedId: _selectedSubjectId,
+                    onSelected: (id) => setState(() => _selectedSubjectId = id),
+                    onAdd: () => _showCreateSubjectSheet(context),
+                    onDelete: (s) => _deleteSubject(s),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 8)),
+              materialsAsync.when(
+                loading: () => const SliverSkeletonList(count: 6),
+                error: (e, _) => SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline_rounded,
+                            color: AppColors.error, size: 40),
+                        const SizedBox(height: 12),
+                        const Text('Failed to load materials',
+                            style: AppTextStyles.labelLarge),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () =>
+                              ref.read(materialsProvider.notifier).refresh(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                data: (materials) {
+                  var filtered = _query.isEmpty
+                      ? materials
+                      : materials
+                          .where((m) =>
+                              m.title.toLowerCase().contains(_query) ||
+                              (m.fileName?.toLowerCase().contains(_query) ??
+                                  false))
+                          .toList();
+
+                  if (_selectedSubjectId != null) {
+                    filtered = filtered
+                        .where((m) => m.subjectId == _selectedSubjectId)
                         .toList();
+                  }
 
-                if (_selectedSubjectId != null) {
-                  filtered = filtered
-                      .where((m) => m.subjectId == _selectedSubjectId)
-                      .toList();
-                }
-
-                if (filtered.isEmpty) {
-                  return SliverFillRemaining(
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.folder_open_rounded,
-                              color: AppColors.textMuted, size: 48),
-                          const SizedBox(height: 12),
-                          Text(
-                            _query.isNotEmpty
-                                ? 'No results for "$_query"'
-                                : _selectedSubjectId != null
-                                    ? 'No materials in this subject'
-                                    : 'No materials yet',
-                            style: AppTextStyles.labelLarge
-                                .copyWith(color: AppColors.textSecondary),
-                          ),
-                          if (_query.isEmpty && _selectedSubjectId == null) ...[
-                            const SizedBox(height: 6),
-                            Text('Tap + to upload your first document',
-                                style: AppTextStyles.bodySmall
-                                    .copyWith(color: AppColors.textMuted)),
+                  if (filtered.isEmpty) {
+                    return SliverFillRemaining(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.folder_open_rounded,
+                                color: AppColors.textMuted, size: 48),
+                            const SizedBox(height: 12),
+                            Text(
+                              _query.isNotEmpty
+                                  ? 'No results for "$_query"'
+                                  : _selectedSubjectId != null
+                                      ? 'No materials in this subject'
+                                      : 'No materials yet',
+                              style: AppTextStyles.labelLarge
+                                  .copyWith(color: AppColors.textSecondary),
+                            ),
+                            if (_query.isEmpty &&
+                                _selectedSubjectId == null) ...[
+                              const SizedBox(height: 6),
+                              Text('Tap + to upload your first document',
+                                  style: AppTextStyles.bodySmall
+                                      .copyWith(color: AppColors.textMuted)),
+                            ],
                           ],
-                        ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  final masteryMap =
+                      ref.watch(allMaterialsMasteryProvider).valueOrNull ?? {};
+                  final subjectMap = {
+                    for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
+                  };
+
+                  return SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (ctx, i) {
+                          final m = filtered[i];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _MaterialListItem(
+                              material: m,
+                              subject: m.subjectId != null
+                                  ? subjectMap[m.subjectId]
+                                  : null,
+                              mastery: masteryMap[m.id] ?? 0,
+                              onTap: () => context.push('/materials/${m.id}'),
+                              isDeleting: deletingMaterialId == m.id,
+                              onDelete: () => _deleteMaterial(m),
+                              onMoveToSubject: () =>
+                                  _showMoveToSubjectSheet(context, m),
+                            ),
+                          );
+                        },
+                        childCount: filtered.length,
                       ),
                     ),
                   );
-                }
-
-                final masteryMap =
-                    ref.watch(allMaterialsMasteryProvider).valueOrNull ?? {};
-                final subjectMap = {
-                  for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
-                };
-
-                return SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (ctx, i) {
-                        final m = filtered[i];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _MaterialListItem(
-                            material: m,
-                            subject: m.subjectId != null
-                                ? subjectMap[m.subjectId]
-                                : null,
-                            mastery: masteryMap[m.id] ?? 0,
-                            onTap: () =>
-                                context.push('/materials/${m.id}'),
-                            isDeleting: deletingMaterialId == m.id,
-                            onDelete: () => _deleteMaterial(m),
-                            onMoveToSubject: () =>
-                                _showMoveToSubjectSheet(context, m),
-                          ),
-                        );
-                      },
-                      childCount: filtered.length,
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 20)),
-          ],
+                },
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
+            ],
+          ),
         ),
       ),
     );
@@ -277,8 +286,8 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text('Delete "${subject.name}"?'),
-            content: const Text(
-                'Materials in this subject will become unassigned.'),
+            content:
+                const Text('Materials in this subject will become unassigned.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
@@ -312,8 +321,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _CreateSubjectSheet(
-        onCreated: (subject) =>
-            setState(() => _selectedSubjectId = subject.id),
+        onCreated: (subject) => setState(() => _selectedSubjectId = subject.id),
       ),
     );
   }
@@ -668,8 +676,8 @@ class _StatusBadge extends StatelessWidget {
           color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(6),
         ),
-        child: Text(label,
-            style: AppTextStyles.labelSmall.copyWith(color: color)),
+        child:
+            Text(label, style: AppTextStyles.labelSmall.copyWith(color: color)),
       );
 }
 
@@ -797,8 +805,8 @@ class _CreateSubjectSheetState extends ConsumerState<_CreateSubjectSheet> {
           const SizedBox(height: 20),
           Text(
             'COLOR',
-            style: AppTextStyles.overline
-                .copyWith(color: AppColors.textSecondary),
+            style:
+                AppTextStyles.overline.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 10),
           Row(
@@ -830,8 +838,7 @@ class _CreateSubjectSheetState extends ConsumerState<_CreateSubjectSheet> {
                           : null,
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check,
-                            color: Colors.white, size: 14)
+                        ? const Icon(Icons.check, color: Colors.white, size: 14)
                         : null,
                   ),
                 ),
@@ -875,8 +882,9 @@ class _CreateSubjectSheetState extends ConsumerState<_CreateSubjectSheet> {
 
     setState(() => _saving = true);
     try {
-      final subject =
-          await ref.read(subjectsProvider.notifier).create(name, _selectedColor);
+      final subject = await ref
+          .read(subjectsProvider.notifier)
+          .create(name, _selectedColor);
       if (mounted) {
         Navigator.of(context).pop();
         widget.onCreated(subject);
@@ -886,7 +894,8 @@ class _CreateSubjectSheetState extends ConsumerState<_CreateSubjectSheet> {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not create subject: $e'),
+            content: Text(friendlyError(e,
+                context: 'create-subject', action: 'create the subject')),
             behavior: SnackBarBehavior.floating,
             backgroundColor: AppColors.error,
           ),

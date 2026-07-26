@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../models/competition_models.dart';
 import '../providers/competition_provider.dart';
 
@@ -66,7 +67,10 @@ class _CompetitionDetailScreenState
       ),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
-        body: Center(child: Text(e.toString())),
+        body: Center(
+            child: Text(friendlyError(e,
+                context: 'competition-detail',
+                action: 'load this competition'))),
       ),
       data: (all) {
         final comp = all.cast<CompetitionModel?>().firstWhere(

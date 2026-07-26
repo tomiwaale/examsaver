@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
+import '../../../shared/widgets/skeleton.dart';
 import '../models/competition_models.dart';
 import '../providers/competition_provider.dart';
 
@@ -116,28 +118,21 @@ class _CompetitionsScreenState extends ConsumerState<CompetitionsScreen>
         // ── Tab content ───────────────────────────────────────────────────
         Expanded(
           child: allAsync.when(
-            loading: () => const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            ),
+            loading: () => const SkeletonList(count: 5),
             error: (e, _) => _ErrorRetry(
-              message: e.toString(),
-              onRetry: () =>
-                  ref.invalidate(competitionsListProvider(null)),
+              message: friendlyError(e,
+                  context: 'competitions-list', action: 'load competitions'),
+              onRetry: () => ref.invalidate(competitionsListProvider(null)),
             ),
             data: (all) {
               final now = DateTime.now().toUtc();
-              final live = all
-                  .where((c) => c.status == 'live')
-                  .toList();
+              final live = all.where((c) => c.status == 'live').toList();
               final upcoming = all
                   .where((c) =>
                       c.isActive &&
-                      (c.startsAt == null ||
-                          c.startsAt!.isAfter(now)))
+                      (c.startsAt == null || c.startsAt!.isAfter(now)))
                   .toList();
-              final past = all
-                  .where((c) => c.isEnded)
-                  .toList();
+              final past = all.where((c) => c.isEnded).toList();
 
               return TabBarView(
                 controller: _tabs,
@@ -145,16 +140,14 @@ class _CompetitionsScreenState extends ConsumerState<CompetitionsScreen>
                   _CompetitionList(
                     items: live,
                     emptyTitle: 'No live competitions',
-                    emptySubtitle:
-                        'Check back when a competition goes live.',
+                    emptySubtitle: 'Check back when a competition goes live.',
                     emptyIcon: Icons.live_tv_rounded,
                     onRefresh: _refresh,
                   ),
                   _CompetitionList(
                     items: upcoming,
                     emptyTitle: 'Nothing scheduled yet',
-                    emptySubtitle:
-                        'Upcoming competitions will appear here.',
+                    emptySubtitle: 'Upcoming competitions will appear here.',
                     emptyIcon: Icons.event_rounded,
                     onRefresh: _refresh,
                   ),
@@ -215,13 +208,13 @@ class _CompetitionList extends StatelessWidget {
                         color: AppColors.surfaceVariant,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Icon(emptyIcon,
-                          color: AppColors.textMuted, size: 32),
+                      child:
+                          Icon(emptyIcon, color: AppColors.textMuted, size: 32),
                     ),
                     const SizedBox(height: 16),
                     Text(emptyTitle,
-                        style: AppTextStyles.headingSmall
-                            .copyWith(fontSize: 16)),
+                        style:
+                            AppTextStyles.headingSmall.copyWith(fontSize: 16)),
                     const SizedBox(height: 6),
                     Text(emptySubtitle,
                         style: AppTextStyles.bodySmall,
@@ -267,9 +260,8 @@ class _CompetitionCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(16),
-          border: isLive
-              ? Border.all(color: AppColors.success, width: 1.5)
-              : null,
+          border:
+              isLive ? Border.all(color: AppColors.success, width: 1.5) : null,
           boxShadow: [
             BoxShadow(
               color: AppColors.textPrimary.withValues(alpha: 0.04),
@@ -332,16 +324,14 @@ class _CompetitionCard extends StatelessWidget {
 
                   // Title
                   Text(c.title,
-                      style: AppTextStyles.headingSmall
-                          .copyWith(fontSize: 15)),
+                      style: AppTextStyles.headingSmall.copyWith(fontSize: 15)),
                   const SizedBox(height: 10),
 
                   // Meta row
                   Row(
                     children: [
                       _MetaChip(
-                          icon: Icons.timer_outlined,
-                          label: c.durationLabel),
+                          icon: Icons.timer_outlined, label: c.durationLabel),
                       const SizedBox(width: 8),
                       _MetaChip(
                           icon: Icons.quiz_outlined,
@@ -383,8 +373,7 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(6),
@@ -417,16 +406,19 @@ class _CountdownBadge extends StatelessWidget {
   const _CountdownBadge({required this.duration});
 
   String _format(Duration d) {
-    if (d.inDays > 0) return 'Starts in ${d.inDays}d ${d.inHours.remainder(24)}h';
-    if (d.inHours > 0) return 'Starts in ${d.inHours}h ${d.inMinutes.remainder(60)}m';
+    if (d.inDays > 0) {
+      return 'Starts in ${d.inDays}d ${d.inHours.remainder(24)}h';
+    }
+    if (d.inHours > 0) {
+      return 'Starts in ${d.inHours}h ${d.inMinutes.remainder(60)}m';
+    }
     if (d.inMinutes > 0) return 'Starts in ${d.inMinutes}m';
     return 'Starting soon';
   }
 
   @override
   Widget build(BuildContext context) => Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: AppColors.warning.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(8),
@@ -438,9 +430,8 @@ class _CountdownBadge extends StatelessWidget {
                 size: 12, color: AppColors.warning),
             const SizedBox(width: 4),
             Text(_format(duration),
-                style: AppTextStyles.caption
-                    .copyWith(color: AppColors.warning,
-                        fontWeight: FontWeight.w600)),
+                style: AppTextStyles.caption.copyWith(
+                    color: AppColors.warning, fontWeight: FontWeight.w600)),
           ],
         ),
       );
@@ -449,8 +440,7 @@ class _CountdownBadge extends StatelessWidget {
 class _CodeEntryBar extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onSubmit;
-  const _CodeEntryBar(
-      {required this.controller, required this.onSubmit});
+  const _CodeEntryBar({required this.controller, required this.onSubmit});
 
   @override
   Widget build(BuildContext context) => Row(
@@ -472,8 +462,8 @@ class _CodeEntryBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
                 ),
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 12),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               onSubmitted: (v) {
                 if (v.trim().isNotEmpty) onSubmit(v.trim().toUpperCase());
@@ -491,8 +481,7 @@ class _CodeEntryBar extends StatelessWidget {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 20, vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
             ),
             child: const Text('Join'),
           ),
@@ -519,11 +508,9 @@ class _ErrorRetry extends StatelessWidget {
                   style: AppTextStyles.labelLarge),
               const SizedBox(height: 6),
               Text(message,
-                  style: AppTextStyles.bodySmall,
-                  textAlign: TextAlign.center),
+                  style: AppTextStyles.bodySmall, textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              TextButton(
-                  onPressed: onRetry, child: const Text('Try again')),
+              TextButton(onPressed: onRetry, child: const Text('Try again')),
             ],
           ),
         ),

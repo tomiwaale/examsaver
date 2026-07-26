@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/notification_preferences_provider.dart';
@@ -55,7 +56,9 @@ class SettingsScreen extends ConsumerWidget {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                        content: Text(e.toString()),
+                        content: Text(friendlyError(e,
+                            context: 'change-password',
+                            action: 'send the reset link')),
                         backgroundColor: AppColors.error),
                   );
                 }
@@ -275,7 +278,10 @@ class _DeleteAccountTile extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to delete account: $e'), backgroundColor: AppColors.error),
+          SnackBar(
+              content: Text(friendlyError(e,
+                  context: 'delete-account', action: 'delete your account')),
+              backgroundColor: AppColors.error),
         );
       }
     }

@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io' if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
+import 'dart:io'
+    if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
@@ -28,10 +30,11 @@ class ExportScreen extends ConsumerWidget {
         title: const Text('Export Data', style: AppTextStyles.headingSmall),
       ),
       body: materialsAsync.when(
-        loading: () =>
-            const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
-            child: Text('Failed to load materials: $e',
+            child: Text(
+                friendlyError(e,
+                    context: 'export-materials', action: 'load your materials'),
                 style: AppTextStyles.bodyMedium)),
         data: (materials) => _ExportBody(materials: materials),
       ),
@@ -128,8 +131,7 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
                   label: 'All Materials',
                   icon: Icons.folder_rounded,
                   selected: _selectedMaterialId == null,
-                  onTap: () =>
-                      setState(() => _selectedMaterialId = null),
+                  onTap: () => setState(() => _selectedMaterialId = null),
                 ),
                 const SizedBox(height: 8),
                 for (final m in widget.materials) ...[
@@ -141,8 +143,7 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
                             ? Icons.image_rounded
                             : Icons.description_rounded,
                     selected: _selectedMaterialId == m.id,
-                    onTap: () =>
-                        setState(() => _selectedMaterialId = m.id),
+                    onTap: () => setState(() => _selectedMaterialId = m.id),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -163,8 +164,9 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
                           strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(Icons.download_rounded, size: 18),
-              label: Text(
-                  _exporting ? 'Exporting…' : 'Export ${_selectedFormat.toUpperCase()}'),
+              label: Text(_exporting
+                  ? 'Exporting…'
+                  : 'Export ${_selectedFormat.toUpperCase()}'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
@@ -213,8 +215,10 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
                 'Unknown';
 
         if (type == 'flashcard') {
-          final cards =
-              await sb.from('flashcards').select('front, back').eq('study_set_id', setId);
+          final cards = await sb
+              .from('flashcards')
+              .select('front, back')
+              .eq('study_set_id', setId);
           for (final c in cards as List) {
             allRows.add({
               'material': matTitle,
@@ -224,8 +228,10 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
             });
           }
         } else if (type == 'mcq') {
-          final questions =
-              await sb.from('mcq_questions').select('question, options, correct_index, explanation').eq('study_set_id', setId);
+          final questions = await sb
+              .from('mcq_questions')
+              .select('question, options, correct_index, explanation')
+              .eq('study_set_id', setId);
           for (final q in questions as List) {
             allRows.add({
               'material': matTitle,
@@ -237,8 +243,10 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
             });
           }
         } else if (type == 'fill_blank') {
-          final items =
-              await sb.from('fill_blank_items').select('sentence, answer, context').eq('study_set_id', setId);
+          final items = await sb
+              .from('fill_blank_items')
+              .select('sentence, answer, context')
+              .eq('study_set_id', setId);
           for (final i in items as List) {
             allRows.add({
               'material': matTitle,
@@ -251,9 +259,8 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
         }
       }
 
-      final content = _selectedFormat == 'csv'
-          ? _toCsv(allRows)
-          : _toJson(allRows);
+      final content =
+          _selectedFormat == 'csv' ? _toCsv(allRows) : _toJson(allRows);
       final ext = _selectedFormat == 'csv' ? 'csv' : 'json';
 
       final dir = await getTemporaryDirectory();
@@ -263,14 +270,19 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
 
       if (!mounted) return;
       await Share.shareXFiles(
-        [XFile(file.path, mimeType: _selectedFormat == 'csv' ? 'text/csv' : 'application/json')],
+        [
+          XFile(file.path,
+              mimeType:
+                  _selectedFormat == 'csv' ? 'text/csv' : 'application/json')
+        ],
         subject: 'ExamSaver Study Data Export',
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Export failed: $e'),
+          content: Text(friendlyError(e,
+              context: 'export', action: 'export your material')),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),
@@ -287,8 +299,7 @@ class _ExportBodyState extends ConsumerState<_ExportBody> {
       headers.join(','),
       for (final row in rows)
         headers
-            .map((h) =>
-                '"${(row[h]?.toString() ?? '').replaceAll('"', '""')}"')
+            .map((h) => '"${(row[h]?.toString() ?? '').replaceAll('"', '""')}"')
             .join(','),
     ];
     return lines.join('\n');
@@ -319,17 +330,12 @@ class _FormatChip extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.primary
-              : AppColors.surface,
+          color: selected ? AppColors.primary : AppColors.surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected
-                ? AppColors.primary
-                : AppColors.border,
+            color: selected ? AppColors.primary : AppColors.border,
           ),
         ),
         child: Row(
@@ -371,8 +377,7 @@ class _MaterialTile extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.primary.withValues(alpha: 0.08)
@@ -388,17 +393,13 @@ class _MaterialTile extends StatelessWidget {
         child: Row(
           children: [
             Icon(icon,
-                color: selected
-                    ? AppColors.primary
-                    : AppColors.textSecondary,
+                color: selected ? AppColors.primary : AppColors.textSecondary,
                 size: 20),
             const SizedBox(width: 12),
             Expanded(
               child: Text(label,
                   style: AppTextStyles.labelLarge.copyWith(
-                    color: selected
-                        ? AppColors.primary
-                        : AppColors.textPrimary,
+                    color: selected ? AppColors.primary : AppColors.textPrimary,
                   )),
             ),
             if (selected)

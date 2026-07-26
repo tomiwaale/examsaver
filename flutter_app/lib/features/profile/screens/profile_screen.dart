@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../billing/models/subscription_model.dart';
 import '../../billing/providers/subscription_provider.dart';
@@ -450,7 +451,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Sign out failed: $e'),
+                            content: Text(friendlyError(e,
+                                context: 'sign-out', action: 'sign you out')),
                             backgroundColor: AppColors.error,
                           ),
                         );

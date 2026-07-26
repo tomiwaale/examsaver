@@ -2,9 +2,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -29,7 +31,8 @@ class FlashcardSessionScreen extends ConsumerWidget {
           return _FlashcardUpgradeScaffold(error: e);
         }
         return SessionErrorScaffold(
-          message: e.toString(),
+          message: friendlyError(e,
+              context: 'flashcards', action: 'load your flashcards'),
           onRetry: () => ref.invalidate(flashcardSessionProvider(params)),
         );
       },
@@ -283,6 +286,18 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
 
   FlashcardCard get _card => _deck[_index];
 
+  /// Once any cards have been rated, their SM-2 schedule in `card_reviews` has
+  /// moved into the future, so the cached session deck and the due-count are
+  /// stale. These providers aren't autoDispose (the deck is memoised by params
+  /// so we don't regenerate on every visit), so we invalidate them explicitly —
+  /// otherwise re-entering review mode would surface the very cards just
+  /// reviewed. Called after we've navigated away, so no reload flashes here.
+  void _refreshAfterReviews() {
+    if (_totalRated == 0) return;
+    ref.invalidate(flashcardSessionProvider(widget.params));
+    ref.invalidate(dueReviewsCountProvider);
+  }
+
   void _flip() {
     if (_flipped) {
       _flipCtrl.reverse();
@@ -294,6 +309,7 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
 
   Future<void> _rate(String rating) async {
     if (_submittingRating) return;
+    HapticService.selection();
     final card = _card;
     setState(() => _submittingRating = true);
 
@@ -361,7 +377,9 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
               oldStreak: _streakBefore,
               newStreak: streakNow,
             );
-            if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
+            if (mounted) {
+              await checkStreakBadges(streakNow, context: context, ref: ref);
+            }
           }
         } catch (_) {}
 
@@ -387,13 +405,15 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
             ),
           ),
         );
+        _refreshAfterReviews();
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _submittingRating = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not save review: $e'),
+          content: Text(friendlyError(e,
+              context: 'save-review', action: 'save your review')),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -414,221 +434,230 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
       return _deck.take(_index + 1).any((seen) => seen.cardId == c.cardId);
     }).length;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
+    return PopScope(
+      // Leaving part-way through still reviewed some cards — refresh so those
+      // no longer show as due next time. Fires after the pop, so no reload flash.
+      canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _refreshAfterReviews();
+      },
+      child: Scaffold(
         backgroundColor: AppColors.background,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
-          onPressed:
-              _submittingRating ? null : () => Navigator.of(context).pop(),
-        ),
-        title: const SizedBox.shrink(),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'Card ${(_index + 1).clamp(1, _deck.length)} of $originalCount',
-                    style: AppTextStyles.labelMedium,
-                  ),
-                  if (againPending > 0)
-                    Text(
-                      '$againPending to repeat',
-                      style: AppTextStyles.caption
-                          .copyWith(color: AppColors.again),
-                    ),
-                ],
-              ),
-            ),
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.close_rounded),
+            onPressed:
+                _submittingRating ? null : () => Navigator.of(context).pop(),
           ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(
-          children: [
-            const SizedBox(height: 4),
-            // Progress bar — tracks rated cards, not position in extended deck
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 5,
-                backgroundColor: AppColors.surfaceVariant,
-                valueColor: const AlwaysStoppedAnimation(AppColors.accent),
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // Flashcard (3D flip)
-            Expanded(
-              flex: 3,
-              child: GestureDetector(
-                onTap: _submittingRating ? null : _flip,
-                child: AnimatedBuilder(
-                  animation: _flipAnim,
-                  builder: (ctx, _) {
-                    final angle = _flipAnim.value * math.pi;
-                    final isFront = angle < math.pi / 2;
-                    return Transform(
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.001)
-                        ..rotateX(angle),
-                      alignment: Alignment.center,
-                      child: Transform(
-                        transform: isFront
-                            ? Matrix4.identity()
-                            : (Matrix4.identity()..rotateX(math.pi)),
-                        alignment: Alignment.center,
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(28),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color:
-                                    AppColors.primary.withValues(alpha: 0.08),
-                                blurRadius: 24,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: isFront
-                                      ? AppColors.primary.withValues(alpha: 0.1)
-                                      : AppColors.success
-                                          .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  isFront ? 'QUESTION' : 'ANSWER',
-                                  style: AppTextStyles.overline.copyWith(
-                                    color: isFront
-                                        ? AppColors.primary
-                                        : AppColors.success,
-                                    letterSpacing: 1.8,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              MathText(
-                                isFront ? _card.front : _card.back,
-                                style: isFront
-                                    ? AppTextStyles.headingMedium
-                                        .copyWith(fontWeight: FontWeight.w700)
-                                    : AppTextStyles.bodyLarge
-                                        .copyWith(height: 1.6),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 24),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    isFront
-                                        ? Icons.touch_app_outlined
-                                        : Icons.check_circle_outline_rounded,
-                                    size: 14,
-                                    color: AppColors.textMuted,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _submittingRating
-                                        ? 'Saving review…'
-                                        : isFront
-                                            ? 'Tap to reveal answer'
-                                            : 'Now rate yourself',
-                                    style: const TextStyle(
-                                        color: AppColors.textMuted,
-                                        fontSize: 11),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+          title: const SizedBox.shrink(),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Card ${(_index + 1).clamp(1, _deck.length)} of $originalCount',
+                      style: AppTextStyles.labelMedium,
+                    ),
+                    if (againPending > 0)
+                      Text(
+                        '$againPending to repeat',
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.again),
                       ),
-                    );
-                  },
+                  ],
                 ),
               ),
             ),
-
-            const SizedBox(height: 28),
-
-            if (_flipped) ...[
-              const Text(
-                'HOW WELL DID YOU KNOW THIS?',
-                style: AppTextStyles.overline,
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _RatingButton(
-                      label: 'AGAIN',
-                      sublabel: '< 1 min',
-                      icon: Icons.refresh_rounded,
-                      color: AppColors.again,
-                      onTap: _submittingRating ? null : () => _rate('again'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _RatingButton(
-                      label: 'HARD',
-                      sublabel: '1 day',
-                      icon: Icons.sentiment_neutral_rounded,
-                      color: AppColors.hard,
-                      onTap: _submittingRating ? null : () => _rate('hard'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _RatingButton(
-                      label: 'GOOD',
-                      sublabel: '3 days',
-                      icon: Icons.sentiment_satisfied_rounded,
-                      color: AppColors.good,
-                      filled: true,
-                      onTap: _submittingRating ? null : () => _rate('good'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _RatingButton(
-                      label: 'EASY',
-                      sublabel: '7+ days',
-                      icon: Icons.sentiment_very_satisfied_rounded,
-                      color: AppColors.easy,
-                      filled: true,
-                      onTap: _submittingRating ? null : () => _rate('easy'),
-                    ),
-                  ),
-                ],
-              ),
-            ] else ...[
-              ExamSaverButton(
-                label: _submittingRating ? 'Saving…' : 'Flip Card',
-                onTap: _submittingRating ? null : _flip,
-              ),
-            ],
-            const SizedBox(height: 28),
           ],
+        ),
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            children: [
+              const SizedBox(height: 4),
+              // Progress bar — tracks rated cards, not position in extended deck
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 5,
+                  backgroundColor: AppColors.surfaceVariant,
+                  valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+                ),
+              ),
+              const SizedBox(height: 32),
+
+              // Flashcard (3D flip)
+              Expanded(
+                flex: 3,
+                child: GestureDetector(
+                  onTap: _submittingRating ? null : _flip,
+                  child: AnimatedBuilder(
+                    animation: _flipAnim,
+                    builder: (ctx, _) {
+                      final angle = _flipAnim.value * math.pi;
+                      final isFront = angle < math.pi / 2;
+                      return Transform(
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.001)
+                          ..rotateX(angle),
+                        alignment: Alignment.center,
+                        child: Transform(
+                          transform: isFront
+                              ? Matrix4.identity()
+                              : (Matrix4.identity()..rotateX(math.pi)),
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(28),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.08),
+                                  blurRadius: 24,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isFront
+                                        ? AppColors.primary
+                                            .withValues(alpha: 0.1)
+                                        : AppColors.success
+                                            .withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    isFront ? 'QUESTION' : 'ANSWER',
+                                    style: AppTextStyles.overline.copyWith(
+                                      color: isFront
+                                          ? AppColors.primary
+                                          : AppColors.success,
+                                      letterSpacing: 1.8,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 24),
+                                MathText(
+                                  isFront ? _card.front : _card.back,
+                                  style: isFront
+                                      ? AppTextStyles.headingMedium
+                                          .copyWith(fontWeight: FontWeight.w700)
+                                      : AppTextStyles.bodyLarge
+                                          .copyWith(height: 1.6),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 24),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      isFront
+                                          ? Icons.touch_app_outlined
+                                          : Icons.check_circle_outline_rounded,
+                                      size: 14,
+                                      color: AppColors.textMuted,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _submittingRating
+                                          ? 'Saving review…'
+                                          : isFront
+                                              ? 'Tap to reveal answer'
+                                              : 'Now rate yourself',
+                                      style: const TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 28),
+
+              if (_flipped) ...[
+                const Text(
+                  'HOW WELL DID YOU KNOW THIS?',
+                  style: AppTextStyles.overline,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _RatingButton(
+                        label: 'AGAIN',
+                        sublabel: '< 1 min',
+                        icon: Icons.refresh_rounded,
+                        color: AppColors.again,
+                        onTap: _submittingRating ? null : () => _rate('again'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _RatingButton(
+                        label: 'HARD',
+                        sublabel: '1 day',
+                        icon: Icons.sentiment_neutral_rounded,
+                        color: AppColors.hard,
+                        onTap: _submittingRating ? null : () => _rate('hard'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _RatingButton(
+                        label: 'GOOD',
+                        sublabel: '3 days',
+                        icon: Icons.sentiment_satisfied_rounded,
+                        color: AppColors.good,
+                        filled: true,
+                        onTap: _submittingRating ? null : () => _rate('good'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _RatingButton(
+                        label: 'EASY',
+                        sublabel: '7+ days',
+                        icon: Icons.sentiment_very_satisfied_rounded,
+                        color: AppColors.easy,
+                        filled: true,
+                        onTap: _submittingRating ? null : () => _rate('easy'),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                ExamSaverButton(
+                  label: _submittingRating ? 'Saving…' : 'Flip Card',
+                  onTap: _submittingRating ? null : _flip,
+                ),
+              ],
+              const SizedBox(height: 28),
+            ],
+          ),
         ),
       ),
     );

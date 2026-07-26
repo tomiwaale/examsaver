@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -29,7 +31,8 @@ class FillBlankSessionScreen extends ConsumerWidget {
           return _FillBlankUpgradeScaffold(error: e);
         }
         return SessionErrorScaffold(
-          message: e.toString(),
+          message: friendlyError(e,
+              context: 'fill-blank', action: 'load your questions'),
           onRetry: () => ref.invalidate(fillBlankProvider(params)),
         );
       },
@@ -151,6 +154,7 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
       _correct = isCorrect;
       if (isCorrect) _score++;
     });
+    isCorrect ? HapticService.answerCorrect() : HapticService.answerWrong();
   }
 
   void _next() {
@@ -190,10 +194,12 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
         // have a study set ID
         final studySetId = widget.sessionData.studySetId;
         if (studySetId != null) {
-          final questionResults = List.generate(_items.length, (i) => {
-                'question_index': i,
-                'is_correct': _questionCorrect[i],
-              });
+          final questionResults = List.generate(
+              _items.length,
+              (i) => {
+                    'question_index': i,
+                    'is_correct': _questionCorrect[i],
+                  });
           await recordQuizResults(
             studySetId: studySetId,
             results: questionResults,
@@ -210,7 +216,9 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
           oldStreak: _streakBefore,
           newStreak: streakNow,
         );
-        if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
+        if (mounted) {
+          await checkStreakBadges(streakNow, context: context, ref: ref);
+        }
         if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
       }
     } catch (_) {}

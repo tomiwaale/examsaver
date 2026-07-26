@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
@@ -22,7 +23,10 @@ class SummaryScreen extends ConsumerWidget {
       loading: () =>
           const SessionLoadingScaffold(message: 'Generating summary…'),
       error: (e, _) => SessionErrorScaffold(
-        message: e.toString(),
+        message: e is UpgradeRequiredException
+            ? e.message
+            : friendlyError(e,
+                context: 'summary', action: 'generate the summary'),
         onRetry: () => ref.invalidate(summaryProvider(params)),
       ),
       data: (summary) => _SummaryBody(

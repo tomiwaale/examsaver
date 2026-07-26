@@ -5,6 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
+import '../../../shared/widgets/skeleton.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../providers/analytics_provider.dart';
@@ -24,10 +26,11 @@ class AnalyticsScreen extends ConsumerWidget {
         title: const Text('Statistics', style: AppTextStyles.headingSmall),
       ),
       body: dataAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const _AnalyticsSkeleton(),
         error: (e, _) => Center(
-          child:
-              Text('Could not load stats: $e', style: AppTextStyles.bodyMedium),
+          child: Text(
+              friendlyError(e, context: 'analytics', action: 'load your stats'),
+              style: AppTextStyles.bodyMedium),
         ),
         data: (data) => _AnalyticsBody(data: data),
       ),
@@ -141,6 +144,50 @@ class _AnalyticsBody extends ConsumerWidget {
           : '${k.toStringAsFixed(1)}K';
     }
     return '$xp';
+  }
+}
+
+// ── Loading skeleton ──────────────────────────────────────────────────────────
+
+class _AnalyticsSkeleton extends StatelessWidget {
+  const _AnalyticsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Skeleton.shimmer(
+      child: const Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SkeletonTileRow(),
+            SizedBox(height: 20),
+            SkeletonBox(height: 180, radius: 18),
+            SizedBox(height: 24),
+            SkeletonBox(height: 150, radius: 18),
+            SizedBox(height: 24),
+            _SkeletonTileRow(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SkeletonTileRow extends StatelessWidget {
+  const _SkeletonTileRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Row(
+      children: [
+        Expanded(child: SkeletonBox(height: 92, radius: 16)),
+        SizedBox(width: 12),
+        Expanded(child: SkeletonBox(height: 92, radius: 16)),
+        SizedBox(width: 12),
+        Expanded(child: SkeletonBox(height: 92, radius: 16)),
+      ],
+    );
   }
 }
 
@@ -550,7 +597,8 @@ class _StreakFreezeCard extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not apply freeze: $e'),
+            content: Text(friendlyError(e,
+                context: 'apply-freeze', action: 'apply your freeze')),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

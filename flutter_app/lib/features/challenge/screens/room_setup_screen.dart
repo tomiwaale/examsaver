@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
@@ -185,7 +186,8 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to create room: $e'),
+          content: Text(friendlyError(e,
+              context: 'create-room', action: 'create the room')),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),

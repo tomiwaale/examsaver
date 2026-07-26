@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../models/competition_models.dart';
 import '../providers/competition_provider.dart';
 
@@ -23,7 +24,9 @@ class CompetitionResultsScreen extends ConsumerWidget {
           loading: () => const Center(
             child: CircularProgressIndicator(color: AppColors.primary),
           ),
-          error: (e, _) => _ErrorBody(message: e.toString()),
+          error: (e, _) => _ErrorBody(
+              message: friendlyError(e,
+                  context: 'competition-attempt', action: 'load your results')),
           data: (attempt) => _ResultsBody(
             competition: competition,
             attempt: attempt,
@@ -99,7 +102,10 @@ class _ResultsBody extends StatelessWidget {
                 ),
                 error: (e, _) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Could not load leaderboard: $e',
+                  child: Text(
+                      friendlyError(e,
+                          context: 'competition-leaderboard',
+                          action: 'load the leaderboard'),
                       style: AppTextStyles.bodySmall),
                 ),
                 data: (entries) => _LeaderboardList(

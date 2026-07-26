@@ -11,8 +11,7 @@ import 'package:vibration/vibration.dart';
 class HapticService {
   HapticService._();
 
-  static Future<bool> get _hasVibrator async =>
-      await Vibration.hasVibrator();
+  static Future<bool> get _hasVibrator async => await Vibration.hasVibrator();
 
   // ── Streak incremented ────────────────────────────────────────────────────
   // Two quick punchy buzzes — "yes, you did it"
@@ -89,6 +88,34 @@ class HapticService {
       // Gentle tap — don't pile on a low scorer
       await HapticFeedback.lightImpact();
     }
+  }
+
+  // ── Correct answer ────────────────────────────────────────────────────────
+  // Short, crisp, satisfying — "nailed it"
+  static Future<void> answerCorrect() async {
+    if (await _hasVibrator) {
+      await Vibration.vibrate(duration: 45, amplitude: 160);
+    } else {
+      await HapticFeedback.lightImpact();
+    }
+  }
+
+  // ── Wrong answer ──────────────────────────────────────────────────────────
+  // A double buzz — noticeable but not punishing
+  static Future<void> answerWrong() async {
+    if (await _hasVibrator) {
+      await Vibration.vibrate(
+        pattern: [0, 55, 45, 55],
+        intensities: [0, 200, 0, 200],
+      );
+    } else {
+      await HapticFeedback.heavyImpact();
+    }
+  }
+
+  // ── Selection tick (flashcard flip/rate, option pick) ─────────────────────
+  static Future<void> selection() async {
+    await HapticFeedback.selectionClick();
   }
 
   // ── Generic light tap (button press, toggle) ──────────────────────────────

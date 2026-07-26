@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../providers/challenge_provider.dart';
 
@@ -73,7 +74,9 @@ class _ChallengeSetupScreenState extends ConsumerState<ChallengeSetupScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Failed: $e'), backgroundColor: AppColors.error),
+              content: Text(friendlyError(e,
+                  context: 'send-challenge', action: 'send the challenge')),
+              backgroundColor: AppColors.error),
         );
       }
     } finally {

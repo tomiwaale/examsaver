@@ -25,6 +25,25 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
   final _searchCtrl = TextEditingController();
 
   final _allSubjects = [
+    // Medical & health sciences
+    _Subject('Anatomy', Icons.accessibility_new_rounded),
+    _Subject('Physiology', Icons.favorite_rounded),
+    _Subject('Biochemistry', Icons.bloodtype_rounded),
+    _Subject('Pharmacology', Icons.medication_rounded),
+    _Subject('Pathology', Icons.coronavirus_rounded),
+    _Subject('Microbiology', Icons.bug_report_rounded),
+    _Subject('Immunology', Icons.shield_rounded),
+    _Subject('Histology', Icons.grain_rounded),
+    _Subject('Embryology', Icons.child_care_rounded),
+    _Subject('Medicine', Icons.local_hospital_rounded),
+    _Subject('Surgery', Icons.medical_services_rounded),
+    _Subject('Obstetrics & Gynaecology', Icons.pregnant_woman_rounded),
+    _Subject('Paediatrics', Icons.child_friendly_rounded),
+    _Subject('Psychiatry', Icons.psychology_rounded),
+    _Subject('Community Medicine', Icons.groups_rounded),
+    _Subject('Nursing', Icons.vaccines_rounded),
+    _Subject('Public Health', Icons.health_and_safety_rounded),
+    // General academics
     _Subject('Biology', Icons.biotech_rounded),
     _Subject('Calculus', Icons.functions_rounded),
     _Subject('Modern History', Icons.account_balance_rounded),

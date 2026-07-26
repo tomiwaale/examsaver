@@ -1,0 +1,122 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Converts a raw exception into short, friendly copy that is safe to show a
+/// user, while logging the real error for debugging.
+///
+/// The backend and Supabase return strings meant for developers
+/// ("Database error saving new user", "duplicate key value violates unique
+/// constraint …", a Postgres error code). We never surface those verbatim —
+/// we log them and show something reassuring and actionable instead.
+///
+/// [context] is a short tag for the debug log (e.g. 'create-subject').
+/// [action] is an optional verb phrase describing what the user was trying to
+/// do; it shapes the fallback copy, e.g. action: 'save your changes' →
+/// "We couldn't save your changes. Please try again."
+String friendlyError(Object error, {String? context, String? action}) {
+  // Always log the real thing so it's visible in the console / crash tooling.
+  debugPrint('[error${context != null ? ' · $context' : ''}] $error');
+
+  // ── Network / connectivity ──────────────────────────────────────────────
+  if (_isNetworkError(error)) {
+    return "We couldn't reach the server. Check your internet connection and try again.";
+  }
+
+  // ── Supabase auth errors ────────────────────────────────────────────────
+  if (error is AuthException) {
+    final message = _authMessage(error);
+    if (message != null) return message;
+  }
+
+  // ── Supabase Postgrest (database) errors ────────────────────────────────
+  if (error is PostgrestException) {
+    final msg = error.message.toLowerCase();
+    if (error.code == '23505' || msg.contains('duplicate')) {
+      return 'That already exists — try a different one.';
+    }
+    if (msg.contains('row-level security') ||
+        msg.contains('permission denied') ||
+        error.code == '42501') {
+      return "You don't have permission to do that.";
+    }
+    // Any other DB error: never leak the SQL detail.
+    return _fallback(action);
+  }
+
+  // ── Fallback ────────────────────────────────────────────────────────────
+  return _fallback(action);
+}
+
+/// Auth-flow convenience wrapper. Same behaviour as [friendlyError] but with a
+/// sign-in–specific fallback, for the login / register / password-reset screens.
+String friendlyAuthError(Object error, {String? context}) {
+  if (_isNetworkError(error)) {
+    return "We couldn't reach the server. Check your internet connection and try again.";
+  }
+  if (error is AuthException) {
+    final message = _authMessage(error);
+    if (message != null) return message;
+    return 'Something went wrong while signing you in. Please try again.';
+  }
+  return friendlyError(error, context: context);
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+String _fallback(String? action) => action != null
+    ? "We couldn't $action right now. Please try again."
+    : 'Something went wrong. Please try again.';
+
+bool _isNetworkError(Object error) {
+  if (error is AuthRetryableFetchException ||
+      error is SocketException ||
+      error is TimeoutException ||
+      error is HttpException) {
+    return true;
+  }
+  // http package's ClientException and similar transport failures — matched by
+  // string so we don't need to import every networking package here.
+  final s = error.toString().toLowerCase();
+  return s.contains('clientexception') ||
+      s.contains('socketexception') ||
+      s.contains('failed host lookup') ||
+      s.contains('connection closed') ||
+      s.contains('connection refused') ||
+      s.contains('connection reset') ||
+      s.contains('network is unreachable') ||
+      s.contains('operation timed out');
+}
+
+/// Maps known Supabase [AuthException] cases to friendly copy, or null if it's
+/// an auth error we don't have specific copy for.
+String? _authMessage(AuthException error) {
+  final msg = error.message.toLowerCase();
+
+  if (msg.contains('database error') ||
+      msg.contains('unexpected_failure') ||
+      error.statusCode == '500') {
+    return "We couldn't complete that right now. Please try again in a moment.";
+  }
+  if (msg.contains('already registered') ||
+      msg.contains('already been registered') ||
+      msg.contains('user already exists')) {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (msg.contains('invalid login credentials') ||
+      msg.contains('invalid credentials')) {
+    return 'Incorrect email or password. Please try again.';
+  }
+  if (msg.contains('email not confirmed')) {
+    return 'Please confirm your email address before signing in.';
+  }
+  if (msg.contains('password') && msg.contains('should be')) {
+    return 'Please choose a stronger password (at least 8 characters).';
+  }
+  if (msg.contains('rate limit') || msg.contains('too many')) {
+    return 'Too many attempts. Please wait a moment and try again.';
+  }
+  return null;
+}

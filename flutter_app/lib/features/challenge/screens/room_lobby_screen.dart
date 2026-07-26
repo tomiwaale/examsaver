@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../models/quiz_room_models.dart';
 import '../providers/room_provider.dart';
@@ -63,7 +64,8 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to start: $e'),
+            content: Text(friendlyError(e,
+                context: 'start-room', action: 'start the room')),
             backgroundColor: AppColors.error,
           ),
         );

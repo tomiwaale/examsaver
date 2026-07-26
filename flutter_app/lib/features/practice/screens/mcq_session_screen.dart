@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -29,7 +31,8 @@ class McqSessionScreen extends ConsumerWidget {
           return _UpgradeErrorScaffold(error: e, ref: ref, params: params);
         }
         return SessionErrorScaffold(
-          message: e.toString(),
+          message:
+              friendlyError(e, context: 'mcq', action: 'load your questions'),
           onRetry: () => ref.invalidate(mcqProvider(params)),
         );
       },
@@ -144,12 +147,14 @@ class _McqSessionState extends ConsumerState<_McqSession> {
 
   void _select(int index) {
     if (_answered) return;
+    final correct = index == _q.correctIndex;
     setState(() {
       _selectedOption = index;
       _answered = true;
       _userAnswers[_qIndex] = index;
-      if (index == _q.correctIndex) _score++;
+      if (correct) _score++;
     });
+    correct ? HapticService.answerCorrect() : HapticService.answerWrong();
   }
 
   void _next() {
@@ -200,10 +205,12 @@ class _McqSessionState extends ConsumerState<_McqSession> {
         // have a study set ID
         final studySetId = widget.session.studySetId;
         if (studySetId != null) {
-          final questionResults = List.generate(_questions.length, (i) => {
-                'question_index': i,
-                'is_correct': _userAnswers[i] == _questions[i].correctIndex,
-              });
+          final questionResults = List.generate(
+              _questions.length,
+              (i) => {
+                    'question_index': i,
+                    'is_correct': _userAnswers[i] == _questions[i].correctIndex,
+                  });
           await recordQuizResults(
             studySetId: studySetId,
             results: questionResults,
@@ -220,7 +227,9 @@ class _McqSessionState extends ConsumerState<_McqSession> {
           oldStreak: _streakBefore,
           newStreak: streakNow,
         );
-        if (mounted) await checkStreakBadges(streakNow, context: context, ref: ref);
+        if (mounted) {
+          await checkStreakBadges(streakNow, context: context, ref: ref);
+        }
         if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
       }
     } catch (_) {}
@@ -458,7 +467,8 @@ class _McqSessionState extends ConsumerState<_McqSession> {
                 decoration: BoxDecoration(
                   color: AppColors.background,
                   border: Border(
-                    top: BorderSide(color: AppColors.border.withValues(alpha: 0.6)),
+                    top: BorderSide(
+                        color: AppColors.border.withValues(alpha: 0.6)),
                   ),
                 ),
                 child: SafeArea(
