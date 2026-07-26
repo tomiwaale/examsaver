@@ -53,6 +53,37 @@ async function unsubscribeUrlFor(contactId: string): Promise<string> {
   return `${getUnsubscribeBaseUrl()}?token=${encodeURIComponent(token)}`;
 }
 
+/**
+ * Best-effort HTML → plain text for the multipart `text` alternative. A text
+ * part meaningfully improves spam scoring (HTML-only mail is penalised) and is
+ * what non-HTML clients fall back to. Not a full parser — good enough for the
+ * simple, table-based templates we send.
+ */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<\s*(br)\s*\/?\s*>/gi, "\n")
+    .replace(/<\s*li[^>]*>/gi, "\n• ")
+    .replace(/<\s*\/\s*(p|div|tr|h[1-6]|li|ul|table)\s*>/gi, "\n")
+    // Anchors become "label (href)" so links survive in text.
+    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
+      const text = String(label).replace(/<[^>]+>/g, "").trim();
+      return text && text !== href ? `${text} (${href})` : href;
+    })
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function sendOne(
   recipient: EmailRecipient,
   content: EmailContent,
@@ -61,6 +92,7 @@ async function sendOne(
 ): Promise<EmailResult> {
   const unsubscribeUrl = await unsubscribeUrlFor(recipient.contactId);
   const html = content.htmlTemplate.replaceAll("{{unsubscribe_url}}", unsubscribeUrl);
+  const text = htmlToText(html);
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -73,6 +105,7 @@ async function sendOne(
       to: recipient.email,
       subject: content.subject,
       html,
+      text,
       headers: {
         "List-Unsubscribe": `<${unsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
