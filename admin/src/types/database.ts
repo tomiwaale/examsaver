@@ -102,6 +102,7 @@ export interface Profile {
   plan_status: PlanStatus;
   current_period_end: string | null;
   email?: string; // joined from auth.users
+  phone?: string | null;
 }
 
 export interface Material {

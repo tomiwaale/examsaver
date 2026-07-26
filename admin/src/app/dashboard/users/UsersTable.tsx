@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Ban, CheckCircle, Shield, UserX, Trash2, CreditCard } from "lucide-react";
+import { Search, Ban, CheckCircle, Shield, UserX, Trash2, CreditCard, Download } from "lucide-react";
 import Badge from "@/components/ui/Badge";
 import EmptyState from "@/components/ui/EmptyState";
 import { formatDate, cn } from "@/lib/utils";
@@ -44,7 +44,8 @@ export default function UsersTable({ initialUsers }: Props) {
     const matchSearch =
       !search ||
       u.display_name?.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase());
+      u.email.toLowerCase().includes(search.toLowerCase()) ||
+      (u.phone ?? "").toLowerCase().includes(search.toLowerCase());
 
     const matchFilter =
       filter === "all" ||
@@ -147,6 +148,44 @@ export default function UsersTable({ initialUsers }: Props) {
     setPlanModal(null);
   }
 
+  function exportCsv() {
+    const columns: { key: keyof UserRow; label: string }[] = [
+      { key: "display_name", label: "Name" },
+      { key: "email", label: "Email" },
+      { key: "phone", label: "Phone" },
+      { key: "role", label: "Role" },
+      { key: "plan", label: "Plan" },
+      { key: "plan_status", label: "Plan Status" },
+      { key: "current_period_end", label: "Plan Ends" },
+      { key: "streak", label: "Streak" },
+      { key: "xp", label: "XP" },
+      { key: "is_banned", label: "Banned" },
+      { key: "created_at", label: "Joined" },
+      { key: "id", label: "User ID" },
+    ];
+
+    const escape = (val: unknown) => {
+      const s = val === null || val === undefined ? "" : String(val);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const header = columns.map((c) => c.label).join(",");
+    const rows = filtered.map((u) =>
+      columns.map((c) => escape(u[c.key])).join(",")
+    );
+    const csv = [header, ...rows].join("\n");
+
+    const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `examsaver-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-5">
       {/* Filters */}
@@ -155,7 +194,7 @@ export default function UsersTable({ initialUsers }: Props) {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            placeholder="Search by name or email…"
+            placeholder="Search by name, email or phone…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="input pl-9"
@@ -177,7 +216,15 @@ export default function UsersTable({ initialUsers }: Props) {
             </button>
           ))}
         </div>
-        <span className="text-sm text-gray-400 ml-auto">
+        <button
+          onClick={exportCsv}
+          disabled={filtered.length === 0}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-50"
+        >
+          <Download className="w-4 h-4" />
+          Export CSV
+        </button>
+        <span className="text-sm text-gray-400">
           {filtered.length} user{filtered.length !== 1 ? "s" : ""}
         </span>
       </div>
@@ -193,6 +240,7 @@ export default function UsersTable({ initialUsers }: Props) {
                 <tr className="text-left">
                   <th className="px-6 py-3 font-medium text-gray-500">User</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Email</th>
+                  <th className="px-6 py-3 font-medium text-gray-500">Phone</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Role</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Plan</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Streak</th>
@@ -219,6 +267,15 @@ export default function UsersTable({ initialUsers }: Props) {
                       </div>
                     </td>
                     <td className="px-6 py-4 text-gray-500">{user.email}</td>
+                    <td className="px-6 py-4 text-gray-500">
+                      {user.phone ? (
+                        <a href={`tel:${user.phone}`} className="hover:text-primary">
+                          {user.phone}
+                        </a>
+                      ) : (
+                        <span className="text-gray-300">—</span>
+                      )}
+                    </td>
                     <td className="px-6 py-4">
                       <Badge variant={user.role === "admin" ? "purple" : "default"}>
                         {user.role}
@@ -284,6 +341,11 @@ export default function UsersTable({ initialUsers }: Props) {
                   <div>
                     <p className="font-semibold text-gray-900">{user.display_name}</p>
                     <p className="text-xs text-gray-500">{user.email}</p>
+                    {user.phone && (
+                      <a href={`tel:${user.phone}`} className="text-xs text-gray-500 hover:text-primary">
+                        {user.phone}
+                      </a>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1">
