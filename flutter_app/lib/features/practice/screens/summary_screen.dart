@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
-import '../../../shared/widgets/examsaver_button.dart';
+import '../../../shared/widgets/markdown_content.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../providers/study_set_provider.dart';
@@ -84,74 +84,80 @@ class _SummaryBody extends ConsumerWidget {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         title: const Text('Summary'),
+        actions: [
+          if (canShare)
+            IconButton(
+              icon: const Icon(Icons.share_rounded),
+              color: AppColors.primary,
+              tooltip: 'Share summary',
+              onPressed: () => _share(context, ref),
+            ),
+          IconButton(
+            icon: const Icon(Icons.check_circle_rounded),
+            color: AppColors.primary,
+            tooltip: 'Done',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      materialTitle,
-                      style: AppTextStyles.headingSmall
-                          .copyWith(color: Colors.white),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Saved automatically so you can revisit or share it later.',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    summary.content,
-                    style: AppTextStyles.bodyMedium.copyWith(height: 1.7),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Column(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Row(
                 children: [
-                  if (canShare) ...[
-                    ExamSaverButton(
-                      label: 'Share Summary',
-                      icon: Icons.share_rounded,
-                      onTap: () => _share(context, ref),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      gradient: AppColors.primaryGradient,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    const SizedBox(height: 12),
-                  ],
-                  ExamSaverButton(
-                    label: 'Done',
-                    variant: ExamSaverButtonVariant.outline,
-                    onTap: () => Navigator.of(context).pop(),
+                    child: const Icon(
+                      Icons.auto_stories_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          materialTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.headingSmall,
+                        ),
+                        const Text(
+                          'Summary · saved automatically',
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(22, 20, 22, 24),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: MarkdownContent(summary.content),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
           ],
         ),
       ),
