@@ -126,14 +126,16 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
 
     final url = Uri.parse(
         '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/challenges/generate');
-    final response = await http.post(
-      url,
-      headers: {
-        'Authorization': 'Bearer ${session.accessToken}',
-        'Content-Type': 'application/json',
-      },
-      body: json.encode({'session_id': sessionId}),
-    );
+    final response = await http
+        .post(
+          url,
+          headers: {
+            'Authorization': 'Bearer ${session.accessToken}',
+            'Content-Type': 'application/json',
+          },
+          body: json.encode({'session_id': sessionId}),
+        )
+        .timeout(const Duration(seconds: 45));
 
     if (response.statusCode != 200) {
       throw Exception(

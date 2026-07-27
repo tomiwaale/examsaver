@@ -22,7 +22,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from google.genai import errors as genai_errors
 from pydantic import BaseModel
 from supabase import acreate_client
@@ -130,11 +130,28 @@ async def _first_row(query, *, context: str):
 
 
 async def _generate_and_store_questions(room: dict, sb) -> None:
-    """Call Gemini, then insert questions into quiz_room_questions."""
+    """Call Gemini, then insert questions into quiz_room_questions.
+
+    Idempotent and race-safe: if questions already exist (e.g. they were
+    pre-generated in the background while the lobby filled up), the model is
+    not called again. The final write upserts on (room_id, index) and ignores
+    duplicates, so a background pre-generation and a synchronous `/start`
+    fallback racing each other can never produce a doubled question set.
+    """
     material_id = room.get("material_id")
     topic = room.get("topic")
     count = room["question_count"]
     room_id = room["id"]
+
+    # Already generated? Skip the (slow) model call entirely.
+    existing = (
+        await sb.table("quiz_room_questions")
+        .select("id", count="exact")
+        .eq("room_id", room_id)
+        .execute()
+    )
+    if (existing.count or 0) >= count:
+        return
 
     try:
         if material_id:
@@ -171,7 +188,24 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
         }
         for i, q in enumerate(questions)
     ]
-    await sb.table("quiz_room_questions").insert(rows).execute()
+    await sb.table("quiz_room_questions").upsert(
+        rows, on_conflict="room_id,index", ignore_duplicates=True
+    ).execute()
+
+
+async def _pregenerate_room_questions(room_id: str) -> None:
+    """Best-effort background generation so `/start` becomes an instant flip.
+
+    Scheduled right after the create-room response is sent, this overlaps the
+    (usually multi-second) model call with the lobby wait. Any failure is
+    logged and swallowed — `/start` regenerates synchronously as a fallback.
+    """
+    try:
+        sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+        room = await _get_room_by_id(room_id, sb)
+        await _generate_and_store_questions(room, sb)
+    except Exception:
+        logger.exception("Pre-generation of room questions failed for room %s", room_id)
 
 
 # ── Authenticated endpoints ───────────────────────────────────────────────────
@@ -179,6 +213,7 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
 @router.post("")
 async def create_room(
     req: CreateRoomRequest,
+    background_tasks: BackgroundTasks,
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Host creates a new quiz room and is automatically added as the first player."""
@@ -257,6 +292,11 @@ async def create_room(
     except Exception as exc:
         logger.exception("Failed to insert host into quiz_room_players: %s", exc)
         raise HTTPException(500, f"Could not add host as player: {exc}")
+
+    # Kick off question generation now so it overlaps the lobby wait — by the
+    # time the host taps Start, the questions are usually already stored and
+    # `/start` is just a status flip.
+    background_tasks.add_task(_pregenerate_room_questions, room["id"])
 
     share_url = f"{_BASE_URL}/room/{room['share_token']}"
     return {

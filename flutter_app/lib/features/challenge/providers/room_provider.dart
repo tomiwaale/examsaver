@@ -120,11 +120,16 @@ class RoomNotifier extends StateNotifier<RoomState> {
     state = state.copyWith(loading: true, clearError: true);
     try {
       final headers = await _authHeaders();
-      final res = await http.post(
-        Uri.parse('$_apiBase/$code/start'),
-        headers: headers,
-        body: json.encode({'code': code}),
-      );
+      // Questions are pre-generated while the lobby fills up, so start is
+      // normally a fast status flip. The timeout is a safety net for the
+      // fallback path where the server has to generate synchronously.
+      final res = await http
+          .post(
+            Uri.parse('$_apiBase/$code/start'),
+            headers: headers,
+            body: json.encode({'code': code}),
+          )
+          .timeout(const Duration(seconds: 45));
       if (res.statusCode != 200) {
         throw Exception(_parseError(res.body));
       }
