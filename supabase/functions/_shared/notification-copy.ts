@@ -64,11 +64,11 @@ const MORNING_GREETINGS: CopyPair[] = [
   },
   {
     title: "Hey, champion! 🏆",
-    body: "Greatness is built daily. Spend a few minutes on Quizify and keep building yours.",
+    body: "Greatness is built daily. Spend a few minutes on ExamSaver and keep building yours.",
   },
   {
     title: "A new day, a new chance! 🚀",
-    body: "You're one session away from being a little bit smarter. Open Quizify and make it count.",
+    body: "You're one session away from being a little bit smarter. Open ExamSaver and make it count.",
   },
   {
     title: "You're amazing! 🌟",
@@ -80,7 +80,7 @@ const MORNING_GREETINGS: CopyPair[] = [
   },
   {
     title: "You are the best! 🎓",
-    body: "Seriously. Now prove it — open Quizify and knock out a quick study session.",
+    body: "Seriously. Now prove it — open ExamSaver and knock out a quick study session.",
   },
 ];
 

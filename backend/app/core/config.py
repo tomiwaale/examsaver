@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     google_play_webhook_token: str = ""
 
     # App public URL (used for redirect after payment)
-    app_base_url: str = "https://quizify.app"
+    app_base_url: str = "https://app.examsaverapp.com"
 
     @field_validator("embedding_model", mode="before")
     @classmethod

@@ -34,7 +34,7 @@ from app.services.ai_generator.generator import generate_mcqs, generate_mcqs_fro
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_BASE_URL = "https://quizify.app"   # update if your domain differs
+_BASE_URL = "https://app.examsaverapp.com"   # update if your domain differs
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -588,6 +588,49 @@ async def complete_room(
     await sb.rpc("finalize_room_ranks", {"p_room_id": room["id"]}).execute()
 
     return {"ok": True, "completed_at": completed_at}
+
+
+@router.post("/{code}/cancel")
+async def cancel_room(
+    code: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Host cancels a room that hasn't started yet (e.g. nobody joined).
+
+    Reuses the existing 'expired' status — the quiz_rooms CHECK constraint
+    allows only lobby/active/completed/expired, and an expired room is already
+    treated as terminal everywhere (unjoinable invites, dropped from the
+    resumable list), so no schema migration is needed.
+    """
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    room = await _get_room_by_code(code.upper(), sb)
+
+    if room["host_id"] != current_user.id:
+        raise HTTPException(403, "Only the host can cancel the room")
+    if room["status"] != "lobby":
+        raise HTTPException(409, f"Room can't be cancelled once it's {room['status']}")
+
+    await (
+        sb.table("quiz_rooms")
+        .update({"status": "expired"})
+        .eq("id", room["id"])
+        .eq("status", "lobby")
+        .execute()
+    )
+
+    # Best-effort: clear any pending invites so they leave players' inboxes.
+    try:
+        await (
+            sb.table("quiz_room_invites")
+            .update({"status": "dismissed"})
+            .eq("room_id", room["id"])
+            .eq("status", "pending")
+            .execute()
+        )
+    except Exception:
+        logger.warning("failed to dismiss invites for cancelled room %s", room["id"])
+
+    return {"ok": True}
 
 
 # ── Guest (public) endpoints ──────────────────────────────────────────────────

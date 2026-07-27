@@ -236,7 +236,7 @@ async def charge_saved_card(
     amount: float,
     currency: str,
     tx_ref: str,
-    narration: str = "Quizify subscription renewal",
+    narration: str = "ExamSaver subscription renewal",
 ) -> dict[str, Any]:
     """
     Charge a previously tokenized card for subscription renewal.

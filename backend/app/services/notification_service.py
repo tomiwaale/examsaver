@@ -190,7 +190,7 @@ async def notify_friend_activity(
             await send_multicast(
                 tokens=tokens,
                 title=f"{actor_name} just {activity}",
-                body="Open Quizify to see what they're up to.",
+                body="Open ExamSaver to see what they're up to.",
                 data={"type": "friend_activity"},
             )
 
