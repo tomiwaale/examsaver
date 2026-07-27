@@ -56,6 +56,59 @@ final unreadRoomInviteCountProvider = FutureProvider<int>((ref) async {
   return invites.where((invite) => !invite.isRead).length;
 });
 
+/// Rooms the user can jump back into — ones they host or have already joined
+/// that are still in the lobby or actively running. This is the re-entry path
+/// for someone who created (or joined) a quiz room and then left the app: with
+/// no code or share link saved, they'd otherwise have no way back.
+final activeRoomsProvider = FutureProvider<List<QuizRoom>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final client = Supabase.instance.client;
+  const liveStatuses = ['lobby', 'active'];
+
+  // Rooms I host (RLS: can_view_quiz_room → is_quiz_room_host).
+  final hostedRows = await client
+      .from('quiz_rooms')
+      .select()
+      .eq('host_id', me.id)
+      .inFilter('status', liveStatuses);
+
+  // Rooms I joined as a player.
+  final playerRows = await client
+      .from('quiz_room_players')
+      .select('room_id')
+      .eq('user_id', me.id);
+  final joinedRoomIds = (playerRows as List)
+      .map((row) => (row as Map)['room_id'] as String)
+      .toSet()
+      .toList();
+
+  final joinedRows = joinedRoomIds.isEmpty
+      ? const <dynamic>[]
+      : await client
+          .from('quiz_rooms')
+          .select()
+          .inFilter('id', joinedRoomIds)
+          .inFilter('status', liveStatuses);
+
+  // Dedupe (a host is also a player in their own room) by room id.
+  final byId = <String, QuizRoom>{};
+  for (final row in [...hostedRows as List, ...joinedRows]) {
+    final room = QuizRoom.fromJson(Map<String, dynamic>.from(row as Map));
+    byId[room.id] = room;
+  }
+
+  final now = DateTime.now();
+  return byId.values
+      // Skip rooms whose time is already up or whose lobby window expired —
+      // those are terminal, not resumable.
+      .where((room) => !room.isOver)
+      .where((room) => room.expiresAt == null || now.isBefore(room.expiresAt!))
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+});
+
 /// Creates invite rows and fires push notifications via the backend.
 /// [roomCode] is the short room code (e.g. "ABC123"), not the UUID.
 Future<void> createRoomInvites({

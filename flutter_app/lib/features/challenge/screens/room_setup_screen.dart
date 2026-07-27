@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -11,6 +12,7 @@ import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../social/providers/social_provider.dart';
 import '../providers/room_invites_provider.dart';
+import '../widgets/join_room_sheet.dart';
 import '../providers/room_provider.dart';
 
 class RoomSetupScreen extends ConsumerStatefulWidget {
@@ -164,7 +166,11 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
       if (!mounted) return;
 
       final code = result['code']!;
-      final shareUrl = result['share_url']!;
+      // Rebuild the link on the app's own domain from the share token (the
+      // last path segment of whatever the backend returned) so it's correct
+      // even before the backend is redeployed.
+      final shareToken = Uri.parse(result['share_url']!).pathSegments.last;
+      final shareUrl = AppConstants.roomShareUrl(shareToken);
       final inviteCount = _selectedInvitees.length;
       final challengeTarget = _useMaterial
           ? (_selectedMaterialTitle ?? 'my processed material')
@@ -212,6 +218,14 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
         title: const Text('Challenge Friends'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
+        actions: [
+          TextButton.icon(
+            onPressed: () => showJoinRoomSheet(context),
+            icon: const Icon(Icons.login_rounded, color: Colors.white, size: 18),
+            label: const Text('Join by code',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

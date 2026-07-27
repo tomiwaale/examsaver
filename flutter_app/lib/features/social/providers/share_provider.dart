@@ -101,7 +101,10 @@ final unreadShareCountProvider = FutureProvider<int>((ref) async {
 final socialInboxBadgeCountProvider = Provider<int>((ref) {
   return (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
       (ref.watch(unreadChallengeInviteCountProvider).valueOrNull ?? 0) +
-      (ref.watch(unreadRoomInviteCountProvider).valueOrNull ?? 0);
+      (ref.watch(unreadRoomInviteCountProvider).valueOrNull ?? 0) +
+      // Rooms the user can still jump back into — surfaces a left-behind room
+      // on the Social tab so it isn't silently lost.
+      (ref.watch(activeRoomsProvider).valueOrNull?.length ?? 0);
 });
 
 // ── Mutual followers (eligible recipients) ────────────────────────────────────

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/challenge_models.dart';
@@ -248,30 +249,54 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
                     ),
                     const SizedBox(height: 18),
                     ...List.generate(question.options.length, (index) {
-                      final isSelected = myAnswer?.selectedIndex == index;
-                      final disabled = myAnswer != null || secondsLeft == 0;
+                      final revealed = myAnswer != null || secondsLeft == 0;
+                      final isCorrectOption = index == question.correctIndex;
+
+                      final _AnswerState optionState;
+                      if (!revealed) {
+                        optionState = _AnswerState.idle;
+                      } else if (myAnswer != null &&
+                          index == myAnswer.selectedIndex) {
+                        optionState = myAnswer.isCorrect
+                            ? _AnswerState.correct
+                            : _AnswerState.wrong;
+                      } else if (isCorrectOption &&
+                          (myAnswer == null || !myAnswer.isCorrect)) {
+                        optionState = _AnswerState.reveal;
+                      } else {
+                        optionState = _AnswerState.idle;
+                      }
+
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _AnswerOption(
                           label: question.options[index],
-                          selected: isSelected,
-                          disabled: disabled,
-                          onTap: () async {
-                            final spent = now
-                                .difference(questionStart)
-                                .inMilliseconds
-                                .clamp(0, session.timePerQuestion * 1000);
-                            await ref
-                                .read(challengeProvider.notifier)
-                                .submitAnswer(
-                                  sessionId: session.id,
-                                  question: question,
-                                  selectedIndex: index,
-                                  timeTakenMs: spent,
-                                  timeLimitSeconds: session.timePerQuestion,
-                                );
-                            if (mounted) setState(() {});
-                          },
+                          state: optionState,
+                          onTap: revealed
+                              ? null
+                              : () async {
+                                  final isCorrect =
+                                      index == question.correctIndex;
+                                  unawaited(isCorrect
+                                      ? HapticService.answerCorrect()
+                                      : HapticService.answerWrong());
+                                  final spent = now
+                                      .difference(questionStart)
+                                      .inMilliseconds
+                                      .clamp(
+                                          0, session.timePerQuestion * 1000);
+                                  await ref
+                                      .read(challengeProvider.notifier)
+                                      .submitAnswer(
+                                        sessionId: session.id,
+                                        question: question,
+                                        selectedIndex: index,
+                                        timeTakenMs: spent,
+                                        timeLimitSeconds:
+                                            session.timePerQuestion,
+                                      );
+                                  if (mounted) setState(() {});
+                                },
                         ),
                       );
                     }),
@@ -281,6 +306,8 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
                       opponentAnswered: opponentAnswered,
                       secondsLeft: secondsLeft,
                       reference: question.reference,
+                      isLastQuestion:
+                          currentIndex >= state.questions.length - 1,
                     ),
                   ],
                 ),
@@ -366,51 +393,72 @@ class _ScoreChip extends StatelessWidget {
   }
 }
 
+enum _AnswerState { idle, correct, wrong, reveal }
+
 class _AnswerOption extends StatelessWidget {
   final String label;
-  final bool selected;
-  final bool disabled;
-  final VoidCallback onTap;
+  final _AnswerState state;
+  final VoidCallback? onTap;
 
   const _AnswerOption({
     required this.label,
-    required this.selected,
-    required this.disabled,
+    required this.state,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = selected ? AppColors.primary : AppColors.border;
-    final bgColor = selected
-        ? AppColors.primary.withValues(alpha: 0.08)
-        : AppColors.surface;
+    final (Color bgColor, Color borderColor, Color textColor, IconData? icon) =
+        switch (state) {
+      _AnswerState.correct => (
+          AppColors.success.withValues(alpha: 0.12),
+          AppColors.success,
+          AppColors.success,
+          Icons.check_circle_rounded,
+        ),
+      _AnswerState.wrong => (
+          AppColors.error.withValues(alpha: 0.10),
+          AppColors.error,
+          AppColors.error,
+          Icons.cancel_rounded,
+        ),
+      _AnswerState.reveal => (
+          AppColors.success.withValues(alpha: 0.08),
+          AppColors.success.withValues(alpha: 0.5),
+          AppColors.success,
+          Icons.check_circle_outline_rounded,
+        ),
+      _AnswerState.idle => (
+          AppColors.surface,
+          AppColors.border,
+          AppColors.textPrimary,
+          null,
+        ),
+    };
 
     return GestureDetector(
-      onTap: disabled ? null : onTap,
+      onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: const Duration(milliseconds: 180),
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: borderColor, width: selected ? 1.6 : 1),
+          border: Border.all(
+            color: borderColor,
+            width: state == _AnswerState.idle ? 1 : 1.6,
+          ),
         ),
         child: Row(
           children: [
             Expanded(
               child: Text(
                 label,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: disabled && !selected
-                      ? AppColors.textSecondary
-                      : AppColors.textPrimary,
-                ),
+                style: AppTextStyles.bodyMedium.copyWith(color: textColor),
               ),
             ),
-            if (selected)
-              const Icon(Icons.check_circle_rounded, color: AppColors.primary),
+            if (icon != null) Icon(icon, color: borderColor),
           ],
         ),
       ),
@@ -423,28 +471,35 @@ class _LiveStatusCard extends StatelessWidget {
   final bool opponentAnswered;
   final int secondsLeft;
   final String? reference;
+  final bool isLastQuestion;
 
   const _LiveStatusCard({
     required this.myAnswer,
     required this.opponentAnswered,
     required this.secondsLeft,
+    required this.isLastQuestion,
     this.reference,
   });
 
   @override
   Widget build(BuildContext context) {
+    final revealed = myAnswer != null || secondsLeft == 0;
     final lines = <String>[
       if (myAnswer == null && secondsLeft > 0)
         'Pick an answer before the timer hits zero.',
       if (myAnswer != null)
         myAnswer!.isCorrect
-            ? 'Locked in. Nice one, you earned ${myAnswer!.points} points.'
-            : 'Locked in. No points on this one.',
+            ? 'Nice one — you earned ${myAnswer!.points} points.'
+            : 'Not this time. The correct answer is highlighted above.',
       if (myAnswer == null && secondsLeft == 0)
-        'Time is up. Moving to the next question.',
+        'Time is up. The correct answer is highlighted above.',
       opponentAnswered
-          ? 'Your opponent has already answered.'
+          ? 'Your opponent has answered.'
           : 'Your opponent is still thinking.',
+      if (revealed)
+        isLastQuestion
+            ? 'Wrapping up in ${secondsLeft}s…'
+            : 'Next question in ${secondsLeft}s…',
     ];
 
     return Container(

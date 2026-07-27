@@ -149,6 +149,19 @@ class RoomNotifier extends StateNotifier<RoomState> {
     }
   }
 
+  // ── Host: cancel room (before it starts) ────────────────────────────────────
+
+  Future<void> cancelRoom(String code) async {
+    final headers = await _authHeaders();
+    final res = await http.post(
+      Uri.parse('$_apiBase/$code/cancel'),
+      headers: headers,
+    );
+    if (res.statusCode != 200) {
+      throw Exception(_parseError(res.body));
+    }
+  }
+
   // ── Player: join room by code ──────────────────────────────────────────────
 
   Future<void> joinRoom(String code) async {

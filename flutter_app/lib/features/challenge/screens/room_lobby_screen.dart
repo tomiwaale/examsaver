@@ -7,11 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../models/quiz_room_models.dart';
+import '../providers/room_invites_provider.dart';
 import '../providers/room_provider.dart';
 
 class RoomLobbyScreen extends ConsumerStatefulWidget {
@@ -75,6 +77,45 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     }
   }
 
+  Future<void> _confirmCancel(String code) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel this room?'),
+        content: const Text(
+          "The room will close and anyone you invited won't be able to join. "
+          "This can't be undone.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep room'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cancel room',
+                style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(roomProvider.notifier).cancelRoom(code);
+      ref.invalidate(activeRoomsProvider);
+      if (mounted) context.go('/social');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyError(e,
+              context: 'cancel-room', action: 'cancel the room')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
   void _share(String code, String shareUrl) {
     SharePlus.instance.share(
       ShareParams(
@@ -117,7 +158,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
       );
     }
 
-    final shareUrl = 'https://examsaverapp.com/room/${room.shareToken}';
+    final shareUrl = AppConstants.roomShareUrl(room.shareToken);
     final players = state.sortedPlayers;
     final isHost = room.hostId == _myUserId;
 
@@ -134,6 +175,12 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
             onPressed: () => _share(room.code, shareUrl),
             tooltip: 'Share room',
           ),
+          if (isHost)
+            IconButton(
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => _confirmCancel(room.code),
+              tooltip: 'Cancel room',
+            ),
         ],
       ),
       body: Column(

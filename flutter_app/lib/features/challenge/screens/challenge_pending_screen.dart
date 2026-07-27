@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../models/challenge_models.dart';
 import '../providers/challenge_provider.dart';
@@ -95,15 +96,54 @@ class _ChallengePendingScreenState
                     ),
                   ),
                 )
-              : _PendingBody(session: session),
+              : _PendingBody(session: session, onCancel: () => _cancel(session)),
     );
+  }
+
+  Future<void> _cancel(ChallengeSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel this challenge?'),
+        content: Text(
+          '${session.opponentName ?? 'Your friend'} won\'t be able to accept it '
+          'anymore. This can\'t be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep waiting'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cancel challenge',
+                style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(challengeProvider.notifier).cancelChallenge(session.id);
+      if (mounted) context.go('/social');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyError(e,
+              context: 'cancel-challenge', action: 'cancel the challenge')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 }
 
 class _PendingBody extends StatelessWidget {
   final ChallengeSession session;
+  final VoidCallback onCancel;
 
-  const _PendingBody({required this.session});
+  const _PendingBody({required this.session, required this.onCancel});
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +237,20 @@ class _PendingBody extends StatelessWidget {
                 icon: Icons.play_arrow_rounded,
                 onTap: () => context.go('/challenge/live/${session.id}'),
               )
-            else
+            else if (session.status == 'pending') ...[
+              ExamSaverButton(
+                label: 'Cancel challenge',
+                icon: Icons.close_rounded,
+                variant: ExamSaverButtonVariant.outline,
+                onTap: onCancel,
+              ),
+              const SizedBox(height: 12),
+              ExamSaverButton(
+                label: 'Back to Social',
+                variant: ExamSaverButtonVariant.ghost,
+                onTap: () => context.go('/social'),
+              ),
+            ] else
               ExamSaverButton(
                 label: 'Back to Social',
                 onTap: () => context.go('/social'),

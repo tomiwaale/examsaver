@@ -41,6 +41,14 @@ class AppConstants {
   static const String termsOfServiceUrl = 'https://examsaverapp.com/terms';
   static const String supportUrl = 'https://examsaverapp.com/support';
 
+  // App deep-link/web host — where shared room links point. Kept in the app so
+  // the link is correct regardless of what the backend returns.
+  static const String appWebBaseUrl = 'https://app.examsaverapp.com';
+
+  /// Public URL for joining a quiz room by its share token.
+  static String roomShareUrl(String shareToken) =>
+      '$appWebBaseUrl/room/$shareToken';
+
   // Supabase Storage buckets
   static const String documentsBucket = 'documents';
   static const String avatarsBucket = 'avatars';

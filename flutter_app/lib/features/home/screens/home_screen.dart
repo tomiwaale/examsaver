@@ -8,6 +8,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
+import '../../challenge/providers/room_invites_provider.dart';
+import '../../challenge/widgets/active_room_card.dart';
+import '../../challenge/widgets/join_room_sheet.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
@@ -31,6 +34,7 @@ class HomeScreen extends ConsumerWidget {
     final materials = materialsAsync.valueOrNull ?? const <MaterialModel>[];
     final readyMaterials = materials.where((m) => m.isReady).toList();
     final recentMaterials = materials.take(4).toList();
+    final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
 
     return Scaffold(
       floatingActionButton: FloatingActionButton(
@@ -45,10 +49,12 @@ class HomeScreen extends ConsumerWidget {
           onRefresh: () async {
             ref.invalidate(homeStatsProvider);
             ref.invalidate(materialsProvider);
+            ref.invalidate(activeRoomsProvider);
             try {
               await Future.wait([
                 ref.read(homeStatsProvider.future),
                 ref.read(materialsProvider.future),
+                ref.read(activeRoomsProvider.future),
               ]);
             } catch (_) {}
           },
@@ -166,11 +172,47 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            if (activeRooms.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    'Continue where you left off',
+                    style: AppTextStyles.headingMedium,
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    children: [
+                      for (final room in activeRooms)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ActiveRoomCard(room: room),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 18)),
+            ],
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: _PlayLiveBanner(
                   onTap: () => context.push(AppRoutes.roomSetup),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Center(
+                child: TextButton.icon(
+                  onPressed: () => showJoinRoomSheet(context),
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('Have a room code? Join a room'),
                 ),
               ),
             ),

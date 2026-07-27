@@ -11,6 +11,7 @@ import '../../challenge/models/challenge_models.dart';
 import '../../challenge/models/quiz_room_models.dart';
 import '../../challenge/providers/challenge_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
+import '../../challenge/widgets/active_room_card.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
@@ -764,6 +765,7 @@ class _SharedTab extends ConsumerWidget {
     final inboxAsync = ref.watch(inboxProvider);
     final challengesAsync = ref.watch(pendingChallengesProvider);
     final roomInvitesAsync = ref.watch(pendingRoomInvitesProvider);
+    final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
 
     return RefreshIndicator(
       color: AppColors.primary,
@@ -772,6 +774,7 @@ class _SharedTab extends ConsumerWidget {
           ref.refresh(inboxProvider.future),
           ref.refresh(pendingChallengesProvider.future),
           ref.refresh(pendingRoomInvitesProvider.future),
+          ref.refresh(activeRoomsProvider.future),
         ]);
       },
       child: inboxAsync.when(
@@ -799,7 +802,8 @@ class _SharedTab extends ConsumerWidget {
               data: (roomInvites) {
                 if (items.isEmpty &&
                     challenges.isEmpty &&
-                    roomInvites.isEmpty) {
+                    roomInvites.isEmpty &&
+                    activeRooms.isEmpty) {
                   return const Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -827,6 +831,18 @@ class _SharedTab extends ConsumerWidget {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
+                    if (activeRooms.isNotEmpty) ...[
+                      const Text('Continue where you left off',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 12),
+                      ...activeRooms.map(
+                        (room) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ActiveRoomCard(room: room),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (roomInvites.isNotEmpty) ...[
                       const Text('Quiz Room Invites',
                           style: AppTextStyles.headingSmall),

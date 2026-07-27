@@ -290,6 +290,17 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
         .eq('status', 'pending');
   }
 
+  /// Challenger cancels a challenge that hasn't been accepted yet. RLS lets a
+  /// participant update their own session; the `pending` guard means it's a
+  /// no-op if the opponent accepted or declined in the meantime.
+  Future<void> cancelChallenge(String sessionId) async {
+    await _sb
+        .from('challenge_sessions')
+        .update({'status': 'expired'})
+        .eq('id', sessionId)
+        .eq('status', 'pending');
+  }
+
   Future<void> submitAnswer({
     required String sessionId,
     required ChallengeQuestion question,
