@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import math
+import random
 import re
 import time
 import uuid
@@ -25,6 +26,20 @@ from app.services.ai_logger import log_ai_call
 _client = genai.Client(api_key=settings.gemini_api_key)
 
 Difficulty = Literal["basic", "easy", "medium", "hard"]
+
+
+class GenerationUnavailableError(RuntimeError):
+    """
+    Every model in the chain was overloaded, rate-limited, or unreachable.
+    Callers should surface this as a retryable 503, not a 500.
+    """
+
+    def __init__(self, message: str = "", *, retry_after: int = 30) -> None:
+        super().__init__(
+            message
+            or "The AI service is busy right now. Please try again in a moment."
+        )
+        self.retry_after = retry_after
 
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
@@ -129,6 +144,7 @@ async def generate_mcqs(
     material_id: Optional[str] = None,
     difficulty: Difficulty = "basic",
     usmle_mode: bool = False,
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
         prompt = _MCQ_PROMPT.format(
@@ -138,7 +154,7 @@ async def generate_mcqs(
             generation_rules=_generation_rules(difficulty, usmle_mode=usmle_mode, kind="mcq"),
             topic_rule=_TOPIC_TAG_RULE,
         )
-        raw, _tokens = await _chat(prompt, "generate_mcqs", material_id)
+        raw, _tokens = await _chat(prompt, "generate_mcqs", material_id, user_id=user_id)
         return json.loads(raw)["questions"]
 
     return await _generate_batched(text, count, batch, lambda q: _dedupe_key(q.get("question")))
@@ -149,6 +165,7 @@ async def generate_flashcards(
     count: int = 20,
     material_id: Optional[str] = None,
     difficulty: Difficulty = "basic",
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
         prompt = _FLASHCARD_PROMPT.format(
@@ -158,7 +175,7 @@ async def generate_flashcards(
             generation_rules=_generation_rules(difficulty, kind="flashcard"),
             topic_rule=_TOPIC_TAG_RULE,
         )
-        raw, _tokens = await _chat(prompt, "generate_flashcards", material_id)
+        raw, _tokens = await _chat(prompt, "generate_flashcards", material_id, user_id=user_id)
         return _normalize_flashcards(json.loads(raw)["flashcards"])
 
     return await _generate_batched(text, count, batch, lambda c: _dedupe_key(c.get("front")))
@@ -169,6 +186,7 @@ async def generate_fill_blank(
     count: int = 10,
     material_id: Optional[str] = None,
     difficulty: Difficulty = "basic",
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
         prompt = _FILL_BLANK_PROMPT.format(
@@ -178,22 +196,43 @@ async def generate_fill_blank(
             generation_rules=_generation_rules(difficulty, kind="fill_blank"),
             topic_rule=_TOPIC_TAG_RULE,
         )
-        raw, _tokens = await _chat(prompt, "generate_fill_blank", material_id)
+        raw, _tokens = await _chat(prompt, "generate_fill_blank", material_id, user_id=user_id)
         return json.loads(raw)["questions"]
 
     return await _generate_batched(text, count, batch, lambda q: _dedupe_key(q.get("sentence")))
 
 
-async def generate_summary(text: str, material_id: Optional[str] = None) -> str:
+async def generate_summary(
+    text: str,
+    material_id: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> str:
     prompt = _SUMMARY_PROMPT.format(text=_truncate(text, max_tokens=12000))
-    raw, tokens = await _chat(prompt, "generate_summary", material_id, json_output=False)
+    raw, tokens = await _chat(
+        prompt, "generate_summary", material_id, json_output=False, user_id=user_id
+    )
     return raw
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 _MAX_RETRIES = 4
-_BASE_BACKOFF = 2.0  # seconds
+_BASE_BACKOFF = 1.0   # seconds
+_MAX_BACKOFF = 8.0    # cap per-attempt wait so a request never stalls for a minute
+
+_TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
+
+# Fallback matching for errors that carry no status code (transport failures,
+# wrapped exceptions): capacity pressure on Google's side, or a network blip.
+_TRANSIENT_MARKERS = (
+    "429", "resource_exhausted", "rate limit", "quota",
+    "500", "internal error",
+    "502", "bad gateway",
+    "503", "unavailable", "overloaded", "high demand",
+    "504", "deadline_exceeded", "timeout", "timed out",
+    "connection reset", "connection error", "connection aborted",
+    "temporarily unavailable",
+)
 
 _BATCH_SIZE = 25          # items per LLM call — larger single asks under-deliver
 _MIN_SLICE_CHARS = 4000   # don't split the document into slices thinner than this
@@ -284,45 +323,107 @@ async def _chat(
     material_id: Optional[str] = None,
     temperature: float = 0.4,
     json_output: bool = True,
+    user_id: Optional[str] = None,
 ) -> tuple[str, int]:
     config = types.GenerateContentConfig(
         temperature=temperature,
         response_mime_type="application/json" if json_output else "text/plain",
     )
+    chain = settings.generation_model_chain
 
     last_exc: Exception | None = None
     for attempt in range(_MAX_RETRIES + 1):
+        # Retry once on the primary model (spikes are often seconds long), then
+        # walk down the fallback chain — another model has separate capacity.
+        model = chain[min(max(attempt - 1, 0), len(chain) - 1)]
+
         if attempt:
-            wait = _BASE_BACKOFF * (2 ** (attempt - 1))  # 2s, 4s, 8s, 16s
-            logger.warning("Gemini 429 – retrying in %.0fs (attempt %d/%d)", wait, attempt, _MAX_RETRIES)
+            wait = min(_BASE_BACKOFF * (2 ** (attempt - 1)), _MAX_BACKOFF)
+            wait += random.uniform(0, wait / 2)  # jitter so parallel batches don't sync up
+            logger.warning(
+                "Gemini call failed (%s) – retrying on %s in %.1fs (attempt %d/%d)",
+                last_exc, model, wait, attempt, _MAX_RETRIES,
+            )
             await asyncio.sleep(wait)
 
         try:
             start = time.monotonic()
             response = await _client.aio.models.generate_content(
-                model=settings.generation_model,
+                model=model,
                 contents=prompt,
                 config=config,
             )
             duration_ms = int((time.monotonic() - start) * 1000)
             tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
-            log_ai_call(
+            content = response.text or ""
+            payload = _extract_json(content) if json_output else content
+
+            # Logging is a blocking HTTP insert — hand it to a thread and don't
+            # await it, so analytics never adds latency to a user's generation.
+            _spawn_log(asyncio.to_thread(
+                log_ai_call,
                 action_type=action_type,
-                model=settings.generation_model,
+                model=model,
                 tokens_used=tokens,
                 duration_ms=duration_ms,
+                user_id=user_id,
                 material_id=material_id,
-            )
-            content = response.text or ""
-            return _extract_json(content) if json_output else content, tokens
+                items_generated=_count_items(payload, json_output),
+            ))
+            return payload, tokens
 
         except Exception as exc:
-            is_rate_limit = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
-            if not is_rate_limit or attempt == _MAX_RETRIES:
+            if not _is_transient(exc):
                 raise
             last_exc = exc
 
-    raise last_exc  # type: ignore[misc]
+    raise GenerationUnavailableError() from last_exc
+
+
+# asyncio only holds a weak reference to a task, so a fire-and-forget task can
+# be garbage-collected mid-flight. Keep a strong ref until it finishes.
+_log_tasks: set[asyncio.Task] = set()
+
+
+def _spawn_log(coro) -> None:
+    task = asyncio.create_task(coro)
+    _log_tasks.add(task)
+    task.add_done_callback(_log_tasks.discard)
+
+
+def _count_items(payload: str, json_output: bool) -> int:
+    """
+    How many items this response produced, for the admin generation stats.
+
+    The response shape varies by content type ("questions", "flashcards", …),
+    so rather than hard-coding keys we count the first list in the object.
+    A summary is one item. Counting must never break generation, so any
+    malformed payload just reports 0.
+    """
+    if not json_output:
+        return 1
+    try:
+        data = json.loads(payload)
+    except (ValueError, TypeError):
+        return 0
+    if isinstance(data, list):
+        return len(data)
+    if isinstance(data, dict):
+        for value in data.values():
+            if isinstance(value, list):
+                return len(value)
+    return 0
+
+
+def _is_transient(exc: Exception) -> bool:
+    """True when the failure is Google-side capacity or a network blip, not our request."""
+    # google-genai carries the HTTP status on APIError — trust it over the text.
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code in _TRANSIENT_STATUS_CODES
+
+    message = str(exc).lower()
+    return any(marker in message for marker in _TRANSIENT_MARKERS)
 
 
 def _truncate(text: str, max_tokens: int = 8000) -> str:
@@ -382,7 +483,9 @@ def _extract_json(raw: str) -> str:
     return match.group(1) if match else raw
 
 
-async def generate_mcqs_from_topic(topic: str, count: int) -> list[dict]:
+async def generate_mcqs_from_topic(
+    topic: str, count: int, user_id: Optional[str] = None
+) -> list[dict]:
     """Generate MCQs from a free-text topic (no source document)."""
     prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
 
@@ -400,7 +503,9 @@ Return ONLY valid JSON in this exact format:
 
 Make questions clear, factual, and educational. Vary difficulty slightly across questions."""
 
-    raw, _tokens = await _chat(prompt, "challenge_topic_mcq", temperature=0.7)
+    raw, _tokens = await _chat(
+        prompt, "challenge_topic_mcq", temperature=0.7, user_id=user_id
+    )
     return json.loads(raw).get("questions", [])
 
 

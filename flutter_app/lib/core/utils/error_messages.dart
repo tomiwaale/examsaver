@@ -25,6 +25,11 @@ String friendlyError(Object error, {String? context, String? action}) {
     return "We couldn't reach the server. Check your internet connection and try again.";
   }
 
+  // ── AI capacity (backend 503) ───────────────────────────────────────────
+  if (_isAiBusyError(error)) {
+    return 'Our question generator is busy right now. Please try again in a few seconds.';
+  }
+
   // ── Supabase auth errors ────────────────────────────────────────────────
   if (error is AuthException) {
     final message = _authMessage(error);
@@ -69,6 +74,16 @@ String friendlyAuthError(Object error, {String? context}) {
 String _fallback(String? action) => action != null
     ? "We couldn't $action right now. Please try again."
     : 'Something went wrong. Please try again.';
+
+/// Backend AI-capacity failures (HTTP 503 from a generate/room endpoint).
+/// Matched by string so this file stays free of feature-layer imports.
+bool _isAiBusyError(Object error) {
+  final s = error.toString().toLowerCase();
+  return s.contains('ai service is busy') ||
+      s.contains('question generator is busy') ||
+      s.contains('server error 503') ||
+      s.contains('503: {"detail"');
+}
 
 bool _isNetworkError(Object error) {
   if (error is AuthRetryableFetchException ||

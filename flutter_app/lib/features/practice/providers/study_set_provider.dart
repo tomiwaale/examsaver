@@ -89,6 +89,24 @@ class UpgradeRequiredException implements Exception {
   String toString() => message;
 }
 
+// ── AI busy exception — surfaces 503 (model overloaded) to the UI ─────────────
+
+/// The backend exhausted its retries and model fallbacks because Google's
+/// models were overloaded. Retryable: the same request usually works moments
+/// later, so screens should offer "Try again" rather than a hard failure.
+class AiBusyException implements Exception {
+  final String message;
+  final int retryAfterSeconds;
+
+  const AiBusyException({
+    required this.message,
+    this.retryAfterSeconds = 30,
+  });
+
+  @override
+  String toString() => message;
+}
+
 // ── Models ────────────────────────────────────────────────────────────────────
 
 class McqQuestion {
@@ -262,6 +280,21 @@ Future<Map<String, dynamic>> _post(
       throw const UpgradeRequiredException(
           reason: 'generic', message: 'Upgrade required.');
     }
+  }
+
+  // AI capacity exhausted upstream — retryable, with copy the backend wrote
+  if (response.statusCode == 503) {
+    String message =
+        'Our question generator is busy right now. Please try again in a moment.';
+    int retryAfter = 30;
+    try {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (data['detail'] is String) message = data['detail'] as String;
+      if (data['retry_after'] is int) retryAfter = data['retry_after'] as int;
+    } catch (_) {
+      // Keep the default copy — never surface a raw body.
+    }
+    throw AiBusyException(message: message, retryAfterSeconds: retryAfter);
   }
 
   if (response.statusCode != 200) {

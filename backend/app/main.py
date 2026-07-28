@@ -2,11 +2,13 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, quiz_progress, rooms, users
 from app.core.config import settings
+from app.services.ai_generator.generator import GenerationUnavailableError
 from app.services.document_processor.extractor import get_ocr_health
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(GenerationUnavailableError)
+async def _generation_unavailable_handler(_: Request, exc: GenerationUnavailableError):
+    """Upstream model capacity ran out — a retryable 503, not a server bug."""
+    logger.warning("AI generation unavailable: %s", exc.__cause__ or exc)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "retry_after": exc.retry_after},
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
 
 # ── Routers ──────────────────────────────────────────────────────────────────
 app.include_router(health.router, prefix="/api/v1", tags=["health"])

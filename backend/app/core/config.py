@@ -55,6 +55,11 @@ class Settings(BaseSettings):
 
     # Generation
     generation_model: str = "gemini-2.5-flash-lite"
+    # Comma-separated models to fall back to when the primary generation model
+    # is overloaded (503 UNAVAILABLE) or rate-limited. Tried in order after the
+    # first retry — a different model sits on a different capacity pool, so
+    # rotating recovers far more often than retrying the same one.
+    generation_fallback_models: str = "gemini-flash-latest,gemini-2.0-flash"
     # Chat needs stronger reasoning over retrieved context than bulk generation,
     # so it defaults to the full flash tier via Google's rolling alias rather
     # than a pinned version — pinned versions (e.g. gemini-2.5-flash) can get
@@ -137,6 +142,16 @@ class Settings(BaseSettings):
     def allowed_origins_list(self) -> list[str]:
         origins = [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
         return origins or ["*"]
+
+    @property
+    def generation_model_chain(self) -> list[str]:
+        """Primary generation model followed by its de-duplicated fallbacks."""
+        chain = [self.generation_model.strip()]
+        for model in self.generation_fallback_models.split(","):
+            model = model.strip()
+            if model and model not in chain:
+                chain.append(model)
+        return chain
 
 
 def _is_placeholder(value: str) -> bool:
