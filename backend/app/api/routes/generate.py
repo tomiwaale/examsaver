@@ -7,6 +7,8 @@ POST /api/v1/generate/summary
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +17,7 @@ from supabase import acreate_client
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
+from app.services import question_bank
 from app.services.ai_generator.generator import (
     generate_fill_blank,
     generate_flashcards,
@@ -31,8 +34,47 @@ from app.services.plan_enforcement import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 Difficulty = Literal["basic", "easy", "medium", "hard"]
+
+# Fire-and-forget bank writes; asyncio only weakly references tasks.
+_bank_tasks: set[asyncio.Task] = set()
+
+
+async def _get_material_subject(material_id: str, sb) -> Optional[str]:
+    """Subject name for a material, used as a bank retrieval key."""
+    try:
+        result = await sb.table("materials") \
+            .select("subjects(name)") \
+            .eq("id", material_id) \
+            .single() \
+            .execute()
+        subject = (result.data or {}).get("subjects")
+        return (subject or {}).get("name") if isinstance(subject, dict) else None
+    except Exception:
+        return None
+
+
+def _bank_questions(
+    questions: list,
+    *,
+    user_id: str,
+    material_id: str,
+    subject: Optional[str],
+    difficulty: str,
+) -> None:
+    """Store generated MCQs in the shared bank without delaying the response."""
+    task = asyncio.create_task(asyncio.to_thread(
+        question_bank.ingest_mcqs,
+        questions,
+        user_id=user_id,
+        material_id=material_id,
+        subject=subject,
+        difficulty=difficulty,
+    ))
+    _bank_tasks.add(task)
+    task.add_done_callback(_bank_tasks.discard)
 
 
 class GenerateRequest(BaseModel):
@@ -87,9 +129,19 @@ async def create_mcqs(
         material_id=req.material_id,
         difficulty=req.difficulty,
         usmle_mode=req.usmle_mode,
+        user_id=current_user.id,
     )
 
     set_id = await _upsert_study_set(sb, req.material_id, "mcq", questions)
+
+    _bank_questions(
+        questions,
+        user_id=current_user.id,
+        material_id=req.material_id,
+        subject=await _get_material_subject(req.material_id, sb),
+        difficulty=req.difficulty,
+    )
+
     return {"set_id": set_id, "questions": questions, "count": len(questions)}
 
 
@@ -108,7 +160,8 @@ async def create_flashcards(
     count = enforce_flashcard_count(limits, req.count or 20)
 
     cards = await generate_flashcards(
-        text, count, material_id=req.material_id, difficulty=req.difficulty
+        text, count, material_id=req.material_id, difficulty=req.difficulty,
+        user_id=current_user.id,
     )
 
     set_id = await _upsert_study_set(sb, req.material_id, "flashcard", cards)
@@ -130,7 +183,8 @@ async def create_fill_blank(
     count = enforce_fill_blank_count(limits, req.count or 10)
 
     questions = await generate_fill_blank(
-        text, count, material_id=req.material_id, difficulty=req.difficulty
+        text, count, material_id=req.material_id, difficulty=req.difficulty,
+        user_id=current_user.id,
     )
 
     set_id = await _upsert_study_set(sb, req.material_id, "fill_blank", questions)
@@ -146,7 +200,9 @@ async def create_summary(
     text = await _get_material_text(req.material_id, current_user.id)
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
-    summary = await generate_summary(text, material_id=req.material_id)
+    summary = await generate_summary(
+        text, material_id=req.material_id, user_id=current_user.id
+    )
 
     await sb.table("summaries").upsert({
         "material_id": req.material_id,

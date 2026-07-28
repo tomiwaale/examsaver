@@ -17,6 +17,7 @@ Public (no JWT — identified by share_token / guest_player_token):
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from supabase import acreate_client
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
+from app.services import question_bank
 from app.services.ai_generator.generator import generate_mcqs, generate_mcqs_from_topic
 
 logger = logging.getLogger(__name__)
@@ -129,8 +131,49 @@ async def _first_row(query, *, context: str):
     return data
 
 
+# Fire-and-forget bank writes; asyncio only weakly references tasks.
+_bank_tasks: set[asyncio.Task] = set()
+
+
+async def _get_room_subject(material_id: str, sb) -> Optional[str]:
+    """Subject name of a room's source material — a bank retrieval key."""
+    try:
+        result = await sb.table("materials") \
+            .select("subjects(name)") \
+            .eq("id", material_id) \
+            .single() \
+            .execute()
+        subject = (result.data or {}).get("subjects")
+        return (subject or {}).get("name") if isinstance(subject, dict) else None
+    except Exception:
+        return None
+
+
+def _bank_room_questions(
+    questions: list,
+    *,
+    user_id: Optional[str],
+    material_id: Optional[str],
+    subject: Optional[str],
+) -> None:
+    """Contribute freshly generated room questions to the shared bank."""
+    task = asyncio.create_task(asyncio.to_thread(
+        question_bank.ingest_mcqs,
+        questions,
+        user_id=user_id,
+        material_id=material_id,
+        subject=subject,
+    ))
+    _bank_tasks.add(task)
+    task.add_done_callback(_bank_tasks.discard)
+
+
 async def _generate_and_store_questions(room: dict, sb) -> None:
-    """Call Gemini, then insert questions into quiz_room_questions.
+    """Serve room questions from the shared bank, falling back to Gemini.
+
+    The bank is tried first: if it can cover the room, the model is never
+    called. Anything generated on the fallback path is contributed back, so
+    the bank's coverage improves with use.
 
     Idempotent and race-safe: if questions already exist (e.g. they were
     pre-generated in the background while the lobby filled up), the model is
@@ -153,28 +196,59 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
     if (existing.count or 0) >= count:
         return
 
-    try:
-        if material_id:
-            mat = (
-                await sb.table("materials")
-                .select("raw_text, status")
-                .eq("id", material_id)
-                .single()
-                .execute()
-            )
-            row = mat.data
-            if not row or row["status"] != "ready":
-                raise HTTPException(409, "Material is not ready yet")
-            questions = await generate_mcqs(row["raw_text"], count, material_id=material_id)
-        elif topic:
-            questions = await generate_mcqs_from_topic(topic, count)
-        else:
-            raise HTTPException(400, "Room has neither a topic nor a material")
-    except HTTPException:
-        raise
-    except genai_errors.APIError as exc:
-        logger.error("Gemini error generating room questions: %s", exc)
-        raise HTTPException(502, f"AI generation failed: {exc}")
+    host_id = room.get("host_id")
+
+    if not material_id and not topic:
+        raise HTTPException(400, "Room has neither a topic nor a material")
+
+    subject = await _get_room_subject(material_id, sb) if material_id else None
+
+    # Serve from the shared question bank when it can cover the room. This
+    # skips the model entirely — no latency, no quota, no 503. Questions the
+    # host contributed are excluded so they can't compete on items they have
+    # already practised.
+    questions = await asyncio.to_thread(
+        question_bank.draw_mcqs,
+        count,
+        topic=topic,
+        subject=subject,
+        exclude_user_id=host_id,
+    )
+
+    if len(questions) >= count:
+        logger.info("Room %s served %d questions from the bank", room_id, count)
+        questions = questions[:count]
+    else:
+        try:
+            if material_id:
+                mat = (
+                    await sb.table("materials")
+                    .select("raw_text, status")
+                    .eq("id", material_id)
+                    .single()
+                    .execute()
+                )
+                row = mat.data
+                if not row or row["status"] != "ready":
+                    raise HTTPException(409, "Material is not ready yet")
+                questions = await generate_mcqs(
+                    row["raw_text"], count, material_id=material_id, user_id=host_id
+                )
+            else:
+                questions = await generate_mcqs_from_topic(topic, count, user_id=host_id)
+        except HTTPException:
+            raise
+        except genai_errors.APIError as exc:
+            logger.error("Gemini error generating room questions: %s", exc)
+            raise HTTPException(502, f"AI generation failed: {exc}")
+
+        # Newly generated — contribute them back so the next room can reuse them.
+        _bank_room_questions(
+            questions,
+            user_id=host_id,
+            material_id=material_id,
+            subject=subject or topic,
+        )
 
     rows = [
         {
