@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -8,6 +9,7 @@ import '../../billing/utils/upgrade_guard.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
+import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
 
 class PracticeScreen extends ConsumerWidget {
@@ -34,6 +36,10 @@ class PracticeScreen extends ConsumerWidget {
                 child: Text('Practice', style: AppTextStyles.headingLarge),
               ),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 20)),
+
+            // Saved quizzes — every generated quiz, redoable
+            const SliverToBoxAdapter(child: _SavedQuizzesEntry()),
             const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
             // Due today banner — only show when there are due reviews
@@ -131,6 +137,68 @@ class PracticeScreen extends ConsumerWidget {
 
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Saved quizzes entry ───────────────────────────────────────────────────────
+
+/// Doorway to the quiz library. Shows the count so returning users can see
+/// their quizzes are still there without opening the screen.
+class _SavedQuizzesEntry extends ConsumerWidget {
+  const _SavedQuizzesEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quizzes = ref.watch(savedQuizzesProvider).valueOrNull;
+    final count = quizzes?.length ?? 0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => context.push(AppRoutes.savedQuizzes),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.bookmarks_rounded,
+                      color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Saved Quizzes',
+                          style: AppTextStyles.labelLarge),
+                      Text(
+                        count == 0
+                            ? 'Your generated quizzes land here'
+                            : '$count saved • tap to redo any of them',
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    color: AppColors.textMuted),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -120,12 +120,16 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
         }
         if (mounted) {
           Navigator.of(context).pop();
+          // Pin MCQ challenges to this exact saved quiz so friends get the
+          // questions being shared, not a regeneration from the material.
+          final pinSet = widget.setType == 'mcq';
           context.push(
             '/room/setup'
             '?inviteeId=${_selectedUserId!}'
             '&inviteeName=${Uri.encodeComponent(_selectedUserName ?? 'Friend')}'
             '&materialId=$materialId'
-            '&materialTitle=${Uri.encodeComponent(widget.materialTitle)}',
+            '&materialTitle=${Uri.encodeComponent(widget.materialTitle)}'
+            '${pinSet ? '&studySetId=${widget.studySetId}' : ''}',
           );
         }
       } else {

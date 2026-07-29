@@ -132,7 +132,14 @@ async def create_mcqs(
         user_id=current_user.id,
     )
 
-    set_id = await _upsert_study_set(sb, req.material_id, "mcq", questions)
+    set_id = await _insert_quiz_set(
+        sb,
+        req.material_id,
+        "mcq",
+        questions,
+        difficulty=req.difficulty,
+        usmle_mode=req.usmle_mode,
+    )
 
     _bank_questions(
         questions,
@@ -187,7 +194,13 @@ async def create_fill_blank(
         user_id=current_user.id,
     )
 
-    set_id = await _upsert_study_set(sb, req.material_id, "fill_blank", questions)
+    set_id = await _insert_quiz_set(
+        sb,
+        req.material_id,
+        "fill_blank",
+        questions,
+        difficulty=req.difficulty,
+    )
     return {"set_id": set_id, "questions": questions, "count": len(questions)}
 
 
@@ -218,16 +231,28 @@ async def create_summary(
 
 
 async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str:
+    """One row per (material, type) — used by flashcards and summaries only.
+
+    Flashcard decks keep a single row because card_reviews (SM-2 state) is
+    keyed by study_set_id; a new row per generation would reset every card's
+    review schedule. Summaries aren't quizzes, so there is nothing to redo.
+    Quizzes go through _insert_quiz_set instead.
+    """
     import uuid
     existing = await sb.table("study_sets") \
         .select("id") \
         .eq("material_id", material_id) \
         .eq("type", kind) \
+        .order("created_at", desc=True) \
         .limit(1) \
         .execute()
     if existing.data:
         set_id = existing.data[0]["id"]
-        await sb.table("study_sets").update({"items": items}).eq("id", set_id).execute()
+        await sb.table("study_sets").update({
+            "items": items,
+            "question_count": len(items),
+            "updated_at": _now_iso(),
+        }).eq("id", set_id).execute()
         return set_id
     set_id = str(uuid.uuid4())
     await sb.table("study_sets").insert({
@@ -235,5 +260,79 @@ async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str
         "material_id": material_id,
         "type": kind,
         "items": items,
+        "question_count": len(items),
     }).execute()
     return set_id
+
+
+async def _insert_quiz_set(
+    sb,
+    material_id: str,
+    kind: str,
+    items: list,
+    *,
+    difficulty: str,
+    usmle_mode: bool = False,
+) -> str:
+    """Save a generated quiz as a NEW row so the user keeps every version.
+
+    Each mcq / fill_blank generation becomes its own saved quiz the user can
+    find in their library and redo later — regenerating never overwrites an
+    earlier quiz.
+    """
+    import uuid
+    material_title = await _get_material_title(material_id, sb)
+    set_id = str(uuid.uuid4())
+    await sb.table("study_sets").insert({
+        "id": set_id,
+        "material_id": material_id,
+        "type": kind,
+        "items": items,
+        "title": _default_quiz_title(
+            material_title,
+            kind,
+            len(items),
+            difficulty=difficulty,
+            usmle_mode=usmle_mode,
+        ),
+        "difficulty": difficulty,
+        "usmle_mode": usmle_mode,
+        "question_count": len(items),
+    }).execute()
+    return set_id
+
+
+def _default_quiz_title(
+    material_title: str,
+    kind: str,
+    count: int,
+    *,
+    difficulty: str,
+    usmle_mode: bool,
+) -> str:
+    """e.g. "Pharmacology — Hard · 20 questions". Users can rename it later."""
+    base = (material_title or "").strip() or "Untitled"
+    parts = [difficulty.capitalize() if difficulty else "Basic"]
+    if usmle_mode:
+        parts.append("USMLE")
+    parts.append(f"{count} {'question' if count == 1 else 'questions'}")
+    if kind == "fill_blank":
+        parts.append("fill-in-the-blank")
+    return f"{base} — {' · '.join(parts)}"
+
+
+async def _get_material_title(material_id: str, sb) -> str:
+    try:
+        result = await sb.table("materials") \
+            .select("title") \
+            .eq("id", material_id) \
+            .single() \
+            .execute()
+        return (result.data or {}).get("title") or ""
+    except Exception:
+        return ""
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()

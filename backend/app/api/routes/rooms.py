@@ -31,7 +31,11 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services import question_bank
-from app.services.ai_generator.generator import generate_mcqs, generate_mcqs_from_topic
+from app.services.ai_generator.generator import (
+    _shuffle_mcq_options,
+    generate_mcqs,
+    generate_mcqs_from_topic,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -45,6 +49,9 @@ class CreateRoomRequest(BaseModel):
     topic: Optional[str] = None
     material_id: Optional[str] = None
     material_title: Optional[str] = None
+    # Pin the room to one saved quiz: its questions are served verbatim, with
+    # no bank draw and no regeneration — friends take the exact quiz shared.
+    study_set_id: Optional[str] = None
     question_count: int = 5
     time_per_question: int = 15
     max_players: int = 20
@@ -198,6 +205,20 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
 
     host_id = room.get("host_id")
 
+    # Room pinned to a saved quiz? Serve those exact questions — the whole
+    # point of sharing a quiz as a challenge is that friends take *that* quiz.
+    if room.get("study_set_id"):
+        pinned = await _questions_from_study_set(room["study_set_id"], count, sb)
+        if pinned is not None:
+            await _store_room_questions(room_id, pinned, sb)
+            return
+        # Set vanished between create and start — fall through to the
+        # bank/generation path so the room still works.
+        logger.warning(
+            "Room %s pinned set %s missing; regenerating",
+            room_id, room["study_set_id"],
+        )
+
     if not material_id and not topic:
         raise HTTPException(400, "Room has neither a topic nor a material")
 
@@ -250,6 +271,39 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
             subject=subject or topic,
         )
 
+    await _store_room_questions(room_id, questions, sb)
+
+
+async def _questions_from_study_set(
+    study_set_id: str, count: int, sb
+) -> Optional[list]:
+    """The saved quiz's MCQs, capped at the room's question count.
+
+    Returns None if the set no longer exists or holds no usable questions,
+    so the caller can fall back to generation.
+    """
+    resp = await sb.table("study_sets") \
+        .select("type, items") \
+        .eq("id", study_set_id) \
+        .maybe_single() \
+        .execute()
+    row = getattr(resp, "data", None)
+    if not row or row.get("type") != "mcq":
+        return None
+    items = row.get("items") or []
+    questions = [
+        # Copy before shuffling — the study set's own rows must keep the
+        # option order the owner practised with.
+        dict(q) for q in items
+        if isinstance(q, dict) and q.get("question") and q.get("options")
+    ]
+    # Sets saved before the generator learned to shuffle have the correct
+    # answer parked at option A; re-rolling positions also stops the host
+    # winning on remembered positions rather than knowledge.
+    return _shuffle_mcq_options(questions[:count]) or None
+
+
+async def _store_room_questions(room_id: str, questions: list, sb) -> None:
     rows = [
         {
             "room_id": room_id,
@@ -291,16 +345,39 @@ async def create_room(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Host creates a new quiz room and is automatically added as the first player."""
-    if not req.topic and not req.material_id:
-        raise HTTPException(400, "Provide either a topic or a material_id")
-    if req.topic and req.material_id:
-        raise HTTPException(400, "Provide either a topic or a material_id, not both")
+    if not req.topic and not req.material_id and not req.study_set_id:
+        raise HTTPException(400, "Provide a topic, a material_id, or a study_set_id")
+    if req.topic and (req.material_id or req.study_set_id):
+        raise HTTPException(400, "Provide either a topic or a material/saved quiz, not both")
     if req.question_count < 1 or req.question_count > 20:
         raise HTTPException(400, "question_count must be between 1 and 20")
     if req.time_per_question < 5 or req.time_per_question > 60:
         raise HTTPException(400, "time_per_question must be between 5 and 60 seconds")
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    # Pinned saved quiz: verify it's the host's own MCQ set and cap the
+    # question count at what the set actually holds.
+    question_count = req.question_count
+    if req.study_set_id:
+        set_resp = await sb.table("study_sets") \
+            .select("type, items, material_id, materials(user_id)") \
+            .eq("id", req.study_set_id) \
+            .maybe_single() \
+            .execute()
+        set_row = getattr(set_resp, "data", None)
+        if not set_row:
+            raise HTTPException(404, "Saved quiz not found")
+        if (set_row.get("materials") or {}).get("user_id") != current_user.id:
+            raise HTTPException(403, "Access denied")
+        if set_row.get("type") != "mcq":
+            raise HTTPException(400, "Only multiple-choice quizzes can be shared as a challenge")
+        set_size = len(set_row.get("items") or [])
+        if set_size == 0:
+            raise HTTPException(422, "This saved quiz has no questions")
+        question_count = min(question_count, set_size)
+        # The set decides the material; ignore any mismatched client value.
+        req.material_id = set_row["material_id"]
 
     # Verify material ownership if material-based
     if req.material_id:
@@ -326,7 +403,7 @@ async def create_room(
     room_payload = {
         "id": room_id,
         "host_id": current_user.id,
-        "question_count": req.question_count,
+        "question_count": question_count,
         "time_per_question": req.time_per_question,
         "max_players": req.max_players,
     }
@@ -334,6 +411,8 @@ async def create_room(
         room_payload["topic"] = req.topic
     if req.material_id:
         room_payload["material_id"] = req.material_id
+    if req.study_set_id:
+        room_payload["study_set_id"] = req.study_set_id
     if material_title:
         room_payload["material_title"] = material_title
 

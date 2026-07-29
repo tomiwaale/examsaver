@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../practice/providers/saved_quizzes_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../../practice/widgets/generate_options_sheet.dart';
+import '../../practice/widgets/saved_quiz_card.dart';
 import '../../practice/widgets/process_material_sheet.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
@@ -378,6 +381,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                   ),
                 ],
               ),
+              _SavedQuizzesSection(materialId: material.id),
               const SizedBox(height: 24),
               GestureDetector(
                 onTap: () => context.push('/chat/${material.id}'),
@@ -478,12 +482,18 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
       return;
     }
 
-    final rows = await Supabase.instance.client
+    // Newest set wins — a material can hold many saved quizzes of one type.
+    final setRows = await Supabase.instance.client
         .from('study_sets')
         .select('id')
         .eq('material_id', material.id)
         .eq('type', setType)
-        .maybeSingle();
+        .order('created_at', ascending: false)
+        .limit(1);
+
+    final rows = (setRows as List).isEmpty
+        ? null
+        : Map<String, dynamic>.from((setRows).first as Map);
 
     if (rows == null) {
       if (context.mounted) {
@@ -525,6 +535,61 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     return '${diff.inDays}d ago';
+  }
+}
+
+// ── Saved quizzes for this material ───────────────────────────────────────────
+
+/// Every quiz generated from this material, so the user can redo any of them
+/// instead of paying for a fresh generation. Renders nothing until at least
+/// one quiz exists.
+class _SavedQuizzesSection extends ConsumerWidget {
+  final String materialId;
+  const _SavedQuizzesSection({required this.materialId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quizzes =
+        ref.watch(materialSavedQuizzesProvider(materialId)).valueOrNull;
+    if (quizzes == null || quizzes.isEmpty) return const SizedBox.shrink();
+
+    // Keep the page short — the library screen holds the full list.
+    const maxShown = 3;
+    final shown = quizzes.take(maxShown).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Saved Quizzes',
+                  style: AppTextStyles.headingMedium),
+            ),
+            if (quizzes.length > maxShown)
+              TextButton(
+                onPressed: () => context.push(AppRoutes.savedQuizzes),
+                child: Text('See all ${quizzes.length}',
+                    style: AppTextStyles.labelSmall
+                        .copyWith(color: AppColors.primary)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Redo any quiz you generated from this material.',
+          style:
+              AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 14),
+        for (final quiz in shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SavedQuizCard(quiz: quiz, showMaterialName: false),
+          ),
+      ],
+    );
   }
 }
 

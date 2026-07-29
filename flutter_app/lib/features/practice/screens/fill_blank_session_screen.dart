@@ -11,6 +11,8 @@ import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../materials/providers/mastery_provider.dart';
 import '../../achievements/providers/achievements_provider.dart';
+import '../providers/quiz_draft_provider.dart';
+import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -115,14 +117,102 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
   int _streakBefore = 0;
   late final List<bool> _questionCorrect;
 
+  /// Start of the current sitting. With [_elapsedBefore], gives the total
+  /// active time across paused chunks for the attempt history.
+  late DateTime _startedAt;
+
+  /// Active seconds accumulated in earlier sittings of a resumed attempt.
+  int _elapsedBefore = 0;
+
+  // Pause/resume: a draft checkpoint is written after every answer, so
+  // leaving mid-quiz keeps progress. Answering is gated until the draft
+  // lookup settles, so a slow read can't race the first answer.
+  bool _draftChecked = false;
+  QuizDraft? _pendingDraft;
+
   List<FillBlankItem> get _items => widget.sessionData.items;
   FillBlankItem get _item => _items[_index];
+  String? get _studySetId => widget.sessionData.studySetId;
 
   @override
   void initState() {
     super.initState();
     _questionCorrect = List.filled(_items.length, false);
+    _startedAt = DateTime.now();
     _fetchStreakBefore();
+    _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final setId = _studySetId;
+    if (setId == null) {
+      setState(() => _draftChecked = true);
+      return;
+    }
+    QuizDraft? draft;
+    try {
+      draft = await ref.read(quizDraftProvider(setId).future);
+    } catch (_) {
+      // Can't read drafts (offline, etc.) — run the quiz normally.
+    }
+    if (!mounted) return;
+    setState(() {
+      // A draft for a different question list (e.g. quiz regenerated) is
+      // unusable — discard rather than resuming into the wrong questions.
+      _pendingDraft = draft != null && draft.totalQuestions == _items.length
+          ? draft
+          : null;
+      _draftChecked = true;
+    });
+  }
+
+  void _resumeFromDraft() {
+    final draft = _pendingDraft!;
+    final saved = draft.fillBlankCorrect;
+    // Questions before the resume point are answered and graded; the resume
+    // point itself is always re-answered fresh.
+    final resumeIndex = draft.currentIndex.clamp(0, _items.length - 1);
+    for (var i = 0; i < _items.length; i++) {
+      _questionCorrect[i] = i < resumeIndex && i < saved.length && saved[i];
+    }
+    setState(() {
+      _index = resumeIndex;
+      _score = _questionCorrect.where((c) => c).length;
+      _answered = false;
+      _correct = false;
+      _ctrl.clear();
+      _elapsedBefore = draft.elapsedSeconds;
+      _startedAt = DateTime.now();
+      _pendingDraft = null;
+    });
+  }
+
+  void _startOver() {
+    final setId = _studySetId;
+    if (setId != null) deleteQuizDraft(setId);
+    setState(() {
+      _pendingDraft = null;
+      _startedAt = DateTime.now();
+    });
+  }
+
+  int get _elapsedSeconds =>
+      _elapsedBefore + DateTime.now().difference(_startedAt).inSeconds;
+
+  /// Fire-and-forget checkpoint so quitting now loses nothing.
+  void _checkpoint() {
+    final setId = _studySetId;
+    if (setId == null) return;
+    saveQuizDraft(
+      studySetId: setId,
+      setType: 'fill_blank',
+      // The just-graded question is done; resume lands on the next one
+      // (clamped: pausing after the final answer resumes on that question).
+      currentIndex: (_index + 1).clamp(0, _items.length - 1),
+      totalQuestions: _items.length,
+      state: {'correct': _questionCorrect},
+      elapsedSeconds: _elapsedSeconds,
+    );
   }
 
   Future<void> _fetchStreakBefore() async {
@@ -154,6 +244,7 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
       _correct = isCorrect;
       if (isCorrect) _score++;
     });
+    _checkpoint();
     isCorrect ? HapticService.answerCorrect() : HapticService.answerWrong();
   }
 
@@ -200,10 +291,17 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
                     'question_index': i,
                     'is_correct': _questionCorrect[i],
                   });
+          // Attempt is complete — the paused-progress draft is obsolete.
+          await deleteQuizDraft(studySetId);
+          ref.invalidate(quizDraftProvider(studySetId));
           await recordQuizResults(
             studySetId: studySetId,
             results: questionResults,
+            durationSeconds: _elapsedSeconds,
           );
+          // Score history just changed — refresh the saved-quizzes lists.
+          invalidateSavedQuizzes(ref, materialId: widget.params.materialId);
+          ref.invalidate(quizAttemptsProvider(studySetId));
         }
 
         final row = await Supabase.instance.client
@@ -242,6 +340,7 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
                 : ResultShareConfig(
                     setType: 'fill_blank',
                     materialId: widget.params.materialId,
+                    studySetId: widget.sessionData.studySetId,
                     materialTitle: widget.params.materialTitle,
                   ),
           );
@@ -252,6 +351,21 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
 
   @override
   Widget build(BuildContext context) {
+    // Hold the first question until the draft lookup settles, then offer to
+    // resume — this ordering means the choice can never race an answer.
+    if (!_draftChecked) {
+      return const SessionLoadingScaffold(message: 'Loading…');
+    }
+    final draft = _pendingDraft;
+    if (draft != null) {
+      return SessionResumeScaffold(
+        resumeQuestion: draft.currentIndex.clamp(0, _items.length - 1) + 1,
+        totalQuestions: _items.length,
+        onResume: _resumeFromDraft,
+        onStartOver: _startOver,
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(

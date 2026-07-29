@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
@@ -18,6 +19,10 @@ import '../providers/room_provider.dart';
 class RoomSetupScreen extends ConsumerStatefulWidget {
   final String? materialId;
   final String? materialTitle;
+
+  /// When set, the room serves this exact saved quiz — the backend skips the
+  /// question bank and Gemini entirely, so friends take the quiz being shared.
+  final String? studySetId;
   final String? initialInviteeId;
   final String? initialInviteeName;
 
@@ -25,6 +30,7 @@ class RoomSetupScreen extends ConsumerStatefulWidget {
     super.key,
     this.materialId,
     this.materialTitle,
+    this.studySetId,
     this.initialInviteeId,
     this.initialInviteeName,
   });
@@ -45,6 +51,18 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
   String? _selectedMaterialId;
   String? _selectedMaterialTitle;
 
+  /// Saved quiz this room is pinned to. Cleared if the host switches to a
+  /// different material or a topic — then it's a normal generated room.
+  String? _studySetId;
+
+  /// Question count of the pinned quiz. While pinned, the room uses exactly
+  /// this many questions (capped at [_roomMaxQuestions]) — challenging a
+  /// friend on a quiz means the whole quiz, not a slice of it.
+  int? _pinnedQuizSize;
+
+  /// Server-side ceiling on questions per room (see rooms.py validation).
+  static const _roomMaxQuestions = 20;
+
   static const _questionOptions = [3, 5, 10, 15];
   static const _timerOptions = [10, 15, 20, 30];
   static const _maxPlayerOptions = [2, 4, 6, 8, 10, 20];
@@ -55,6 +73,8 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
     _selectedMaterialId = widget.materialId;
     _selectedMaterialTitle = widget.materialTitle;
     _useMaterial = widget.materialId != null;
+    _studySetId = widget.studySetId;
+    if (_studySetId != null) _fetchPinnedQuizSize();
 
     final initialInviteeId = widget.initialInviteeId?.trim();
     if (initialInviteeId != null && initialInviteeId.isNotEmpty) {
@@ -70,6 +90,34 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
   void dispose() {
     _topicCtrl.dispose();
     super.dispose();
+  }
+
+  /// Locks the question count to the pinned quiz's size, so the challenge is
+  /// the exact quiz the host took. On any failure the pin still works —
+  /// the backend caps the count at the set size — we just can't lock the UI.
+  Future<void> _fetchPinnedQuizSize() async {
+    try {
+      final row = await Supabase.instance.client
+          .from('study_sets')
+          .select('question_count')
+          .eq('id', _studySetId!)
+          .maybeSingle();
+      final size = (row?['question_count'] as num?)?.toInt() ?? 0;
+      if (!mounted || size <= 0 || _studySetId == null) return;
+      setState(() => _pinnedQuizSize = size);
+    } catch (_) {}
+  }
+
+  /// The count the room is created with: the pinned quiz's full size when
+  /// pinned (capped at the room limit), otherwise the host's chip choice.
+  int get _effectiveQuestionCount =>
+      _useMaterial && _studySetId != null && _pinnedQuizSize != null
+          ? _pinnedQuizSize!.clamp(1, _roomMaxQuestions)
+          : _questionCount;
+
+  void _unpinQuiz() {
+    _studySetId = null;
+    _pinnedQuizSize = null;
   }
 
   int get _minimumPlayers => (_selectedInvitees.length + 1).clamp(2, 20);
@@ -117,6 +165,9 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
     if (!mounted || material == null) return;
     setState(() {
       _useMaterial = true;
+      // Picking a different material unpins the saved quiz — the room goes
+      // back to generated questions for the new material.
+      if (material.id != _selectedMaterialId) _unpinQuiz();
       _selectedMaterialId = material.id;
       _selectedMaterialTitle = material.title;
     });
@@ -151,7 +202,8 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
             topic: _useMaterial ? null : topic,
             materialId: _useMaterial ? _selectedMaterialId : null,
             materialTitle: _useMaterial ? _selectedMaterialTitle : null,
-            questionCount: _questionCount,
+            studySetId: _useMaterial ? _studySetId : null,
+            questionCount: _effectiveQuestionCount,
             timePerQuestion: _timePerQuestion,
             maxPlayers: _maxPlayers,
           );
@@ -315,6 +367,23 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
                 readyCount: readyMaterials.length,
                 onChoose: () => _pickMaterial(readyMaterials),
               ),
+              if (_studySetId != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.push_pin_rounded,
+                        size: 14, color: AppColors.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Friends will get the exact questions from your saved quiz.',
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
             const SizedBox(height: 28),
             const _SectionLabel('Challenge settings'),
@@ -325,12 +394,35 @@ class _RoomSetupScreenState extends ConsumerState<RoomSetupScreen> {
                 children: [
                   const _MiniLabel('Number of questions'),
                   const SizedBox(height: 10),
-                  _ChipRow(
-                    options: _questionOptions,
-                    selected: _questionCount,
-                    onSelect: (value) => setState(() => _questionCount = value),
-                    label: (value) => '$value',
-                  ),
+                  // Pinned to a saved quiz: the challenge is the exact quiz
+                  // the host took, so the count isn't a choice — it's the
+                  // quiz's own size (capped at the room limit).
+                  if (_useMaterial && _pinnedQuizSize != null)
+                    Row(
+                      children: [
+                        const Icon(Icons.lock_rounded,
+                            size: 14, color: AppColors.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _pinnedQuizSize! > _roomMaxQuestions
+                                ? 'First $_roomMaxQuestions of your '
+                                    '$_pinnedQuizSize questions (room limit)'
+                                : 'All $_effectiveQuestionCount questions from your quiz',
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.textPrimary),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    _ChipRow(
+                      options: _questionOptions,
+                      selected: _questionCount,
+                      onSelect: (value) =>
+                          setState(() => _questionCount = value),
+                      label: (value) => '$value',
+                    ),
                   const SizedBox(height: 18),
                   const _MiniLabel('Time per question'),
                   const SizedBox(height: 10),

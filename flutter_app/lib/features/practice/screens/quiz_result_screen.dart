@@ -11,6 +11,9 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
+import '../providers/study_set_provider.dart';
+import 'fill_blank_session_screen.dart';
+import 'mcq_session_screen.dart';
 
 // ── Data models ───────────────────────────────────────────────────────────────
 
@@ -714,6 +717,35 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  /// A saved quiz can be taken again immediately — same questions, fresh
+  /// answers, recorded as a new attempt. Flashcards are excluded: their decks
+  /// are scheduled by SM-2 rather than replayed.
+  bool get _canRetake {
+    final config = widget.shareConfig;
+    return config != null &&
+        config.studySetId != null &&
+        widget._type != _QuizType.flashcard;
+  }
+
+  void _retake(BuildContext context) {
+    final config = widget.shareConfig!;
+    final params = GenerateParams(
+      materialId: config.materialId,
+      studySetId: config.studySetId,
+      materialTitle: config.materialTitle,
+    );
+
+    // Replaces the result screen, so "Done" after the retake returns to
+    // wherever the first attempt was launched from.
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => widget._type == _QuizType.mcq
+            ? McqSessionScreen(params: params)
+            : FillBlankSessionScreen(params: params),
+      ),
+    );
+  }
+
   Widget _buildActions(BuildContext context) {
     final config = widget.shareConfig;
 
@@ -739,9 +771,17 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
             ),
             const SizedBox(height: 14),
           ],
+          if (_canRetake) ...[
+            ExamSaverButton(
+              label: 'Retake this quiz',
+              variant: ExamSaverButtonVariant.primary,
+              onTap: () => _retake(context),
+            ),
+            const SizedBox(height: 10),
+          ],
           ExamSaverButton(
             label: 'Done',
-            variant: config != null
+            variant: config != null || _canRetake
                 ? ExamSaverButtonVariant.outline
                 : ExamSaverButtonVariant.primary,
             onTap: () => Navigator.of(context).pop(),
@@ -759,10 +799,14 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
     final config = widget.shareConfig;
     if (config == null) return;
 
+    // Pin MCQ challenges to the quiz just taken so friends face the exact
+    // same questions rather than a regeneration from the material.
+    final pinSet = config.setType == 'mcq' && config.studySetId != null;
     context.push(
       '/room/setup'
       '?materialId=${config.materialId}'
-      '&materialTitle=${Uri.encodeComponent(config.materialTitle ?? '')}',
+      '&materialTitle=${Uri.encodeComponent(config.materialTitle ?? '')}'
+      '${pinSet ? '&studySetId=${config.studySetId}' : ''}',
     );
   }
 
@@ -800,13 +844,16 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
 
   Future<String?> _resolveStudySetId(ResultShareConfig config) async {
     if (config.materialId.isEmpty) return null;
-    final row = await Supabase.instance.client
+    // Newest set wins — a material can hold many saved quizzes of one type.
+    final rows = await Supabase.instance.client
         .from('study_sets')
         .select('id')
         .eq('material_id', config.materialId)
         .eq('type', config.setType)
-        .maybeSingle();
-    return row == null ? null : row['id'] as String;
+        .order('created_at', ascending: false)
+        .limit(1);
+    final list = rows as List;
+    return list.isEmpty ? null : (list.first as Map)['id'] as String;
   }
 }
 

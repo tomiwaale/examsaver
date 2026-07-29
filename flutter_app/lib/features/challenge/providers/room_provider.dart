@@ -79,6 +79,7 @@ class RoomNotifier extends StateNotifier<RoomState> {
     String? topic,
     String? materialId,
     String? materialTitle,
+    String? studySetId,
     required int questionCount,
     required int timePerQuestion,
     required int maxPlayers,
@@ -93,6 +94,9 @@ class RoomNotifier extends StateNotifier<RoomState> {
           'topic': topic,
           'material_id': materialId,
           'material_title': materialTitle,
+          // Pins the room to a saved quiz — the backend then serves those
+          // exact questions instead of drawing from the bank or generating.
+          'study_set_id': studySetId,
           'question_count': questionCount,
           'time_per_question': timePerQuestion,
           'max_players': maxPlayers,

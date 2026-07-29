@@ -11,6 +11,8 @@ import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../materials/providers/mastery_provider.dart';
 import '../../achievements/providers/achievements_provider.dart';
+import '../providers/quiz_draft_provider.dart';
+import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -121,13 +123,111 @@ class _McqSessionState extends ConsumerState<_McqSession> {
   late final List<int?> _userAnswers;
   int _streakBefore = 0;
 
+  /// Start of the current sitting. With [_elapsedBefore], gives the total
+  /// active time across paused chunks for the attempt history.
+  late DateTime _startedAt;
+
+  /// Active seconds accumulated in earlier sittings of a resumed attempt.
+  int _elapsedBefore = 0;
+
+  // Pause/resume: a draft checkpoint is written after every answer, so
+  // leaving mid-quiz keeps progress. Answering is gated until the draft
+  // lookup settles, so a slow read can't race the first answer.
+  bool _draftChecked = false;
+  QuizDraft? _pendingDraft;
+
   List<McqQuestion> get _questions => widget.session.questions;
+  String? get _studySetId => widget.session.studySetId;
 
   @override
   void initState() {
     super.initState();
     _userAnswers = List.filled(_questions.length, null);
+    _startedAt = DateTime.now();
     _fetchStreakBefore();
+    _loadDraft();
+  }
+
+  Future<void> _loadDraft() async {
+    final setId = _studySetId;
+    if (setId == null) {
+      setState(() => _draftChecked = true);
+      return;
+    }
+    QuizDraft? draft;
+    try {
+      draft = await ref.read(quizDraftProvider(setId).future);
+    } catch (_) {
+      // Can't read drafts (offline, etc.) — run the quiz normally.
+    }
+    if (!mounted) return;
+    setState(() {
+      // A draft for a different question list (e.g. quiz regenerated) is
+      // unusable — discard rather than resuming into the wrong questions.
+      _pendingDraft =
+          draft != null && draft.totalQuestions == _questions.length
+              ? draft
+              : null;
+      _draftChecked = true;
+    });
+  }
+
+  void _resumeFromDraft() {
+    final draft = _pendingDraft!;
+    final saved = draft.mcqAnswers;
+    for (var i = 0; i < _questions.length; i++) {
+      _userAnswers[i] = i < saved.length ? saved[i] : null;
+    }
+    var score = 0;
+    for (var i = 0; i < _questions.length; i++) {
+      if (_userAnswers[i] == _questions[i].correctIndex) score++;
+    }
+    final firstUnanswered = _userAnswers.indexOf(null);
+    setState(() {
+      _score = score;
+      if (firstUnanswered == -1) {
+        // Paused after answering the last question: show it answered so
+        // "Next" finishes the quiz.
+        _qIndex = _questions.length - 1;
+        _selectedOption = _userAnswers[_qIndex];
+        _answered = true;
+      } else {
+        _qIndex = firstUnanswered;
+        _selectedOption = null;
+        _answered = false;
+      }
+      _elapsedBefore = draft.elapsedSeconds;
+      _startedAt = DateTime.now();
+      _pendingDraft = null;
+    });
+  }
+
+  void _startOver() {
+    final setId = _studySetId;
+    if (setId != null) deleteQuizDraft(setId);
+    setState(() {
+      _pendingDraft = null;
+      _startedAt = DateTime.now();
+    });
+  }
+
+  int get _elapsedSeconds =>
+      _elapsedBefore + DateTime.now().difference(_startedAt).inSeconds;
+
+  /// Fire-and-forget checkpoint so quitting now loses nothing.
+  void _checkpoint() {
+    final setId = _studySetId;
+    if (setId == null) return;
+    final firstUnanswered = _userAnswers.indexOf(null);
+    saveQuizDraft(
+      studySetId: setId,
+      setType: 'mcq',
+      currentIndex:
+          firstUnanswered == -1 ? _questions.length - 1 : firstUnanswered,
+      totalQuestions: _questions.length,
+      state: {'answers': _userAnswers},
+      elapsedSeconds: _elapsedSeconds,
+    );
   }
 
   Future<void> _fetchStreakBefore() async {
@@ -154,6 +254,7 @@ class _McqSessionState extends ConsumerState<_McqSession> {
       _userAnswers[_qIndex] = index;
       if (correct) _score++;
     });
+    _checkpoint();
     correct ? HapticService.answerCorrect() : HapticService.answerWrong();
   }
 
@@ -211,10 +312,17 @@ class _McqSessionState extends ConsumerState<_McqSession> {
                     'question_index': i,
                     'is_correct': _userAnswers[i] == _questions[i].correctIndex,
                   });
+          // Attempt is complete — the paused-progress draft is obsolete.
+          await deleteQuizDraft(studySetId);
+          ref.invalidate(quizDraftProvider(studySetId));
           await recordQuizResults(
             studySetId: studySetId,
             results: questionResults,
+            durationSeconds: _elapsedSeconds,
           );
+          // Score history just changed — refresh the saved-quizzes lists.
+          invalidateSavedQuizzes(ref, materialId: widget.params.materialId);
+          ref.invalidate(quizAttemptsProvider(studySetId));
         }
 
         final row = await Supabase.instance.client
@@ -254,6 +362,7 @@ class _McqSessionState extends ConsumerState<_McqSession> {
                 : ResultShareConfig(
                     setType: 'mcq',
                     materialId: widget.params.materialId,
+                    studySetId: widget.session.studySetId,
                     materialTitle: widget.params.materialTitle,
                   ),
           );
@@ -264,6 +373,21 @@ class _McqSessionState extends ConsumerState<_McqSession> {
 
   @override
   Widget build(BuildContext context) {
+    // Hold the first question until the draft lookup settles, then offer to
+    // resume — this ordering means the choice can never race an answer.
+    if (!_draftChecked) {
+      return const SessionLoadingScaffold(message: 'Loading…');
+    }
+    final draft = _pendingDraft;
+    if (draft != null) {
+      return SessionResumeScaffold(
+        resumeQuestion: draft.currentIndex + 1,
+        totalQuestions: _questions.length,
+        onResume: _resumeFromDraft,
+        onStartOver: _startOver,
+      );
+    }
+
     final progress = (_qIndex + 1) / _questions.length;
 
     return Scaffold(

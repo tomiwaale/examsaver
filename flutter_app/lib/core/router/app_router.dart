@@ -26,6 +26,7 @@ import '../../features/challenge/screens/room_lobby_screen.dart';
 import '../../features/challenge/screens/room_live_screen.dart';
 import '../../features/challenge/screens/room_results_screen.dart';
 import '../../features/practice/screens/practice_screen.dart';
+import '../../features/practice/screens/saved_quizzes_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
 import '../../features/practice/screens/fill_blank_session_screen.dart';
@@ -149,6 +150,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.practice,
             builder: (context, state) => const PracticeScreen(),
             routes: [
+              GoRoute(
+                path: 'saved',
+                builder: (context, state) => const SavedQuizzesScreen(),
+              ),
               GoRoute(
                 path: 'flashcards/:setId',
                 builder: (context, state) => FlashcardSessionScreen(
@@ -300,6 +305,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.roomSetup,
         builder: (context, state) => RoomSetupScreen(
           materialId: state.uri.queryParameters['materialId'],
+          studySetId: state.uri.queryParameters['studySetId'],
           materialTitle: state.uri.queryParameters['materialTitle'] != null
               ? Uri.decodeComponent(state.uri.queryParameters['materialTitle']!)
               : null,
@@ -358,6 +364,7 @@ class AppRoutes {
   static const home = '/home';
   static const materials = '/materials';
   static const practice = '/practice';
+  static const savedQuizzes = '/practice/saved';
   static const social = '/social';
   static const profile = '/profile';
   static const analytics = '/profile/analytics';

@@ -325,11 +325,36 @@ Future<FlashcardReviewResult> reviewFlashcard({
 Future<void> recordQuizResults({
   required String studySetId,
   required List<Map<String, dynamic>> results,
+  int? durationSeconds,
 }) async {
   await _post('/quiz/results', {
     'study_set_id': studySetId,
     'results': results,
+    if (durationSeconds != null) 'duration_seconds': durationSeconds,
   });
+}
+
+/// Newest study set of [type] for a material, or null if none exists yet.
+///
+/// A material can now hold many sets of the same type — every generated quiz
+/// is kept so the user can redo it — so this must never use `.maybeSingle()`,
+/// which errors as soon as a second row exists.
+Future<Map<String, dynamic>?> _latestSet(
+  String materialId,
+  String type, {
+  String columns = 'id, items',
+}) async {
+  final rows = await Supabase.instance.client
+      .from('study_sets')
+      .select(columns)
+      .eq('material_id', materialId)
+      .eq('type', type)
+      .eq('is_archived', false)
+      .order('created_at', ascending: false)
+      .limit(1);
+
+  final list = rows as List;
+  return list.isEmpty ? null : Map<String, dynamic>.from(list.first as Map);
 }
 
 // ── Study set status (which modes have cached content) ───────────────────────
@@ -364,7 +389,8 @@ final studySetStatusProvider = FutureProvider.autoDispose
   final rows = await Supabase.instance.client
       .from('study_sets')
       .select('type')
-      .eq('material_id', materialId);
+      .eq('material_id', materialId)
+      .eq('is_archived', false);
   final types = (rows as List).map((r) => r['type'] as String).toSet();
   return StudySetStatus(
     hasMcq: types.contains('mcq'),
@@ -427,12 +453,7 @@ final flashcardSessionProvider =
           .eq('id', params.studySetId!)
           .maybeSingle()
       : useCache
-          ? await Supabase.instance.client
-              .from('study_sets')
-              .select('id, items')
-              .eq('material_id', materialId)
-              .eq('type', 'flashcard')
-              .maybeSingle()
+          ? await _latestSet(materialId, 'flashcard')
           : null;
 
   if (existing != null) {
@@ -544,7 +565,8 @@ final mcqProvider = FutureProvider.family<McqSession, GenerateParams>(
         .eq('id', params.studySetId!)
         .maybeSingle();
     if (existing == null) {
-      throw Exception('Shared MCQ set not found.');
+      // Reached for both shared sets and saved-quiz redos.
+      throw Exception('This quiz is no longer available.');
     }
     return McqSession(
       studySetId: params.studySetId,
@@ -557,14 +579,9 @@ final mcqProvider = FutureProvider.family<McqSession, GenerateParams>(
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  final existing = useCache
-      ? await Supabase.instance.client
-          .from('study_sets')
-          .select('id, items')
-          .eq('material_id', params.materialId)
-          .eq('type', 'mcq')
-          .maybeSingle()
-      : null;
+  // The newest saved quiz, so reopening Practice doesn't burn an AI call.
+  // Older quizzes stay reachable from the saved-quizzes library.
+  final existing = useCache ? await _latestSet(params.materialId, 'mcq') : null;
 
   if (existing != null) {
     return McqSession(
@@ -601,7 +618,8 @@ final fillBlankProvider =
         .eq('id', params.studySetId!)
         .maybeSingle();
     if (existing == null) {
-      throw Exception('Shared fill-in-the-blank set not found.');
+      // Reached for both shared sets and saved-quiz redos.
+      throw Exception('This quiz is no longer available.');
     }
     return FillBlankSessionData(
       studySetId: params.studySetId,
@@ -615,14 +633,8 @@ final fillBlankProvider =
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  final existing = useCache
-      ? await Supabase.instance.client
-          .from('study_sets')
-          .select('id, items')
-          .eq('material_id', params.materialId)
-          .eq('type', 'fill_blank')
-          .maybeSingle()
-      : null;
+  final existing =
+      useCache ? await _latestSet(params.materialId, 'fill_blank') : null;
 
   if (existing != null) {
     return FillBlankSessionData(
@@ -666,12 +678,7 @@ final summaryProvider =
     );
   }
 
-  final existing = await Supabase.instance.client
-      .from('study_sets')
-      .select('id, items')
-      .eq('material_id', params.materialId)
-      .eq('type', 'summary')
-      .maybeSingle();
+  final existing = await _latestSet(params.materialId, 'summary');
 
   if (existing != null) {
     return SummaryContent(

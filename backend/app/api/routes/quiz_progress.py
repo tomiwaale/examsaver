@@ -15,6 +15,7 @@ alongside it.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,6 +27,7 @@ from app.core.config import settings
 from app.services.spaced_repetition import compute_sm2
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class QuizQuestionResult(BaseModel):
@@ -36,6 +38,8 @@ class QuizQuestionResult(BaseModel):
 class QuizResultsRequest(BaseModel):
     study_set_id: str
     results: list[QuizQuestionResult]
+    # Wall-clock length of the run, used for the attempt history timeline.
+    duration_seconds: int | None = Field(default=None, ge=0)
 
 
 @router.post("/results")
@@ -89,7 +93,38 @@ async def record_quiz_results(
         rows, on_conflict="user_id,study_set_id,question_index"
     ).execute()
 
-    return {"ok": True, "updated": len(rows)}
+    attempt = await _record_attempt(sb, req, current_user.id)
+
+    return {"ok": True, "updated": len(rows), "attempt": attempt}
+
+
+async def _record_attempt(
+    sb, req: QuizResultsRequest, user_id: str
+) -> dict[str, Any] | None:
+    """Append this run to the quiz's attempt history.
+
+    Best-effort: a failure here must not lose the mastery/SM-2 update the
+    caller already committed, so the session still reports success.
+    """
+    correct_count = sum(1 for r in req.results if r.is_correct)
+    try:
+        result = await sb.rpc("record_quiz_attempt", {
+            "p_user_id": user_id,
+            "p_study_set_id": req.study_set_id,
+            "p_total_questions": len(req.results),
+            "p_correct_count": correct_count,
+            "p_duration_seconds": req.duration_seconds,
+            "p_answers": [
+                {"question_index": r.question_index, "is_correct": r.is_correct}
+                for r in req.results
+            ],
+        }).execute()
+        return getattr(result, "data", None)
+    except Exception:
+        logger.exception(
+            "Failed to record quiz attempt for study_set_id=%s", req.study_set_id
+        )
+        return None
 
 
 async def _verify_owned_quiz_set(sb, study_set_id: str, user_id: str) -> None:
