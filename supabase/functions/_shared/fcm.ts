@@ -186,6 +186,13 @@ export async function sendPushToToken(
               },
             },
           },
+          webpush: {
+            fcm_options: {
+              link: payload.data?.route?.startsWith("/")
+                ? `https://app.examsaverapp.com${payload.data.route}`
+                : "https://app.examsaverapp.com",
+            },
+          },
         },
       }),
     },

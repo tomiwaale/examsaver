@@ -1,28 +1,162 @@
-// Web stub for NotificationService.
-// All methods are no-ops — push notifications and local alerts are
-// not available in the browser. The public API surface matches
-// notification_service_native.dart so callers compile on all platforms.
+// Web implementation of NotificationService.
+//
+// Uses FCM web push (firebase_messaging) so browser users get challenge /
+// room-invite notifications. Local scheduled notifications (daily reminders,
+// streak alerts) are not available in the browser and remain no-ops; immediate
+// "show" calls fall back to an in-app banner.
 
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../theme/app_colors.dart';
+import 'invite_dialog.dart';
 
 class NotificationService {
   NotificationService._();
 
   static final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   static final navigatorKey = GlobalKey<NavigatorState>();
+  static void Function(String route)? _routeHandler;
+  static String? _pendingRoute;
 
-  static Future<void> init() async {}
+  static bool get _firebaseReady => Firebase.apps.isNotEmpty;
 
-  static void bindRouteHandler(void Function(String route) handler) {}
+  // ── Initialise ─────────────────────────────────────────────────────────────
 
-  static Future<bool> requestPermission() async => false;
+  static Future<void> init() async {
+    if (!_firebaseReady) return;
+
+    // Foreground pushes: the browser won't show a system notification while
+    // the tab is focused, so surface them as in-app banners instead.
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      final notification = message.notification;
+      if (notification == null) return;
+
+      final type = message.data['type'] as String?;
+      final route = message.data['route'] as String?;
+
+      showInAppBanner(
+        title: notification.title ?? '',
+        body: notification.body ?? '',
+        route: route,
+        actionLabel: type == 'new_follower' ? 'Follow back' : 'Open',
+        icon: type == 'new_follower'
+            ? Icons.person_add_rounded
+            : Icons.notifications_rounded,
+      );
+    });
+
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      _dispatchRoute(message.data['route'] as String?);
+    });
+  }
+
+  static void bindRouteHandler(void Function(String route) handler) {
+    _routeHandler = handler;
+    if (_pendingRoute != null) {
+      final route = _pendingRoute!;
+      _pendingRoute = null;
+      handler(route);
+    }
+  }
+
+  // ── Permission + token ─────────────────────────────────────────────────────
+
+  static Future<bool> requestPermission() async {
+    if (!_firebaseReady) return false;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      final granted =
+          settings.authorizationStatus == AuthorizationStatus.authorized;
+      debugPrint('[Notifications] Web permission granted: $granted');
+      return granted;
+    } catch (e) {
+      debugPrint('[Notifications] Web permission request failed: $e');
+      return false;
+    }
+  }
+
+  static Future<String?> registerToken() async {
+    if (!_firebaseReady) return null;
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null) return null;
+
+      await _persistToken(token);
+      debugPrint('[FCM] Web token registered: ${token.substring(0, 20)}...');
+      return token;
+    } catch (e) {
+      debugPrint('[FCM] Web token registration failed: $e');
+      return null;
+    }
+  }
+
+  static Future<void> _persistToken(String token) async {
+    if (token.isEmpty) return;
+
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    await Supabase.instance.client.from('device_tokens').upsert({
+      'user_id': userId,
+      'token': token,
+      'platform': 'web',
+      'updated_at': DateTime.now().toIso8601String(),
+    }, onConflict: 'user_id, token');
+  }
+
+  static Future<void> syncTokenForCurrentUser() async {
+    try {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      await registerToken();
+    } catch (e) {
+      debugPrint('[FCM] Web token sync failed: $e');
+    }
+  }
+
+  static Future<void> removeToken() async {
+    if (!_firebaseReady) return;
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null) return;
+
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+
+      await Supabase.instance.client
+          .from('device_tokens')
+          .delete()
+          .eq('user_id', userId)
+          .eq('token', token);
+
+      await FirebaseMessaging.instance.deleteToken();
+      debugPrint('[FCM] Web token removed');
+    } catch (e) {
+      debugPrint('[FCM] Web token removal failed: $e');
+    }
+  }
+
+  // ── Immediate notifications → in-app banner ────────────────────────────────
 
   static Future<void> show({
     required int id,
     required String title,
     required String body,
     String? payload,
-  }) async {}
+  }) async {
+    showInAppBanner(title: title, body: body, route: payload);
+  }
+
+  // ── Scheduled local notifications — unavailable in the browser ─────────────
 
   static Future<void> scheduleDailyReminder({
     required String time,
@@ -53,30 +187,77 @@ class NotificationService {
     String? materialTitle,
   }) async {}
 
-  static Future<String?> registerToken() async => null;
-
-  static Future<void> syncTokenForCurrentUser() async {}
+  // ── In-app UI ──────────────────────────────────────────────────────────────
 
   static void showInAppBanner({
     required String title,
     required String body,
     String? route,
-    IconData icon = Icons.notifications_rounded,
-    Color? color,
+    String actionLabel = 'Open',
+    IconData? icon,
   }) {
     final messenger = scaffoldMessengerKey.currentState;
     if (messenger == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('$title — $body'),
-        duration: const Duration(seconds: 4),
-      ),
-    );
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          duration: const Duration(seconds: 6),
+          backgroundColor: AppColors.textPrimary,
+          content: Row(
+            children: [
+              if (icon != null) ...[
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: AppColors.warning, size: 22),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: route == null || route.isEmpty
+              ? null
+              : SnackBarAction(
+                  label: actionLabel,
+                  onPressed: () => _dispatchRoute(route),
+                ),
+        ),
+      );
   }
 
-  static Future<void> removeToken() async {}
-
-  static void navigate(String route) {}
+  static void navigate(String route) => _dispatchRoute(route);
 
   static void showInviteDialog({
     required String title,
@@ -86,5 +267,34 @@ class NotificationService {
     required VoidCallback onAccept,
     Future<void> Function()? onDecline,
     IconData icon = Icons.bolt_rounded,
-  }) {}
+  }) {
+    final context = navigatorKey.currentContext;
+    if (context == null) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => InviteDialog(
+        title: title,
+        body: body,
+        acceptLabel: acceptLabel,
+        declineLabel: declineLabel,
+        onAccept: onAccept,
+        onDecline: onDecline,
+        icon: icon,
+      ),
+    );
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  static void _dispatchRoute(String? route) {
+    if (route == null || route.isEmpty) return;
+    final normalised = route.startsWith('/') ? route : '/$route';
+    final handler = _routeHandler;
+    if (handler == null) {
+      _pendingRoute = normalised;
+      return;
+    }
+    handler(normalised);
+  }
 }

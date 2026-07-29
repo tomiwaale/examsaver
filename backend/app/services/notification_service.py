@@ -60,6 +60,15 @@ def _get_fcm_app():
     return messaging
 
 
+WEB_APP_BASE_URL = "https://app.examsaverapp.com"
+
+
+def _web_link(data: Optional[dict[str, str]]) -> str:
+    """URL opened when a web-push notification is clicked."""
+    route = (data or {}).get("route", "")
+    return f"{WEB_APP_BASE_URL}{route}" if route.startswith("/") else WEB_APP_BASE_URL
+
+
 # ── Public helpers ────────────────────────────────────────────────────────────
 
 async def send_notification(
@@ -90,6 +99,9 @@ async def send_notification(
                 payload=messaging.APNSPayload(
                     aps=messaging.Aps(sound="default"),
                 ),
+            ),
+            webpush=messaging.WebpushConfig(
+                fcm_options=messaging.WebpushFCMOptions(link=_web_link(data)),
             ),
         )
         response = await asyncio.get_event_loop().run_in_executor(
@@ -127,6 +139,9 @@ async def send_multicast(
                 payload=messaging.APNSPayload(
                     aps=messaging.Aps(sound="default"),
                 ),
+            ),
+            webpush=messaging.WebpushConfig(
+                fcm_options=messaging.WebpushFCMOptions(link=_web_link(data)),
             ),
         )
         response = await asyncio.get_event_loop().run_in_executor(

@@ -13,13 +13,20 @@ import 'core/theme/app_theme.dart';
 import 'features/billing/providers/subscription_provider.dart';
 import 'features/challenge/providers/challenge_provider.dart';
 import 'features/challenge/providers/room_invites_provider.dart';
+import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ── Firebase (mobile/desktop only — not needed for web) ───────────────────
-  if (!kIsWeb) {
-    await Firebase.initializeApp();
+  // ── Firebase ──────────────────────────────────────────────────────────────
+  try {
+    if (kIsWeb) {
+      await Firebase.initializeApp(options: kFirebaseWebOptions);
+    } else {
+      await Firebase.initializeApp();
+    }
+  } catch (e) {
+    debugPrint('[ExamSaver] Firebase init failed: $e');
   }
 
   // ── Supabase ──────────────────────────────────────────────────────────────
