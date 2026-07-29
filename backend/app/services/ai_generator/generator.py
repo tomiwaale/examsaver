@@ -155,9 +155,43 @@ async def generate_mcqs(
             topic_rule=_TOPIC_TAG_RULE,
         )
         raw, _tokens = await _chat(prompt, "generate_mcqs", material_id, user_id=user_id)
-        return json.loads(raw)["questions"]
+        return _shuffle_mcq_options(json.loads(raw)["questions"])
 
     return await _generate_batched(text, count, batch, lambda q: _dedupe_key(q.get("question")))
+
+
+# Leading "A. " / "b) " style letter tags the model bakes into option text.
+# They're stripped so the stored option is position-independent — the UI adds
+# its own letter badges from the option's index.
+_OPTION_PREFIX_RE = re.compile(r"^\s*[A-Ha-h][.)]\s+")
+
+
+def _shuffle_mcq_options(questions: list) -> list:
+    """Shuffle each question's options and remap correct_index to match.
+
+    The model overwhelmingly parks the correct answer at index 0 (the prompt's
+    JSON example shows `"correct_index": 0`, and LLMs list the right answer
+    first anyway), so without this pass most answers are option A — memorise
+    "always pick A" and you ace any quiz. Runs at the parse choke points, so
+    saved quizzes, the shared question bank, room fallbacks, and topic
+    challenges all get unbiased answer positions.
+    """
+    for q in questions:
+        options = q.get("options")
+        correct = q.get("correct_index")
+        if (
+            not isinstance(options, list)
+            or len(options) < 2
+            or not isinstance(correct, int)
+            or not 0 <= correct < len(options)
+        ):
+            continue
+        stripped = [_OPTION_PREFIX_RE.sub("", str(o)) for o in options]
+        order = list(range(len(options)))
+        random.shuffle(order)
+        q["options"] = [stripped[j] for j in order]
+        q["correct_index"] = order.index(correct)
+    return questions
 
 
 async def generate_flashcards(
@@ -506,7 +540,7 @@ Make questions clear, factual, and educational. Vary difficulty slightly across 
     raw, _tokens = await _chat(
         prompt, "challenge_topic_mcq", temperature=0.7, user_id=user_id
     )
-    return json.loads(raw).get("questions", [])
+    return _shuffle_mcq_options(json.loads(raw).get("questions", []))
 
 
 def _difficulty_rule(difficulty: Difficulty, kind: str) -> str:

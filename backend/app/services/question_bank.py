@@ -21,6 +21,7 @@ import re
 from typing import Any, Optional
 
 from app.core.config import settings
+from app.services.ai_generator.generator import _shuffle_mcq_options
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +166,11 @@ def draw_mcqs(
         ).execute()
 
         rows = result.data or []
-        return [
+        # Re-shuffle option order on every draw: rows banked before the
+        # generator started shuffling carry a heavy correct-answer-is-A bias,
+        # and re-rolling positions per draw also stops repeat players from
+        # remembering answers by position.
+        return _shuffle_mcq_options([
             {
                 "question": row["question"],
                 "options": row["options"],
@@ -175,7 +180,7 @@ def draw_mcqs(
             }
             for row in rows
             if _valid(row)
-        ]
+        ])
 
     except Exception as exc:
         logger.warning("Question bank draw failed: %s", exc)
