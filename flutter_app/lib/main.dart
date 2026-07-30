@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -76,11 +78,14 @@ class _AppWithLifecycle extends ConsumerStatefulWidget {
 
 class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     with WidgetsBindingObserver {
+  Timer? _heartbeatTimer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     EngagementService.startSession();
+    _startHeartbeat();
     // Eagerly instantiate the subscription notifier so the user's plan loads on
     // cold start. It's a lazy StateNotifierProvider whose constructor kicks off
     // the initial fetch (and listens for login) — without this read nothing
@@ -93,6 +98,7 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     EngagementService.endSession();
+    _stopHeartbeat();
     super.dispose();
   }
 
@@ -101,15 +107,39 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     switch (state) {
       case AppLifecycleState.resumed:
         EngagementService.startSession();
+        _startHeartbeat();
         ref.read(subscriptionProvider.notifier).fetchStatus();
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         EngagementService.endSession();
+        _stopHeartbeat();
         break;
       default:
         break;
     }
+  }
+
+  /// Marks the current user "online" now, then every 45s while foregrounded —
+  /// friends' Following tab and the admin dashboard read this via
+  /// profiles.last_seen_at.
+  void _startHeartbeat() {
+    _sendHeartbeat();
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer =
+        Timer.periodic(const Duration(seconds: 45), (_) => _sendHeartbeat());
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  void _sendHeartbeat() {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    Supabase.instance.client
+        .rpc('update_last_seen', params: {'p_user_id': user.id}).catchError((_) => null);
   }
 
   @override

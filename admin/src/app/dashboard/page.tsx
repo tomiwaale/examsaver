@@ -1,14 +1,20 @@
 import { createAdminClient } from "@/lib/supabase/server";
 import StatCard from "@/components/ui/StatCard";
-import { Users, FileText, Brain, DollarSign, Zap as ZapIcon } from "lucide-react";
+import { Users, FileText, Brain, DollarSign, Zap as ZapIcon, Radio } from "lucide-react";
 import { formatNumber, formatCurrency } from "@/lib/utils";
 import Badge from "@/components/ui/Badge";
+
+// Matches the 2-minute "online" window used by get_following_presence() in
+// supabase/migrations/062_friend_presence.sql, fed by the app's foreground
+// heartbeat (every ~45s).
+const ONLINE_WINDOW_MS = 2 * 60 * 1000;
 
 async function getDashboardStats() {
   const supabase = createAdminClient();
 
   const [
     { count: totalUsers },
+    { count: onlineNow },
     { count: totalMaterials },
     { count: totalStudySets },
     { data: aiStats },
@@ -16,6 +22,10 @@ async function getDashboardStats() {
     { data: recentMaterials },
   ] = await Promise.all([
     supabase.from("profiles").select("*", { count: "exact", head: true }),
+    supabase
+      .from("profiles")
+      .select("*", { count: "exact", head: true })
+      .gte("last_seen_at", new Date(Date.now() - ONLINE_WINDOW_MS).toISOString()),
     supabase.from("materials").select("*", { count: "exact", head: true }),
     supabase.from("study_sets").select("*", { count: "exact", head: true }),
     supabase
@@ -39,6 +49,7 @@ async function getDashboardStats() {
 
   return {
     totalUsers: totalUsers ?? 0,
+    onlineNow: onlineNow ?? 0,
     totalMaterials: totalMaterials ?? 0,
     totalStudySets: totalStudySets ?? 0,
     totalTokens,
@@ -61,7 +72,14 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-5">
+        <StatCard
+          title="Online Now"
+          value={formatNumber(stats.onlineNow)}
+          icon={Radio}
+          iconColor="text-emerald-600"
+          iconBg="bg-emerald-50"
+        />
         <StatCard
           title="Total Users"
           value={formatNumber(stats.totalUsers)}

@@ -102,13 +102,13 @@ class ContactSuggestionsNotifier
         withPhoto: false,
       );
 
-      // Collect and normalise all phone numbers (digits only).
+      // Collect and normalise all phone numbers (last 10 digits).
       final phones = <String>{};
       final emails = <String>{};
       for (final contact in contacts) {
         for (final phone in contact.phones) {
           final normalised = _normalise(phone.number);
-          if (normalised.length >= 7) phones.add(normalised);
+          if (normalised.length == 10) phones.add(normalised);
         }
         for (final email in contact.emails) {
           final address = email.address.trim().toLowerCase();
@@ -158,9 +158,13 @@ class ContactSuggestionsNotifier
     );
   }
 
-  /// Normalise a phone number to digits only.
-  static String _normalise(String raw) =>
-      raw.replaceAll(RegExp(r'[^\d]'), '');
+  /// Normalise a phone number to its last 10 digits (the national
+  /// significant number), matching profiles.phone_last10 so contacts saved
+  /// with or without a leading '+'/country code still match.
+  static String _normalise(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^\d]'), '');
+    return digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+  }
 }
 
 final contactSuggestionsProvider = StateNotifierProvider<
@@ -182,6 +186,36 @@ final followingUsersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
       .map((e) =>
           SuggestedUser.fromJson(Map<String, dynamic>.from(e['following'] as Map)))
       .toList();
+});
+
+// ── Following presence (who's online) ────────────────────────────────────────
+
+/// Maps followed-user id -> is currently online. Polls `get_following_presence`
+/// every 25s so the Following tab can show a live "online" indicator.
+final followingPresenceProvider = StreamProvider<Map<String, bool>>((ref) {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return const Stream.empty();
+
+  Future<Map<String, bool>> fetch() async {
+    final response = await Supabase.instance.client.rpc('get_following_presence');
+    return {
+      for (final e in response as List)
+        (e['user_id'] as String): (e['is_online'] as bool? ?? false),
+    };
+  }
+
+  Stream<Map<String, bool>> poll() async* {
+    while (true) {
+      try {
+        yield await fetch();
+      } catch (_) {
+        // Ignore transient errors — the tab just keeps showing the last state.
+      }
+      await Future.delayed(const Duration(seconds: 25));
+    }
+  }
+
+  return poll();
 });
 
 // ── Leaderboard ───────────────────────────────────────────────────────────────

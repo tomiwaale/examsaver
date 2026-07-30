@@ -214,6 +214,7 @@ class _FollowingTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(followingUsersProvider);
+    final presence = ref.watch(followingPresenceProvider).valueOrNull ?? const {};
 
     return RefreshIndicator(
       color: AppColors.primary,
@@ -262,15 +263,35 @@ class _FollowingTab extends ConsumerWidget {
                   ),
                   child: Row(
                     children: [
-                      CircleAvatar(
-                        radius: 24,
-                        backgroundColor:
-                            AppColors.primaryLight.withValues(alpha: 0.2),
-                        child: Text(
-                          u.displayName[0].toUpperCase(),
-                          style: AppTextStyles.headingSmall
-                              .copyWith(color: AppColors.primary),
-                        ),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor:
+                                AppColors.primaryLight.withValues(alpha: 0.2),
+                            child: Text(
+                              u.displayName[0].toUpperCase(),
+                              style: AppTextStyles.headingSmall
+                                  .copyWith(color: AppColors.primary),
+                            ),
+                          ),
+                          if (presence[u.id] == true)
+                            Positioned(
+                              bottom: -1,
+                              right: -1,
+                              child: Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: AppColors.success,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: AppColors.surface, width: 2),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(width: 14),
                       Expanded(
