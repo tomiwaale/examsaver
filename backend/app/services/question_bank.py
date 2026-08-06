@@ -145,13 +145,20 @@ def draw_mcqs(
     subject: Optional[str] = None,
     difficulty: Optional[str] = None,
     exclude_user_id: Optional[str] = None,
+    material_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """
     Pull up to `count` questions from the bank.
 
-    `exclude_user_id` drops questions that user contributed, so a room host is
-    never served questions they already practised. Returns [] when the bank
-    cannot satisfy the request — callers fall back to generation. Never raises.
+    `material_id`, when given, scopes the draw to that exact source document —
+    no subject/topic fallback and no `exclude_user_id`, so a material-backed
+    room can never be filled with another material's (or another user's)
+    questions. Without it, `topic`/`subject` do broad, pooled matching across
+    users and `exclude_user_id` drops that user's own contributions — the
+    correct behaviour only for topic-only rooms with no source document.
+
+    Returns [] when the bank cannot satisfy the request — callers fall back
+    to generation. Never raises.
     """
     try:
         result = _client().rpc(
@@ -162,6 +169,7 @@ def draw_mcqs(
                 "p_subject": subject,
                 "p_difficulty": difficulty,
                 "p_exclude_user": exclude_user_id,
+                "p_material_id": material_id,
             },
         ).execute()
 

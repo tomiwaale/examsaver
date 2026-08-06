@@ -225,8 +225,14 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
     subject = await _get_room_subject(material_id, sb) if material_id else None
 
     # Serve from the shared question bank when it can cover the room. This
-    # skips the model entirely — no latency, no quota, no 503. Questions the
-    # host contributed are excluded so they can't compete on items they have
+    # skips the model entirely — no latency, no quota, no 503.
+    #
+    # When material_id is set, the draw is scoped to that exact document (see
+    # migration 061) — subject/topic and exclude_user_id are ignored for that
+    # branch, so a material-backed room can never mix in another material's
+    # (or another user's) questions. Only topic-only rooms with no source
+    # document use the broader subject/topic pooling, where the host's own
+    # contributions are excluded so they aren't re-served questions they've
     # already practised.
     questions = await asyncio.to_thread(
         question_bank.draw_mcqs,
@@ -234,6 +240,7 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
         topic=topic,
         subject=subject,
         exclude_user_id=host_id,
+        material_id=material_id,
     )
 
     if len(questions) >= count:
