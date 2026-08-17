@@ -67,7 +67,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> signUp({
+  /// Creates the account.
+  ///
+  /// Returns `true` when Supabase withheld the session because the address
+  /// still needs confirming — the caller must route to the email-verification
+  /// screen. Returns `false` when a session was issued immediately (the
+  /// project has "Confirm email" turned off), meaning the user is already in.
+  ///
+  /// [displayName], [phone] and [username] are passed as signup metadata
+  /// rather than written directly: with confirmation on there is no session
+  /// yet, so an insert against `profiles` would be refused by RLS. The
+  /// `handle_new_user` trigger (migration 072) copies them onto the profile.
+  Future<bool> signUp({
     required String email,
     required String password,
     required String displayName,
@@ -80,32 +91,149 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(loading: true);
 
     try {
+      // Check availability up front. The trigger silently skips a taken
+      // username (it must never abort account creation), so without this the
+      // user would land in the app with no username and no explanation.
+      if (username != null && username.isNotEmpty) {
+        final existing = await client
+            .from('profiles')
+            .select('id')
+            .ilike('username', username)
+            .limit(1)
+            .maybeSingle();
+        if (existing != null) {
+          throw const AuthException('That username is already taken.');
+        }
+      }
+
       final res = await client.auth.signUp(
         email: email,
         password: password,
-        data: {'display_name': displayName, 'phone': phone},
-      );
-      if (res.user != null) {
-        await client.from('profiles').upsert({
-          'id': res.user!.id,
+        data: {
           'display_name': displayName,
-          'email': email,
           'phone': phone,
-        });
-        if (username != null && username.isNotEmpty) {
+          if (username != null && username.isNotEmpty) 'username': username,
+        },
+      );
+
+      if (res.session == null) {
+        // With confirmations on, Supabase does not reveal that an address is
+        // already taken — it returns a decoy user with an empty identity list
+        // and sends no mail. Without this the user would wait forever on the
+        // verify screen for a code that was never sent.
+        if (res.user?.identities?.isEmpty ?? false) {
+          throw const AuthException(
+            'An account with this email already exists. Try signing in instead.',
+          );
+        }
+        // Otherwise the code really is in their inbox.
+        return true;
+      }
+
+      await _completeProfileSetup(
+        userId: res.user!.id,
+        displayName: displayName,
+        email: email,
+        phone: phone,
+        username: username,
+      );
+      return false;
+    } finally {
+      state = state.copyWith(loading: false);
+    }
+  }
+
+  /// Confirms a signup with the 6-digit code Supabase emailed to [email].
+  ///
+  /// On success a session exists, so this is also the first moment the profile
+  /// can be written under the user's own credentials — we reconcile it from the
+  /// signup metadata to repair anything the trigger had to skip.
+  Future<void> verifyEmailOtp({
+    required String email,
+    required String token,
+  }) async {
+    final client = _client;
+    if (client == null) throw Exception('Supabase not configured');
+
+    state = state.copyWith(loading: true);
+    try {
+      final res = await client.auth.verifyOTP(
+        type: OtpType.signup,
+        email: email,
+        token: token,
+      );
+      final user = res.user;
+      if (res.session == null || user == null) {
+        throw const AuthException('That code did not work. Please try again.');
+      }
+
+      final meta = user.userMetadata ?? const <String, dynamic>{};
+      await _completeProfileSetup(
+        userId: user.id,
+        displayName: meta['display_name'] as String?,
+        email: user.email ?? email,
+        phone: meta['phone'] as String?,
+        username: meta['username'] as String?,
+      );
+    } finally {
+      state = state.copyWith(loading: false);
+    }
+  }
+
+  /// Re-sends the signup confirmation code to [email].
+  Future<void> resendEmailOtp(String email) async {
+    final client = _client;
+    if (client == null) throw Exception('Supabase not configured');
+    await client.auth.resend(type: OtpType.signup, email: email);
+  }
+
+  /// Writes the profile row and registers for push. Requires a live session —
+  /// call only once Supabase has issued one.
+  ///
+  /// Every step is best-effort: the account already exists at this point, so a
+  /// failure here must not read to the user as a failed signup.
+  Future<void> _completeProfileSetup({
+    required String userId,
+    required String? displayName,
+    required String email,
+    required String? phone,
+    String? username,
+  }) async {
+    final client = _client;
+    if (client == null) return;
+
+    try {
+      await client.from('profiles').upsert({
+        'id': userId,
+        if (displayName != null && displayName.isNotEmpty)
+          'display_name': displayName,
+        'email': email,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
+      });
+
+      // Separate statement: a lost race on the unique index must not roll back
+      // the profile itself. Only claim it if nobody has taken it meanwhile.
+      if (username != null && username.isNotEmpty) {
+        try {
           await client
               .from('profiles')
-              .update({'username': username.trim()}).eq('id', res.user!.id);
+              .update({'username': username.trim().toLowerCase()})
+              .eq('id', userId)
+              .isFilter('username', null);
+        } catch (e) {
+          debugPrint('[AuthNotifier] username claim skipped: $e');
         }
-        await NotificationService.requestPermission();
-        await NotificationService.registerToken();
       }
     } catch (e) {
-      state = state.copyWith(loading: false);
-      rethrow;
+      debugPrint('[AuthNotifier] profile setup error: $e');
     }
 
-    state = state.copyWith(loading: false);
+    try {
+      await NotificationService.requestPermission();
+      await NotificationService.registerToken();
+    } catch (e) {
+      debugPrint('[AuthNotifier] push registration error: $e');
+    }
   }
 
   /// Sends a Firebase SMS verification code to [phone].

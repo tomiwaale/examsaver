@@ -115,10 +115,25 @@ String? _authMessage(AuthException error) {
       error.statusCode == '500') {
     return "We couldn't complete that right now. Please try again in a moment.";
   }
+  // Raised by AuthNotifier.signUp when the requested username is taken —
+  // checked before the email cases so 'already taken' isn't mistaken for one.
+  if (msg.contains('username') && msg.contains('taken')) {
+    return 'That username is already taken. Please choose another.';
+  }
   if (msg.contains('already registered') ||
       msg.contains('already been registered') ||
-      msg.contains('user already exists')) {
+      msg.contains('user already exists') ||
+      msg.contains('account with this email already exists')) {
     return 'An account with this email already exists. Try signing in instead.';
+  }
+  // Signup confirmation codes: wrong, expired, or already used.
+  if (msg.contains('token has expired') || msg.contains('otp_expired')) {
+    return 'That code has expired. Tap resend to get a new one.';
+  }
+  if (msg.contains('invalid token') ||
+      msg.contains('token not found') ||
+      msg.contains('invalid otp')) {
+    return 'That code is incorrect. Please check and try again.';
   }
   if (msg.contains('invalid login credentials') ||
       msg.contains('invalid credentials')) {

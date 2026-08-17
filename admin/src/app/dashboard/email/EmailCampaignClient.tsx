@@ -27,6 +27,7 @@ type CampaignResponse = {
   emails_sent?: number;
   emails_failed?: number;
   errors?: string[];
+  unmatched_emails?: string[];
 };
 
 type ImportResponse = {
@@ -55,6 +56,24 @@ type Props = {
   };
 };
 
+/**
+ * Recipient targeting list — commas, spaces, semicolons, or new lines.
+ *
+ * Stricter than parseEmails() below (which feeds the contact importer): tokens
+ * without an "@" are dropped rather than passed through, so a stray word can't
+ * silently become a "recipient" that then reports as unmatched.
+ */
+function parseRecipientEmails(input: string): string[] {
+  return Array.from(
+    new Set(
+      input
+        .split(/[\s,;]+/)
+        .map((value) => value.trim().toLowerCase())
+        .filter((value) => value.includes("@"))
+    )
+  );
+}
+
 function parseCountryCodes(input: string): string[] {
   return Array.from(
     new Set(
@@ -74,6 +93,8 @@ function parseEmails(input: string): string[] {
 
 export default function EmailCampaignClient({ data }: Props) {
   const [subject, setSubject] = useState("");
+  const [fromName, setFromName] = useState("");
+  const [specificEmails, setSpecificEmails] = useState("");
   const [htmlBody, setHtmlBody] = useState(
     "<p>Hi there,</p>\n<p></p>\n<p style=\"color:#9ca3af;font-size:12px\">\n  <a href=\"{{unsubscribe_url}}\">Unsubscribe</a>\n</p>"
   );
@@ -111,8 +132,9 @@ export default function EmailCampaignClient({ data }: Props) {
       setFormError("The email body must include an {{unsubscribe_url}} link.");
       return;
     }
-    if (!includeAppUsers && !importBatch) {
-      setFormError("Choose app users, an import batch, or both.");
+    const explicitEmails = parseRecipientEmails(specificEmails);
+    if (explicitEmails.length === 0 && !includeAppUsers && !importBatch) {
+      setFormError("Choose specific recipients, app users, an import batch, or a combination.");
       return;
     }
 
@@ -127,16 +149,21 @@ export default function EmailCampaignClient({ data }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           subject,
+          from_name: fromName.trim() || undefined,
           html_body: htmlBody,
           limit,
           dry_run: dryRun,
-          segment_filter: {
-            include_app_users: includeAppUsers,
-            ...(planStatuses.length > 0 ? { plan_status: planStatuses } : {}),
-            ...(countryCodes.length > 0 ? { country_code: countryCodes } : {}),
-            ...(minLastSeenAt ? { min_last_seen_at: new Date(minLastSeenAt).toISOString() } : {}),
-            ...(importBatch ? { import_batch: importBatch } : {}),
-          },
+          // An explicit recipient list overrides every other filter server-side,
+          // so send it alone to keep the request honest about what it targets.
+          segment_filter: explicitEmails.length > 0
+            ? { emails: explicitEmails }
+            : {
+              include_app_users: includeAppUsers,
+              ...(planStatuses.length > 0 ? { plan_status: planStatuses } : {}),
+              ...(countryCodes.length > 0 ? { country_code: countryCodes } : {}),
+              ...(minLastSeenAt ? { min_last_seen_at: new Date(minLastSeenAt).toISOString() } : {}),
+              ...(importBatch ? { import_batch: importBatch } : {}),
+            },
         }),
       });
 
@@ -206,6 +233,10 @@ export default function EmailCampaignClient({ data }: Props) {
           >
             <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
               <div className="min-w-0">
+                <p className="text-xs uppercase tracking-wide text-gray-400">From</p>
+                <p className="truncate text-sm text-gray-600 mb-2">
+                  {fromName.trim() || <span className="text-gray-400">(default sender)</span>}
+                </p>
                 <p className="text-xs uppercase tracking-wide text-gray-400">Subject</p>
                 <p className="truncate font-semibold text-gray-900">
                   {subject.trim() || <span className="text-gray-400">(no subject)</span>}
@@ -245,6 +276,23 @@ export default function EmailCampaignClient({ data }: Props) {
         </div>
 
         <div className="grid grid-cols-1 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Sender name</label>
+            <input
+              type="text"
+              value={fromName}
+              onChange={(event) => setFromName(event.target.value)}
+              className="input"
+              placeholder="ExamSaver"
+              maxLength={60}
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              The name recipients see in their inbox. Leave blank to use the default sender.
+              A personal name (&ldquo;Tomi from ExamSaver&rdquo;) usually gets opened more than a
+              company name — the sending address never changes.
+            </p>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Subject</label>
             <input
@@ -323,6 +371,31 @@ export default function EmailCampaignClient({ data }: Props) {
               Combine existing app users with an imported list, or use either alone.
             </p>
           </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Send to specific people only
+            </label>
+            <textarea
+              value={specificEmails}
+              onChange={(event) => setSpecificEmails(event.target.value)}
+              rows={2}
+              className="input font-mono text-xs"
+              placeholder="tomi@examsaverapp.com, someone@gmail.com"
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              Commas, spaces, or new lines. Addresses must already be contacts — anything
+              unrecognised is reported back rather than sent to.
+            </p>
+          </div>
+
+          {parseRecipientEmails(specificEmails).length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              Targeting <strong>{parseRecipientEmails(specificEmails).length}</strong>{" "}
+              {parseRecipientEmails(specificEmails).length === 1 ? "address" : "addresses"} only. The
+              filters below are ignored while this box has anything in it.
+            </div>
+          )}
 
           <label className="flex items-start gap-3 rounded-2xl border border-gray-200 px-4 py-3 cursor-pointer">
             <input
@@ -510,6 +583,19 @@ export default function EmailCampaignClient({ data }: Props) {
                   {formatNumber(result.target_contacts ?? 0)}
                 </p>
               </div>
+
+              {result.unmatched_emails && result.unmatched_emails.length > 0 && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+                  <p className="text-xs font-medium text-amber-800">
+                    Not a contact — will not be emailed
+                  </p>
+                  <ul className="mt-1.5 space-y-0.5">
+                    {result.unmatched_emails.map((email) => (
+                      <li key={email} className="font-mono text-xs text-amber-700">{email}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {!result.dry_run && (
                 <div className="grid grid-cols-2 gap-3">

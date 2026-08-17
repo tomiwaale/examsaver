@@ -12,6 +12,7 @@ import '../../features/auth/screens/onboarding_subject_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/phone_verification_screen.dart';
+import '../../features/auth/screens/email_verification_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
@@ -71,10 +72,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == AppRoutes.register ||
           loc == AppRoutes.splash ||
           loc == AppRoutes.phoneVerify ||
+          loc == AppRoutes.verifyEmail ||
           loc.startsWith('/onboarding');
 
       // Logged-in user trying to visit auth/onboarding pages → send home
-      if (isLoggedIn && isAuthRoute) return AppRoutes.home;
+      if (isLoggedIn && isAuthRoute) {
+        // Exception: a session appearing while the verify screen is open means
+        // the code was just accepted. The screen navigates to first-run itself,
+        // but this listener can win the race — so agree on the destination
+        // rather than dropping a brand-new user straight onto the home tab.
+        return loc == AppRoutes.verifyEmail
+            ? AppRoutes.firstRun
+            : AppRoutes.home;
+      }
 
       // Guest trying to visit protected pages → send to login
       if (!isLoggedIn && !isAuthRoute) return AppRoutes.login;
@@ -117,6 +127,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.phoneVerify,
         builder: (context, state) => PhoneVerificationScreen(
           phone: Uri.decodeComponent(state.uri.queryParameters['phone'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.verifyEmail,
+        builder: (context, state) => EmailVerificationScreen(
+          email: Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
+          autoSend: state.uri.queryParameters['resend'] == '1',
         ),
       ),
 
@@ -361,6 +378,7 @@ class AppRoutes {
   static const login = '/login';
   static const register = '/register';
   static const phoneVerify = '/phone-verify';
+  static const verifyEmail = '/verify-email';
   static const home = '/home';
   static const materials = '/materials';
   static const practice = '/practice';

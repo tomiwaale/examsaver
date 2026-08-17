@@ -8,7 +8,16 @@ type SegmentFilter = {
   country_code?: string[];
   min_last_seen_at?: string;
   import_batch?: string;
+  /**
+   * Explicit recipient list. When present this is EXCLUSIVE — every other
+   * filter is ignored and only these addresses are mailed. Anything else would
+   * mean "send to this one person" could quietly also mail the whole app.
+   */
+  emails?: string[];
 };
+
+/** Guardrail on the generated OR filter; well above any hand-picked list. */
+const MAX_EXPLICIT_EMAILS = 200;
 
 type ContactRow = {
   id: string;
@@ -76,7 +85,60 @@ async function loadImportBatchContacts(importBatch: string): Promise<ContactRow[
   return (data || []) as ContactRow[];
 }
 
-async function resolveTargetContacts(filter: SegmentFilter, limit: number): Promise<ContactRow[]> {
+/**
+ * Looks up contacts by address, case-insensitively.
+ *
+ * marketing_contacts enforces uniqueness on lower(email) but stores whatever
+ * case it was given, so an `in` filter would miss "Tomi@..." when the admin
+ * types "tomi@...". Matching with ilike keeps the two consistent.
+ *
+ * Only existing contacts can be targeted: the per-recipient unsubscribe URL is
+ * signed from contact.id, so an address with no contact row has nothing to
+ * sign. Unknown addresses are reported back rather than silently dropped.
+ */
+async function loadContactsByEmails(
+  emails: string[],
+): Promise<{ contacts: ContactRow[]; unmatched: string[] }> {
+  const wanted = [
+    ...new Set(
+      emails
+        .map((email) => email.trim().toLowerCase())
+        // Commas and parens would break out of the PostgREST or() grammar.
+        .filter((email) => email.includes("@") && !/[(),]/.test(email)),
+    ),
+  ].slice(0, MAX_EXPLICIT_EMAILS);
+
+  if (wanted.length === 0) return { contacts: [], unmatched: [] };
+
+  const supabase = getServiceClient();
+  const { data, error } = await supabase
+    .from("marketing_contacts")
+    .select("id, email, unsubscribed_at")
+    .or(wanted.map((email) => `email.ilike.${email}`).join(","));
+
+  if (error) throw new Error(`Could not resolve recipients: ${error.message}`);
+
+  const contacts = (data ?? []) as ContactRow[];
+  const found = new Set(contacts.map((contact) => contact.email.toLowerCase()));
+  return {
+    contacts,
+    unmatched: wanted.filter((email) => !found.has(email)),
+  };
+}
+
+async function resolveTargetContacts(
+  filter: SegmentFilter,
+  limit: number,
+): Promise<{ contacts: ContactRow[]; unmatched: string[] }> {
+  // Explicit list short-circuits everything else.
+  if (filter.emails && filter.emails.length > 0) {
+    const { contacts, unmatched } = await loadContactsByEmails(filter.emails);
+    return {
+      contacts: contacts.filter((contact) => !contact.unsubscribed_at),
+      unmatched,
+    };
+  }
+
   const byId = new Map<string, ContactRow>();
 
   if (filter.include_app_users !== false) {
@@ -94,7 +156,7 @@ async function resolveTargetContacts(filter: SegmentFilter, limit: number): Prom
 
   // Unsubscribe is never bypassable — no override flag, unlike push's respect_preferences.
   const eligible = [...byId.values()].filter((contact) => !contact.unsubscribed_at);
-  return eligible.slice(0, limit);
+  return { contacts: eligible.slice(0, limit), unmatched: [] };
 }
 
 Deno.serve(async (request) => {
@@ -123,6 +185,17 @@ Deno.serve(async (request) => {
       );
     }
 
+    // Optional inbox display name. Blank falls back to RESEND_FROM_EMAIL.
+    // Strip CR/LF here as well as in composeFrom: this value is persisted, and
+    // a stored newline would be an injection waiting for the next reader.
+    const rawFromName = typeof body.from_name === "string"
+      ? body.from_name.replace(/[\r\n]/g, "").trim()
+      : "";
+    if (rawFromName.length > 60) {
+      return jsonResponse(request, { error: "`from_name` must be 60 characters or fewer" }, { status: 400 });
+    }
+    const fromName = rawFromName || null;
+
     const segmentFilter: SegmentFilter = body.segment_filter && typeof body.segment_filter === "object"
       ? body.segment_filter
       : {};
@@ -130,7 +203,7 @@ Deno.serve(async (request) => {
     const parsedLimit = Number(body.limit ?? 1000);
     const limit = Number.isFinite(parsedLimit) ? Math.min(5000, Math.max(1, Math.trunc(parsedLimit))) : 1000;
 
-    const targetContacts = await resolveTargetContacts(segmentFilter, limit);
+    const { contacts: targetContacts, unmatched } = await resolveTargetContacts(segmentFilter, limit);
 
     const supabase = getServiceClient();
     const { data: insertedCampaign, error: insertError } = await supabase
@@ -138,6 +211,7 @@ Deno.serve(async (request) => {
       .insert({
         subject,
         html_body: htmlBody,
+        from_name: fromName,
         segment_filter: segmentFilter,
         status: "draft",
         created_by: adminUser.id,
@@ -158,12 +232,15 @@ Deno.serve(async (request) => {
         campaign_id: campaign.id,
         requested_by: adminUser.id,
         target_contacts: targetContacts.length,
+        // Addresses with no marketing_contacts row. Surfaced so a typo reads as
+        // "1 of 2 matched" rather than a send that quietly reaches nobody.
+        unmatched_emails: unmatched,
       });
     }
 
     const results = await sendEmailBatch(
       targetContacts.map((contact) => ({ contactId: contact.id, email: contact.email })),
-      { subject, htmlTemplate: htmlBody },
+      { subject, htmlTemplate: htmlBody, fromName: fromName ?? undefined },
     );
 
     const sentCount = results.filter((result) => result.ok).length;

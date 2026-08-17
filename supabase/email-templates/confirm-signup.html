@@ -1,0 +1,88 @@
+<!--
+  Supabase → Authentication → Email Templates → "Confirm signup"
+  Paste this whole file into the Message body field.
+
+  Branding is kept in sync with the lifecycle emails' layout() helper in
+  supabase/functions/_shared/lifecycle-email-copy.ts — indigo #4f46e5 header,
+  white card on #f3f4f6, 16px radius, system font stack. Auth mail and
+  marketing mail should look like they came from the same product.
+
+  Deliberately NO unsubscribe link: this is transactional auth mail, not
+  marketing. Adding one here would be wrong (users can't opt out of the code
+  that lets them into their own account) and Supabase doesn't substitute the
+  {{unsubscribe_url}} placeholder anyway.
+
+  Table-based layout with inline styles throughout — Outlook and Gmail strip
+  <style> blocks and ignore flexbox/grid.
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0;padding:0;background:#f3f4f6;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+
+      <!-- Preheader: shows as the inbox preview line, hidden in the body itself. -->
+      <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;">
+        Your ExamSaver verification code — expires in 1 hour.
+      </div>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <!-- Header -->
+        <tr>
+          <td bgcolor="#4f46e5" style="background:#4f46e5;padding:24px 32px;">
+            <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.01em;">ExamSaver</span>
+          </td>
+        </tr>
+
+        <!-- Body -->
+        <tr>
+          <td style="padding:32px 32px 8px;color:#111827;font-size:15px;line-height:1.6;">
+            <p style="margin:0 0 16px;font-size:22px;font-weight:700;color:#111827;">Confirm your email</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Enter this code in the ExamSaver app to finish setting up your account.
+            </p>
+          </td>
+        </tr>
+
+        <!-- Code block. bgcolor attribute repeats the CSS background for clients
+             that drop inline styles on table cells. -->
+        <tr>
+          <td style="padding:0 32px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="center" bgcolor="#f9fafb" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:24px 16px;">
+                  <div style="font-family:'SF Mono',SFMono-Regular,Menlo,Consolas,'Courier New',monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:#111827;line-height:1.2;">{{ .Token }}</div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Meta -->
+        <tr>
+          <td style="padding:20px 32px 0;color:#6b7280;font-size:14px;line-height:1.6;">
+            <p style="margin:0 0 8px;">This code expires in <strong style="color:#374151;">1 hour</strong>.</p>
+            <p style="margin:0;">Didn't create an ExamSaver account? You can safely ignore this email — nothing will happen without the code above.</p>
+          </td>
+        </tr>
+
+        <!-- Divider -->
+        <tr>
+          <td style="padding:24px 32px 0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr><td style="border-top:1px solid #e5e7eb;font-size:0;line-height:0;">&nbsp;</td></tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+          <td style="padding:16px 32px 28px;color:#9ca3af;font-size:12px;line-height:1.5;">
+            Sent to {{ .Email }} because someone signed up for ExamSaver with this address.<br />
+            <a href="https://examsaverapp.com" style="color:#9ca3af;text-decoration:underline;">examsaverapp.com</a>
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>

@@ -53,7 +53,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "`subject` and `html_body` are required" }, { status: 400 });
   }
 
+  // Inbox display name. Blank/absent means "use RESEND_FROM_EMAIL". The edge
+  // function validates and strips this too; anything forwarded from here must
+  // still be treated as untrusted there.
+  const fromName = typeof body.from_name === "string" ? body.from_name.trim() : "";
+
   const segmentFilter = isRecord(body.segment_filter) ? body.segment_filter : {};
+
+  // Note for future fields: this route rebuilds the outbound body from an
+  // explicit whitelist, so anything added to the client must be added here too
+  // or it is silently dropped in transit.
   const parsedLimit = Number(body.limit ?? 1000);
   const limit = Number.isFinite(parsedLimit) ? Math.min(5000, Math.max(1, Math.trunc(parsedLimit))) : 1000;
 
@@ -69,6 +78,9 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify({
       subject,
       html_body: htmlBody,
+      // Omit rather than send "" so the edge function's `|| null` fallback and
+      // this route agree on what "no override" means.
+      ...(fromName ? { from_name: fromName } : {}),
       segment_filter: segmentFilter,
       limit,
       dry_run: Boolean(body.dry_run),

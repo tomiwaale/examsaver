@@ -59,16 +59,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _loading = true);
     try {
       final username = _usernameCtrl.text.trim();
-      await ref.read(authProvider.notifier).signUp(
-            email: _emailCtrl.text.trim(),
-            password: _passwordCtrl.text,
-            displayName: _nameCtrl.text.trim(),
-            phone: _phoneE164,
-            username: username.isNotEmpty ? username : null,
-          );
+      final email = _emailCtrl.text.trim();
+      final needsEmailVerification =
+          await ref.read(authProvider.notifier).signUp(
+                email: email,
+                password: _passwordCtrl.text,
+                displayName: _nameCtrl.text.trim(),
+                phone: _phoneE164,
+                username: username.isNotEmpty ? username : null,
+              );
       await OnboardingService.markCompleted();
       if (mounted) {
-        context.go(AppRoutes.firstRun);
+        // Supabase withheld the session pending confirmation — the code is
+        // already in their inbox, so no resend on arrival.
+        context.go(needsEmailVerification
+            ? '${AppRoutes.verifyEmail}?email=${Uri.encodeComponent(email)}'
+            : AppRoutes.firstRun);
       }
     } catch (e) {
       if (mounted) {

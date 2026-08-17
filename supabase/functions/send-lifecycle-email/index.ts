@@ -3,9 +3,10 @@
  *
  * Two entry points, one function:
  *
- *   1. Welcome (immediate). The on_profile_created_welcome trigger fires
- *      net.http_post with { "user_id": "<uuid>" } right after a profile is
- *      inserted. Sends the welcome email once (idempotent via
+ *   1. Welcome (immediate). The on_auth_user_email_confirmed trigger (071)
+ *      calls this with { "user_id": "<uuid>" } the moment a user's email
+ *      becomes verified — never before, so unverified/fake addresses are
+ *      never mailed. Sends the welcome email once (idempotent via
  *      email_lifecycle_sends UNIQUE(user_id, step)).
  *
  *   2. Follow-up sweep (cron). Scheduled daily with { "mode": "sweep" }.

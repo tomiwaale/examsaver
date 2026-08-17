@@ -1,0 +1,94 @@
+<!--
+  Campaign body — paste into Dashboard → Email → Email body (HTML).
+
+  Content is drawn from what actually shipped: saved quiz library (d1184c8),
+  challenge rooms with join-by-code and live reveal (4fbaf2c, c0531a3), and
+  friend discovery with online presence (b885acf). Nothing here is aspirational
+  — every claim maps to something a user can open the app and do today.
+
+  MUST keep {{unsubscribe_url}} — admin-email-campaign rejects a body without
+  it, and each recipient gets a unique signed URL substituted at send time.
+
+  Branding matches layout() in _shared/lifecycle-email-copy.ts.
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0;padding:0;background:#f3f4f6;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+
+      <!-- Preheader continues the subject rather than repeating it — the two sit
+           side by side in the inbox, so duplicating wastes the preview line. -->
+      <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;">
+        Plus live challenge rooms and a way to find your coursemates.
+      </div>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <tr>
+          <td bgcolor="#4f46e5" style="background:#4f46e5;padding:24px 32px;">
+            <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.01em;">ExamSaver</span>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:32px 32px 0;color:#111827;font-size:15px;line-height:1.6;">
+            <!-- Headline repeats the subject verbatim: the reader opened on that
+                 promise, so paying it off in the first line beats a fresh phrase. -->
+            <p style="margin:0 0 16px;font-size:22px;font-weight:700;">Pause a quiz, finish it later</p>
+            <p style="margin:0 0 28px;color:#4b5563;">
+              Get interrupted halfway through and the quiz now waits for you — close the app,
+              come back tomorrow, pick up on the exact question you stopped on. Every quiz you
+              make is kept in your library too, so you can redo it as many times as you like.
+            </p>
+
+            <p style="margin:0 0 24px;color:#4b5563;">
+              That's one of three things we shipped this month. The other two:
+            </p>
+
+            <!-- 2 -->
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Challenge rooms, live</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Share a room code and quiz against your coursemates in real time — answers
+              reveal as everyone locks them in. Questions are ready before the room starts,
+              so there's no waiting around.
+            </p>
+
+            <!-- 3 -->
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Find people you actually study with</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Search by username or match your contacts to see who's already on ExamSaver,
+              and tell at a glance who's online right now.
+            </p>
+
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">
+              <tr>
+                <td bgcolor="#4f46e5" style="border-radius:10px;background:#4f46e5;">
+                  <a href="https://examsaverapp.com" style="display:inline-block;padding:12px 24px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:10px;">Open ExamSaver</a>
+                </td>
+              </tr>
+            </table>
+
+            <p style="margin:0 0 28px;color:#6b7280;font-size:14px;">
+              We also fixed a stack of smaller things — including making sure answer options
+              are properly shuffled, so the right answer isn't predictable any more.
+            </p>
+
+            <p style="margin:0 0 8px;color:#4b5563;">
+              If something's not working the way you'd expect, just reply to this email — it
+              comes straight to me.
+            </p>
+            <p style="margin:0 0 4px;color:#111827;font-weight:600;">Tomi</p>
+            <p style="margin:0 0 8px;color:#9ca3af;font-size:13px;">Founder, ExamSaver</p>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:24px 32px 28px;color:#9ca3af;font-size:12px;line-height:1.5;">
+            You're receiving this because you signed up for ExamSaver.<br />
+            <a href="{{unsubscribe_url}}" style="color:#9ca3af;text-decoration:underline;">Unsubscribe</a>
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>

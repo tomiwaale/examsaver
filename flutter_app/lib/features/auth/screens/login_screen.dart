@@ -30,24 +30,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  /// True when Supabase refused the sign-in because the address was never
+  /// confirmed — the account exists, it just never cleared the 6-digit wall.
+  bool _isUnconfirmedEmail(Object e) {
+    final msg = e.toString().toLowerCase();
+    return msg.contains('email not confirmed') ||
+        msg.contains('email_not_confirmed');
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
+    final email = _emailCtrl.text.trim();
     setState(() => _loading = true);
     try {
       await ref.read(authProvider.notifier).signIn(
-            email: _emailCtrl.text.trim(),
+            email: email,
             password: _passwordCtrl.text,
           );
       await OnboardingService.markCompleted();
       if (mounted) context.go(AppRoutes.home);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(friendlyAuthError(e, context: 'login')),
-              backgroundColor: AppColors.error),
+      if (!mounted) return;
+      // Don't dead-end them on a snackbar — finish the verification instead.
+      // Their original code is long expired, so request a fresh one on arrival.
+      if (_isUnconfirmedEmail(e)) {
+        context.go(
+          '${AppRoutes.verifyEmail}?email=${Uri.encodeComponent(email)}&resend=1',
         );
+        return;
       }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(friendlyAuthError(e, context: 'login')),
+            backgroundColor: AppColors.error),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
