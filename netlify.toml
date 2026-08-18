@@ -6,7 +6,18 @@
 [build.environment]
   FLUTTER_VERSION = "3.41.4"
 
+# SPA fallback. Netlify only applies this when no real file matches the path, so
+# /robots.txt and /og-image.png are still served as themselves.
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Belt-and-braces alongside the noindex meta tag in web/index.html. The meta tag
+# only covers HTML responses; this header also covers anything else served from
+# this host. See the comment block in web/index.html for why the app is kept out
+# of the index — all SEO lives on www.examsaverapp.com.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, follow"

@@ -20,33 +20,48 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <!-- Primary SEO -->
-  <title>ExamSaver — Study Smarter, Not Harder</title>
-  <meta name="description" content="ExamSaver is an AI-powered exam prep app that turns your study materials into flashcards, MCQs, and fill-in-the-blank questions so you can ace your exams.">
-  <meta name="keywords" content="exam prep, study app, AI flashcards, MCQ generator, spaced repetition, student study tool, ExamSaver">
+  <title>ExamSaver Web App</title>
+  <meta name="description" content="Open ExamSaver in your browser — upload notes and generate flashcards, quizzes, and summaries.">
   <meta name="author" content="ExamSaver">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://examsaverapp.com/">
+
+  <!--
+    SEARCH ENGINES: this host is intentionally kept out of the index.
+
+    Flutter renders the entire UI into a <canvas>, so there is no text here for
+    a crawler to read — an indexed page would be a blank, contentless result
+    competing with the real site for brand queries. All SEO lives on
+    https://www.examsaverapp.com, which is server-rendered HTML.
+
+    Crawling is still allowed in robots.txt on purpose: Google has to be able to
+    fetch the page to see this tag. A matching X-Robots-Tag header is set in
+    netlify.toml for non-HTML responses.
+
+    This does NOT affect share previews — WhatsApp, Facebook and X read the
+    Open Graph tags below regardless of robots directives, so challenge and room
+    invite links still unfurl correctly.
+  -->
+  <meta name="robots" content="noindex, follow">
 
   <!-- Theme -->
   <meta name="theme-color" content="#2D3186">
 
-  <!-- Open Graph / Facebook -->
+  <!-- Open Graph / Facebook — drives the preview card on shared invite links -->
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://examsaverapp.com/">
+  <meta property="og:url" content="https://app.examsaverapp.com/">
   <meta property="og:title" content="ExamSaver — Study Smarter, Not Harder">
   <meta property="og:description" content="AI-powered exam prep that turns your study materials into flashcards, MCQs, and fill-in-the-blank questions. Ace your exams with ExamSaver.">
-  <meta property="og:image" content="https://examsaverapp.com/icons/Icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
+  <meta property="og:image" content="https://app.examsaverapp.com/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ExamSaver — turn your notes into flashcards, quizzes, and summaries">
   <meta property="og:site_name" content="ExamSaver">
 
   <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:url" content="https://examsaverapp.com/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://app.examsaverapp.com/">
   <meta name="twitter:title" content="ExamSaver — Study Smarter, Not Harder">
   <meta name="twitter:description" content="AI-powered exam prep that turns your study materials into flashcards, MCQs, and fill-in-the-blank questions. Ace your exams with ExamSaver.">
-  <meta name="twitter:image" content="https://examsaverapp.com/icons/Icon-512.png">
+  <meta name="twitter:image" content="https://app.examsaverapp.com/og-image.png">
 
   <!-- iOS / Apple -->
   <meta name="mobile-web-app-capable" content="yes">

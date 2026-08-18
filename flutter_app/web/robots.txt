@@ -1,0 +1,21 @@
+# app.examsaverapp.com — the Flutter web app.
+#
+# Flutter paints to a <canvas>, so there is no text on this host for a crawler
+# to read and nothing here can rank on its own. Every page also carries a
+# `noindex` robots meta tag (see index.html) plus an X-Robots-Tag header.
+#
+# Crawling is deliberately left open: Google can only honour a noindex on a page
+# it is allowed to fetch. Blocking here would leave bare URLs in the index with
+# no way to remove them.
+#
+# All search traffic belongs to the marketing site, which is server-rendered.
+
+User-agent: *
+Allow: /
+
+# Deep links that are single-use or account-scoped — no reason to crawl them.
+Disallow: /competitions/code/
+Disallow: /challenge/
+Disallow: /room/
+
+Sitemap: https://www.examsaverapp.com/sitemap.xml
