@@ -5,6 +5,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { SignInPanel, DeleteAccountPanel } from "./DeleteAccountClient";
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false, googleBot: { index: false, follow: false } },
   title: "Delete Account — ExamSaver",
   description: "Permanently delete your ExamSaver account and all associated data.",
 };

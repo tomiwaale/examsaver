@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createServerSupabaseClient, createAdminClient } from "@/lib/supabase/server";
 import DashboardShell from "./DashboardShell";
+import { noindexMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = noindexMetadata("Dashboard");
 
 export default async function DashboardLayout({
   children,

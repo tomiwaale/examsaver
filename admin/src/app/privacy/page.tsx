@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppIcon } from "@/components/AppIcon";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy — ExamSaver",
   description: "Learn how ExamSaver collects, uses, and protects your personal information.",
-};
+  path: "/privacy",
+});
 
 const LAST_UPDATED = "April 19, 2026";
 const CONTACT_EMAIL = "privacy@examsaverapp.com";

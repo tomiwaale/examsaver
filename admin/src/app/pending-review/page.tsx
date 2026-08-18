@@ -1,5 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { noindexMetadata } from "@/lib/seo";
 import { Clock, CheckCircle2, XCircle, Mail } from "lucide-react";
+
+export const metadata: Metadata = noindexMetadata("Application pending review");
 
 interface Props {
   searchParams: Promise<{ status?: string; org?: string }>;

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppIcon } from "@/components/AppIcon";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Terms of Service — ExamSaver",
   description: "Read the Terms of Service governing your use of the ExamSaver application.",
-};
+  path: "/terms",
+});
 
 const LAST_UPDATED = "April 19, 2026";
 const CONTACT_EMAIL = "support@examsaverapp.com";

@@ -464,6 +464,27 @@ html { scroll-behavior: smooth; }
 .lp .footer-bottom { display: flex; align-items: center; justify-content: space-between; padding-top: 30px; font-size: 14px; flex-wrap: wrap; gap: 14px; }
 
 /* ============================================================
+   STUDY GUIDES (homepage section linking to /[slug])
+   ============================================================ */
+.lp .guides { background: var(--cream-2); }
+.lp .guides .sec-sub { font-size: 17px; color: var(--t-body); max-width: 640px; margin: 14px auto 0; line-height: 1.6; }
+.lp .guide-market-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 32px; }
+.lp .guide-market h3 {
+  font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--mint-deep); margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.lp .guide-market ul { list-style: none; display: grid; gap: 11px; }
+.lp .guide-market a { font-size: 16px; font-weight: 600; color: var(--t-strong); line-height: 1.45; transition: color .2s; }
+.lp .guide-market a:hover { color: var(--indigo-700); text-decoration: underline; }
+
+/* Study-guide link block — the crawl path from every page to the /[slug] guides. */
+.lp .footer-guides { padding: 32px 0 4px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.lp .footer-guides h5 { color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 16px; }
+.lp .footer-guide-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 9px 28px; padding-bottom: 26px; }
+.lp .footer-guide-links a { font-size: 14.5px; line-height: 1.5; transition: color .2s; }
+.lp .footer-guide-links a:hover { color: var(--mint-bright); }
+
+/* ============================================================
    SCROLL REVEAL
    ============================================================ */
 .lp .reveal { opacity: 0; transform: translateY(30px); transition: opacity .7s var(--ease), transform .7s var(--ease); }

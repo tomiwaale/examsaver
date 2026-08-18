@@ -1,0 +1,277 @@
+/* ============================================================
+   Programmatic study-guide pages (/[slug]) — scoped under .lp.guide
+   Reuses the design tokens declared in ../landing.css
+   ============================================================ */
+
+.lp.guide {
+  background: var(--cream);
+}
+
+/* The shared nav is position:fixed, so the hero has to clear it. */
+.lp.guide .guide-hero {
+  position: relative;
+  overflow: hidden;
+  background: var(--indigo-900);
+  color: var(--t-on-dark);
+  padding: 152px 0 88px;
+}
+
+.lp.guide .guide-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 860px;
+}
+
+.lp.guide .guide-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--t-on-dark-soft);
+  margin-bottom: 22px;
+}
+.lp.guide .guide-crumbs a { color: var(--mint-bright); }
+.lp.guide .guide-crumbs a:hover { text-decoration: underline; }
+
+.lp.guide .guide-hero h1 {
+  font-size: clamp(34px, 4.6vw, 56px);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: #fff;
+  margin-bottom: 20px;
+}
+
+.lp.guide .guide-lede {
+  font-size: clamp(17px, 1.4vw, 20px);
+  color: var(--t-on-dark-soft);
+  max-width: 680px;
+  margin-bottom: 34px;
+}
+
+.lp.guide .guide-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* ---------- generic section rhythm ---------- */
+
+.lp.guide .guide-section { padding: 84px 0; }
+.lp.guide .guide-narrow { max-width: 760px; }
+
+/* landing.css centres .sec-head; these are content pages, so reset it to flush
+   left so the headings line up with the prose and grids underneath. */
+.lp.guide .sec-head { margin: 0 0 44px; max-width: 720px; text-align: left; }
+.lp.guide .sec-head h2 {
+  font-size: clamp(28px, 3vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--t-strong);
+  margin-top: 10px;
+}
+
+/* ---------- intro prose ---------- */
+
+.lp.guide .guide-intro { background: var(--paper); padding-top: 72px; }
+.lp.guide .guide-intro p {
+  font-size: 18px;
+  line-height: 1.7;
+  color: var(--t-body);
+}
+.lp.guide .guide-intro p + p { margin-top: 22px; }
+
+/* ---------- benefits ---------- */
+
+.lp.guide .guide-benefits { background: var(--cream); }
+.lp.guide .guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 22px;
+}
+.lp.guide .guide-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  padding: 30px 28px;
+  box-shadow: var(--shadow-sm);
+}
+.lp.guide .guide-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(31, 214, 176, 0.16);
+  color: var(--mint-deep);
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+}
+.lp.guide .guide-card-icon svg { width: 21px; height: 21px; }
+.lp.guide .guide-card h3 {
+  font-size: 19px;
+  color: var(--t-strong);
+  margin-bottom: 10px;
+  letter-spacing: -0.01em;
+}
+.lp.guide .guide-card p { font-size: 16px; line-height: 1.62; }
+
+/* ---------- steps ---------- */
+
+.lp.guide .guide-steps { background: var(--paper); }
+.lp.guide .guide-step-list {
+  list-style: none;
+  display: grid;
+  gap: 26px;
+  max-width: 820px;
+}
+.lp.guide .guide-step-list li {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+.lp.guide .guide-step-num {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--indigo-800);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+}
+.lp.guide .guide-step-list h3 {
+  font-size: 19px;
+  color: var(--t-strong);
+  margin-bottom: 6px;
+}
+.lp.guide .guide-step-list p { font-size: 16px; line-height: 1.62; }
+
+/* ---------- subject chips ---------- */
+
+.lp.guide .guide-subjects { background: var(--cream); }
+.lp.guide .guide-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lp.guide .guide-chips li {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--t-body);
+}
+
+/* ---------- FAQ ---------- */
+
+.lp.guide .guide-faq { background: var(--paper); }
+.lp.guide .guide-faq-list { max-width: 760px; }
+.lp.guide .guide-faq-list details {
+  border-bottom: 1px solid var(--line);
+}
+.lp.guide .guide-faq-list summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 24px 34px 24px 4px;
+  position: relative;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-weight: 700;
+  font-size: 19px;
+  color: var(--t-strong);
+  transition: color 0.2s;
+}
+.lp.guide .guide-faq-list summary::-webkit-details-marker { display: none; }
+.lp.guide .guide-faq-list summary:hover { color: var(--indigo-700); }
+.lp.guide .guide-faq-list summary::after {
+  content: "+";
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--indigo-700);
+  transition: transform 0.25s var(--ease);
+}
+.lp.guide .guide-faq-list details[open] summary::after {
+  transform: translateY(-50%) rotate(45deg);
+}
+.lp.guide .guide-faq-list details p {
+  padding: 0 4px 26px;
+  font-size: 16.5px;
+  line-height: 1.65;
+  color: var(--t-body);
+  max-width: 660px;
+}
+
+/* ---------- related ---------- */
+
+.lp.guide .guide-related { background: var(--cream); }
+.lp.guide .guide-related-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+.lp.guide .guide-related-card {
+  display: block;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  padding: 26px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+}
+.lp.guide .guide-related-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+}
+.lp.guide .guide-related-market {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mint-deep);
+  margin-bottom: 12px;
+}
+.lp.guide .guide-related-card h3 {
+  font-size: 18px;
+  color: var(--t-strong);
+  margin-bottom: 8px;
+  line-height: 1.3;
+}
+.lp.guide .guide-related-card p { font-size: 15px; line-height: 1.55; }
+
+/* ---------- CTA ---------- */
+
+.lp.guide .guide-cta {
+  position: relative;
+  overflow: hidden;
+  background: var(--indigo-950);
+  padding: 90px 0;
+}
+.lp.guide .guide-cta .wrap { position: relative; z-index: 2; }
+.lp.guide .guide-cta-card { max-width: 660px; }
+.lp.guide .guide-cta-card h2 {
+  font-size: clamp(28px, 3vw, 40px);
+  color: #fff;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
+}
+.lp.guide .guide-cta-card p {
+  color: var(--t-on-dark-soft);
+  font-size: 18px;
+  margin-bottom: 28px;
+}
+
+@media (max-width: 720px) {
+  .lp.guide .guide-hero { padding: 120px 0 64px; }
+  .lp.guide .guide-section { padding: 62px 0; }
+}

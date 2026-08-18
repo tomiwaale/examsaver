@@ -6,7 +6,14 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  /*
+   * Narrowed to the only two routes the middleware actually acts on: it gates
+   * /dashboard behind a session and bounces signed-in admins away from /login.
+   *
+   * Previously this matched every request, so each hit on the marketing pages
+   * paid for a Supabase `getUser()` round trip at the edge before anything was
+   * served. Those pages have no session to refresh, and the added latency was
+   * showing up in TTFB for both crawlers and users.
+   */
+  matcher: ["/dashboard/:path*", "/login"],
 };

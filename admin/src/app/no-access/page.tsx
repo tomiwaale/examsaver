@@ -1,5 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { noindexMetadata } from "@/lib/seo";
 import { ShieldOff, Building2 } from "lucide-react";
+
+export const metadata: Metadata = noindexMetadata("No access");
 
 export default function NoAccessPage() {
   return (
