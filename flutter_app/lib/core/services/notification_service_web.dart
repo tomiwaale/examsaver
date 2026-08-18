@@ -6,6 +6,8 @@
 // "show" calls fall back to an in-app banner.
 
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -14,6 +16,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_colors.dart';
 import 'invite_dialog.dart';
+import 'push_permission.dart';
 
 class NotificationService {
   NotificationService._();
@@ -82,6 +85,121 @@ class NotificationService {
       debugPrint('[Notifications] Web permission request failed: $e');
       return false;
     }
+  }
+
+  /// Reads the browser's current answer without prompting.
+  ///
+  /// Worth checking before [requestPermission]: once a site is denied the
+  /// browser resolves the request as denied without showing anything, so a
+  /// blocked user would otherwise just see the toggle silently fail.
+  static Future<PushPermission> pushPermission() async {
+    final notification = globalContext.getProperty<JSObject?>('Notification'.toJS);
+    if (notification == null) return PushPermission.unsupported;
+
+    final value =
+        notification.getProperty<JSString?>('permission'.toJS)?.toDart;
+    return switch (value) {
+      'granted' => PushPermission.granted,
+      'denied' => PushPermission.denied,
+      'default' => PushPermission.prompt,
+      _ => PushPermission.unsupported,
+    };
+  }
+
+  /// Where this particular browser hides the setting. The wording has to be
+  /// specific — "check your browser settings" is useless to most people.
+  static PushPermissionHelp permissionHelp() {
+    final ua = _userAgent().toLowerCase();
+    final isAndroid = ua.contains('android');
+    final isApplePhone = ua.contains('iphone') ||
+        ua.contains('ipad') ||
+        ua.contains('ipod') ||
+        (ua.contains('macintosh') && ua.contains('mobile'));
+
+    if (isApplePhone) {
+      // iOS only delivers web push to a site installed on the Home Screen,
+      // so a plain Safari tab has nothing to re-enable.
+      return const PushPermissionHelp(
+        title: 'Notifications need the Home Screen app on iPhone and iPad',
+        steps: [
+          'Tap the Share button, then "Add to Home Screen".',
+          'Open ExamSaver from the Home Screen icon and allow notifications when asked.',
+          'Already added it? Turn it on in iOS Settings → Notifications → ExamSaver.',
+        ],
+      );
+    }
+
+    final isFirefox = ua.contains('firefox') || ua.contains('fxios');
+    final isEdge = ua.contains('edg/') || ua.contains('edgios');
+    final isChromium = ua.contains('chrome') ||
+        ua.contains('crios') ||
+        ua.contains('opr/') ||
+        isEdge;
+    final isSafari = !isChromium && !isFirefox && ua.contains('safari');
+
+    if (isFirefox) {
+      return const PushPermissionHelp(
+        title: 'Notifications are blocked in Firefox',
+        steps: [
+          'Click the padlock to the left of the web address.',
+          'Find "Send Notifications — Blocked" and click the ✕ beside it.',
+          'Reload this page, then switch notifications back on here.',
+        ],
+      );
+    }
+
+    if (isSafari) {
+      return const PushPermissionHelp(
+        title: 'Notifications are blocked in Safari',
+        steps: [
+          'Open Safari → Settings → Websites → Notifications.',
+          'Find this site in the list and set it to Allow.',
+          'Reload this page.',
+        ],
+      );
+    }
+
+    if (isChromium && isAndroid) {
+      return PushPermissionHelp(
+        title: 'Notifications are blocked in ${isEdge ? 'Edge' : 'your browser'}',
+        steps: const [
+          'Tap the icon just left of the web address.',
+          'Tap Permissions → Notifications and switch it on.',
+          'Reload this page.',
+        ],
+      );
+    }
+
+    if (isChromium) {
+      return PushPermissionHelp(
+        title: 'Notifications are blocked in ${isEdge ? 'Edge' : 'Chrome'}',
+        steps: const [
+          'Click the icon just left of the web address — a padlock or sliders.',
+          'Set Notifications to Allow (use "Allow" rather than "Reset" so you '
+              'do not have to be asked again).',
+          'Reload this page.',
+        ],
+      );
+    }
+
+    return const PushPermissionHelp(
+      title: 'Notifications are blocked by your browser',
+      steps: [
+        'Open your browser\'s site settings for this page — usually behind the '
+            'padlock or sliders icon next to the web address.',
+        'Set Notifications to Allow.',
+        'Reload this page.',
+      ],
+    );
+  }
+
+  /// Browsers have no settings screen an app can open for the user.
+  static Future<bool> openSystemSettings() async => false;
+
+  static String _userAgent() {
+    final navigator = globalContext.getProperty<JSObject?>('navigator'.toJS);
+    if (navigator == null) return '';
+    return navigator.getProperty<JSString?>('userAgent'.toJS)?.toDart ?? '';
   }
 
   static Future<String?> registerToken() async {

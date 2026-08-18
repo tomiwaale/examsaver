@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   BellRing,
   CheckCircle2,
@@ -11,9 +11,12 @@ import {
   Route,
   Send,
   Smartphone,
+  Upload,
+  X,
   Users,
 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
+import { createClient } from "@/lib/supabase/client";
 import { cn, formatDateTime, formatNumber, timeAgo } from "@/lib/utils";
 
 type Platform = "android" | "ios" | "web";
@@ -60,6 +63,14 @@ const PLATFORM_OPTIONS: Array<{ value: Platform; label: string }> = [
   { value: "web", label: "Web" },
 ];
 
+const IMAGE_BUCKET = "notification-images";
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+// FCM re-downloads the image on every device. Past ~1 MB, delivery on poor
+// mobile connections starts dropping the image (the notification still lands,
+// just without it), so warn rather than block.
+const LARGE_IMAGE_BYTES = 1024 * 1024;
+
 function parseUserIds(input: string): string[] {
   return Array.from(
     new Set(input.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean))
@@ -93,8 +104,72 @@ export default function NotificationsClient({ data }: Props) {
   const [activeAction, setActiveAction] = useState<"preview" | "send" | null>(null);
   const [result, setResult] = useState<DeliveryResponse | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const targetUserIds = parseUserIds(targetUserInput);
+
+  async function handleImageUpload(file: File) {
+    setUploadError(null);
+    setUploadWarning(null);
+
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setUploadError("Use a JPEG, PNG or WebP image.");
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      setUploadError("Image must be under 5 MB.");
+      return;
+    }
+
+    setUploading(true);
+
+    try {
+      const supabase = createClient();
+      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+
+      const { error } = await supabase.storage.from(IMAGE_BUCKET).upload(path, file, {
+        contentType: file.type,
+        cacheControl: "31536000",
+        upsert: false,
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path);
+
+      setImageUrl(publicUrl);
+
+      if (file.size > LARGE_IMAGE_BYTES) {
+        setUploadWarning(
+          "Image is over 1 MB — some devices on slow connections may drop it from the notification."
+        );
+      }
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Could not upload image. Try again."
+      );
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }
+
+  function clearImage() {
+    setImageUrl("");
+    setUploadError(null);
+    setUploadWarning(null);
+  }
 
   function togglePlatform(platform: Platform) {
     setSelectedPlatforms((current) =>
@@ -229,16 +304,79 @@ export default function NotificationsClient({ data }: Props) {
             <label className="block text-sm font-medium text-gray-700 mb-1.5">
               <span className="inline-flex items-center gap-2">
                 <ImagePlus className="w-4 h-4 text-gray-400" />
-                Image URL
+                Image <span className="text-gray-400 font-normal">(optional)</span>
               </span>
             </label>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPTED_IMAGE_TYPES.join(",")}
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) {
+                  void handleImageUpload(file);
+                }
+              }}
+            />
+
+            {imageUrl ? (
+              <div className="flex items-start gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imageUrl}
+                  alt="Notification preview"
+                  className="w-20 h-20 rounded-lg object-cover border border-gray-200 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-gray-500 break-all line-clamp-2">{imageUrl}</p>
+                  <button
+                    type="button"
+                    onClick={clearImage}
+                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-gray-400 hover:text-gray-600 disabled:opacity-60 transition-colors"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Uploading…
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    Upload image
+                  </>
+                )}
+              </button>
+            )}
+
             <input
               type="url"
               value={imageUrl}
               onChange={(event) => setImageUrl(event.target.value)}
-              className="input"
-              placeholder="https://..."
+              className="input mt-2"
+              placeholder="…or paste an https:// URL"
             />
+
+            {uploadError && <p className="text-xs text-red-600 mt-1.5">{uploadError}</p>}
+            {uploadWarning && <p className="text-xs text-amber-600 mt-1.5">{uploadWarning}</p>}
+            {!uploadError && !uploadWarning && (
+              <p className="text-xs text-gray-400 mt-1.5">
+                JPEG, PNG or WebP. Wide (2:1) images render best; keep under 1 MB.
+              </p>
+            )}
           </div>
 
           <div className="lg:col-span-2">

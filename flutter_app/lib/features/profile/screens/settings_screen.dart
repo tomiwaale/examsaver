@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/notification_service.dart';
+import '../../../core/services/push_permission.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -120,45 +122,181 @@ class _NotificationToggles extends ConsumerWidget {
     ref.read(notificationPreferencesProvider.notifier).save(updated);
   }
 
+  /// Switching push on has to clear the platform gate before the preference
+  /// means anything — saving `push_enabled: true` against a browser that never
+  /// granted permission just promises notifications that can't arrive.
+  Future<void> _setPushEnabled(WidgetRef ref, bool enabled) async {
+    if (!enabled) {
+      _save(ref, prefs.copyWith(pushEnabled: false));
+      return;
+    }
+
+    if (await NotificationService.pushPermission() == PushPermission.prompt) {
+      await NotificationService.requestPermission();
+    }
+    if (await NotificationService.pushPermission() == PushPermission.granted) {
+      await NotificationService.registerToken();
+    }
+
+    ref.invalidate(pushPermissionProvider);
+    _save(ref, prefs.copyWith(pushEnabled: true));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final permission = ref.watch(pushPermissionProvider).valueOrNull;
+    // Treat "unsupported" as blocked too: on iOS the site has to be added to
+    // the Home Screen before notifications exist at all, and the help text
+    // says so.
+    final blocked = permission == PushPermission.denied ||
+        permission == PushPermission.unsupported;
+    final pushOn = prefs.pushEnabled && !blocked;
+
     return Column(
       children: [
+        if (blocked) const _PushBlockedNotice(),
         _ToggleTile(
           label: 'Push Notifications',
           subtitle: 'Enable all app notifications',
-          value: prefs.pushEnabled,
-          onChanged: (v) => _save(ref, prefs.copyWith(pushEnabled: v)),
+          value: pushOn,
+          enabled: !blocked,
+          onChanged: (v) => _setPushEnabled(ref, v),
         ),
         _ToggleTile(
           label: 'Daily Reminder',
           subtitle: 'Remind me to study every day',
-          value: prefs.dailyReminder && prefs.pushEnabled,
-          enabled: prefs.pushEnabled,
+          value: prefs.dailyReminder && pushOn,
+          enabled: pushOn,
           onChanged: (v) => _save(ref, prefs.copyWith(dailyReminder: v)),
         ),
         _ToggleTile(
           label: 'Streak Alerts',
           subtitle: 'Alert when streak is at risk',
-          value: prefs.streakAlerts && prefs.pushEnabled,
-          enabled: prefs.pushEnabled,
+          value: prefs.streakAlerts && pushOn,
+          enabled: pushOn,
           onChanged: (v) => _save(ref, prefs.copyWith(streakAlerts: v)),
         ),
         _ToggleTile(
           label: 'Review Reminders',
           subtitle: 'Notify me when flashcards are due for review',
-          value: prefs.reviewReminders && prefs.pushEnabled,
-          enabled: prefs.pushEnabled,
+          value: prefs.reviewReminders && pushOn,
+          enabled: pushOn,
           onChanged: (v) => _save(ref, prefs.copyWith(reviewReminders: v)),
         ),
         _ToggleTile(
           label: 'Friend Activity',
           subtitle: 'See when friends complete activities',
-          value: prefs.friendActivity && prefs.pushEnabled,
-          enabled: prefs.pushEnabled,
+          value: prefs.friendActivity && pushOn,
+          enabled: pushOn,
           onChanged: (v) => _save(ref, prefs.copyWith(friendActivity: v)),
         ),
       ],
+    );
+  }
+}
+
+/// Shown when the browser or OS is blocking us. The app can't re-prompt once
+/// a site has been denied, so the only way out is telling the user exactly
+/// where the setting lives.
+class _PushBlockedNotice extends ConsumerStatefulWidget {
+  const _PushBlockedNotice();
+
+  @override
+  ConsumerState<_PushBlockedNotice> createState() => _PushBlockedNoticeState();
+}
+
+class _PushBlockedNoticeState extends ConsumerState<_PushBlockedNotice> {
+  bool _checking = false;
+
+  Future<void> _recheck() async {
+    setState(() => _checking = true);
+    try {
+      final permission = await NotificationService.pushPermission();
+      if (permission == PushPermission.granted) {
+        // The browser reports the new answer immediately, but the push token
+        // is only obtainable once allowed — register it now so they don't have
+        // to sign out and back in.
+        await NotificationService.registerToken();
+      }
+      ref.invalidate(pushPermissionProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(permission == PushPermission.granted
+              ? 'Notifications are on — you\'re all set.'
+              : 'Still blocked. Follow the steps above, then try again.'),
+          backgroundColor: permission == PushPermission.granted
+              ? AppColors.success
+              : AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final help = NotificationService.permissionHelp();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.notifications_off_rounded,
+                  color: AppColors.warning, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(help.title, style: AppTextStyles.labelLarge),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < help.steps.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 20,
+                    child: Text('${i + 1}.',
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.textSecondary)),
+                  ),
+                  Expanded(
+                    child: Text(help.steps[i],
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.textSecondary)),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (help.canOpenSettings)
+                const TextButton(
+                  onPressed: NotificationService.openSystemSettings,
+                  child: Text('Open settings'),
+                ),
+              TextButton(
+                onPressed: _checking ? null : _recheck,
+                child: Text(_checking ? 'Checking…' : 'I\'ve allowed it'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

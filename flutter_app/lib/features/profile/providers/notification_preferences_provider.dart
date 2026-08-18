@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/notification_service.dart';
+import '../../../core/services/push_permission.dart';
 import '../../auth/providers/auth_provider.dart';
 
 // ── Model ─────────────────────────────────────────────────────────────────────
@@ -111,4 +113,12 @@ class NotificationPreferencesNotifier
 final notificationPreferencesProvider =
     AsyncNotifierProvider<NotificationPreferencesNotifier, NotificationPreferences>(
   NotificationPreferencesNotifier.new,
+);
+
+/// Platform permission, which overrides every preference above: while this is
+/// [PushPermission.denied] nothing we send can be delivered, however the
+/// toggles are set. Invalidate it to re-read after the user has been sent to
+/// browser or system settings.
+final pushPermissionProvider = FutureProvider<PushPermission>(
+  (ref) => NotificationService.pushPermission(),
 );

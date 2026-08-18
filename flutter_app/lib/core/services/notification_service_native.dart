@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -14,6 +17,7 @@ import '../theme/app_colors.dart';
 import 'haptic_service.dart';
 import 'invite_dialog.dart';
 import 'notification_copy.dart';
+import 'push_permission.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Notification IDs — fixed so we can cancel/replace specific notifications
@@ -123,6 +127,39 @@ class NotificationService {
     return granted;
   }
 
+  /// Current OS-level permission, read without prompting.
+  static Future<PushPermission> pushPermission() async {
+    try {
+      final settings = await _fcm.getNotificationSettings();
+      return switch (settings.authorizationStatus) {
+        AuthorizationStatus.authorized ||
+        AuthorizationStatus.provisional =>
+          PushPermission.granted,
+        AuthorizationStatus.denied => PushPermission.denied,
+        AuthorizationStatus.notDetermined => PushPermission.prompt,
+      };
+    } catch (e) {
+      debugPrint('[Notifications] Permission check failed: $e');
+      return PushPermission.prompt;
+    }
+  }
+
+  static PushPermissionHelp permissionHelp() => PushPermissionHelp(
+        title: 'Notifications are turned off for ExamSaver',
+        steps: Platform.isIOS
+            ? const [
+                'Open Settings → Notifications → ExamSaver.',
+                'Switch on Allow Notifications.',
+              ]
+            : const [
+                'Open Settings → Apps → ExamSaver → Notifications.',
+                'Switch notifications on.',
+              ],
+        canOpenSettings: true,
+      );
+
+  static Future<bool> openSystemSettings() => openAppSettings();
+
   static Future<void> _initFCM() async {
     FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
 
@@ -139,6 +176,9 @@ class NotificationService {
 
       final type = message.data['type'] as String?;
       final route = message.data['route'] as String?;
+      // Android and iOS surface the push image on different sub-objects.
+      final imageUrl =
+          notification.android?.imageUrl ?? notification.apple?.imageUrl;
 
       if (type == 'new_follower') {
         // Show an actionable in-app banner so the user can follow back immediately.
@@ -155,6 +195,7 @@ class NotificationService {
           title: notification.title ?? '',
           body: notification.body ?? '',
           payload: route,
+          imageUrl: imageUrl,
         );
       }
     });
@@ -188,14 +229,72 @@ class NotificationService {
     required String title,
     required String body,
     String? payload,
+    String? imageUrl,
   }) async {
+    final imagePath =
+        imageUrl == null ? null : await _downloadNotificationImage(imageUrl);
+
     await _localNotifications.show(
       id,
       title,
       body,
-      _details(),
+      _details(imagePath: imagePath, title: title, body: body),
       payload: payload,
     );
+  }
+
+  /// iOS resolves an attachment's type from its file extension and silently
+  /// drops the image if it can't, so the temp file has to be named correctly.
+  /// Android decodes the bytes directly and doesn't care.
+  static String _imageExtension(String? contentType, String url) {
+    switch (contentType?.split(';').first.trim().toLowerCase()) {
+      case 'image/png':
+        return 'png';
+      case 'image/webp':
+        return 'webp';
+      case 'image/gif':
+        return 'gif';
+      case 'image/jpeg':
+        return 'jpg';
+    }
+
+    final urlExtension =
+        Uri.tryParse(url)?.path.split('.').last.toLowerCase() ?? '';
+    return const {'png', 'webp', 'gif', 'jpg', 'jpeg'}.contains(urlExtension)
+        ? urlExtension
+        : 'jpg';
+  }
+
+  /// Pulls a push image down to a temp file so it can be rendered inline.
+  ///
+  /// Only needed while the app is foregrounded — in that case we build the
+  /// notification ourselves, and the plugin can only read images off disk.
+  /// When the app is backgrounded the OS fetches the URL itself.
+  ///
+  /// Returns null on any failure: a notification without its picture still
+  /// beats no notification at all.
+  static Future<String?> _downloadNotificationImage(String url) async {
+    try {
+      final response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode != 200) {
+        debugPrint('[FCM] Image fetch returned ${response.statusCode}');
+        return null;
+      }
+
+      final dir = await getTemporaryDirectory();
+      final file = File(
+        '${dir.path}/push_${DateTime.now().millisecondsSinceEpoch}'
+        '.${_imageExtension(response.headers['content-type'], url)}',
+      );
+      await file.writeAsBytes(response.bodyBytes);
+      return file.path;
+    } catch (error) {
+      debugPrint('[FCM] Could not load notification image: $error');
+      return null;
+    }
   }
 
   // ── Schedule a notification at a specific local time ───────────────────────
@@ -222,7 +321,15 @@ class NotificationService {
 
   static final _vibrationPattern = Int64List.fromList([0, 250, 150, 250]);
 
-  static NotificationDetails _details() => NotificationDetails(
+  /// [imagePath] is a local file path — see [_downloadNotificationImage].
+  /// When set, Android renders it as an expandable big picture and iOS
+  /// attaches it to the alert.
+  static NotificationDetails _details({
+    String? imagePath,
+    String? title,
+    String? body,
+  }) =>
+      NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           _channelName,
@@ -232,11 +339,21 @@ class NotificationService {
           icon: '@mipmap/ic_launcher',
           enableVibration: true,
           vibrationPattern: _vibrationPattern,
+          styleInformation: imagePath == null
+              ? null
+              : BigPictureStyleInformation(
+                  FilePathAndroidBitmap(imagePath),
+                  contentTitle: title,
+                  summaryText: body,
+                ),
         ),
-        iOS: const DarwinNotificationDetails(
+        iOS: DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
+          attachments: imagePath == null
+              ? null
+              : [DarwinNotificationAttachment(imagePath)],
         ),
       );
 
