@@ -298,10 +298,55 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Sends the 6-digit recovery code to [email].
+  ///
+  /// No redirectTo: the reset is completed by typing the code into
+  /// [ResetPasswordScreen], never by following a link. Link-based recovery
+  /// would land on site_url and needs deep-link handling on native, which this
+  /// app has none of — and the emailed link silently pointed at
+  /// http://localhost:3000 until 2026-08-18, so nobody could ever finish a
+  /// reset. The code path has no such failure mode.
+  ///
+  /// Supabase deliberately succeeds for addresses with no account (it refuses
+  /// to leak who is registered), so a success here is NOT proof the email
+  /// exists. Callers must phrase the confirmation accordingly.
   Future<void> sendPasswordReset(String email) async {
     final client = _client;
     if (client == null) throw Exception('Supabase not configured');
     await client.auth.resetPasswordForEmail(email);
+  }
+
+  /// Completes a reset: exchanges the emailed code for a session, then writes
+  /// the new password.
+  ///
+  /// The two calls are inseparable — verifyOTP is what mints the session, and
+  /// updateUser refuses to run without one. That ordering has a consequence
+  /// worth knowing: if the code is accepted but the password write fails, the
+  /// user is signed in with their OLD password still active. The screen keeps
+  /// them on the form in that case rather than routing away, so a retry
+  /// finishes the job.
+  Future<void> resetPasswordWithOtp({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    final client = _client;
+    if (client == null) throw Exception('Supabase not configured');
+
+    state = state.copyWith(loading: true);
+    try {
+      final res = await client.auth.verifyOTP(
+        type: OtpType.recovery,
+        email: email,
+        token: token,
+      );
+      if (res.session == null) {
+        throw const AuthException('That code did not work. Please try again.');
+      }
+      await client.auth.updateUser(UserAttributes(password: newPassword));
+    } finally {
+      state = state.copyWith(loading: false);
+    }
   }
 
   Future<void> signIn({required String email, required String password}) async {

@@ -107,7 +107,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const Text('Reset Password', style: AppTextStyles.headingSmall),
                   const SizedBox(height: 4),
                   const Text(
-                    "Enter your email and we'll send you a reset link.",
+                    "Enter your email and we'll send you a 6-digit code to "
+                    'set a new password.',
                     style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 20),
@@ -123,21 +124,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 24),
                   ExamSaverButton(
-                    label: 'Send Reset Link',
+                    label: 'Send reset code',
                     loading: sending,
                     onTap: () async {
                       if (!formKey.currentState!.validate()) return;
                       setSheet(() => sending = true);
                       try {
+                        final email = emailCtrl.text.trim();
                         await ref
                             .read(authProvider.notifier)
-                            .sendPasswordReset(emailCtrl.text.trim());
+                            .sendPasswordReset(email);
                         if (ctx.mounted) {
                           Navigator.of(ctx).pop();
+                          // Wording stays conditional on purpose: Supabase
+                          // succeeds for unregistered addresses too, so
+                          // promising a code would confirm who has an account.
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Reset link sent — check your inbox.'),
+                              content: Text(
+                                  'If that address has an account, a code is on its way.'),
                             ),
+                          );
+                          context.go(
+                            '${AppRoutes.resetPassword}?email=${Uri.encodeComponent(email)}',
                           );
                         }
                       } catch (e) {

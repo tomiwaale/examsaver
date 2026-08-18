@@ -1,0 +1,89 @@
+# Supabase project configuration.
+#
+# This file exists for ONE reason: to put the auth email templates under version
+# control. Before it, supabase/email-templates/*.html were files that nothing
+# read — the real templates lived only in the dashboard, and the two drifted
+# (the branded confirm-signup.html sat in git for weeks while production kept
+# sending a hand-edited copy of Supabase's stock template).
+#
+# Deploy with:   supabase config push
+#
+# ⚠️  READ THE DIFF THAT `config push` PRINTS BEFORE CONFIRMING.
+#
+# config.toml is treated as the source of truth for the whole auth config, not
+# as a patch. Anything set in the dashboard but absent here can be reset to the
+# CLI's default by a push. The dangerous one is [auth.email.smtp]: this project
+# sends auth mail through Resend's SMTP, configured in the dashboard, and if the
+# diff proposes clearing it, ABORT — every verification code would stop being
+# delivered. Add the smtp block here (pass = "env(...)") and push again.
+#
+# Settings below were written to match production as of 2026-08-18. Where the
+# diff disagrees with a value here, the dashboard is what is actually live:
+# fix the value here to match, don't let the push change it, unless the change
+# is one you actually want.
+
+project_id = "quizify"
+
+[auth]
+enabled = true
+# Flutter web app. The marketing site (www.examsaverapp.com) is a separate
+# Netlify/Next.js deploy and is never an auth redirect target.
+site_url = "https://app.examsaverapp.com"
+additional_redirect_urls = ["https://app.examsaverapp.com"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+
+# Preserved to match remote exactly — see the diff notes above. Without these,
+# a push would silently turn off TOTP enrolment and phone signup, neither of
+# which this change is meant to touch.
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+# Phone auth is deliberately off. Nothing in flutter_app or admin calls
+# signInWithOtp with a phone — verifyOTP is always OtpType.signup with an email,
+# and the phone captured at registration is signup metadata, nothing more. The
+# project had Twilio enabled from an early experiment; an enabled SMS provider
+# with open phone signup and no code path behind it is just an SMS-pumping
+# target, so the 2026-08-18 push turned it off.
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
+# Leftover test number from that experiment. Inert while SMS is disabled; kept
+# so a push doesn't quietly rewrite remote state we didn't set out to touch.
+[auth.sms.test_otp]
+2348100823124 = "012345"
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+# The 6-digit wall added in 5487a2d depends on this being true. Turning it off
+# would let unverified addresses straight into the app.
+enable_confirmations = true
+secure_password_change = false
+# Resend-side pacing is handled in _shared/email.ts; this is Supabase's own
+# per-address floor on auth mail.
+max_frequency = "1m"
+# Must stay 6: EmailVerificationScreen renders exactly six input boxes.
+otp_length = 6
+# confirm-signup.html tells the user "this code expires in 1 hour" — these two
+# have to move together.
+otp_expiry = 3600
+
+# Dashboard → Authentication → Email Templates → "Confirm signup".
+# content_path is resolved from the directory you run the CLI in, not from
+# supabase/, so the path includes the supabase/ segment.
+[auth.email.template.confirmation]
+subject = "Confirm your ExamSaver email"
+content_path = "./supabase/email-templates/confirm-signup.html"
+
+# Dashboard → Authentication → Email Templates → "Reset Password".
+# The template must carry {{ .Token }} and no link: ResetPasswordScreen
+# completes the reset from a typed code, and the native app has no deep-link
+# handling to catch a recovery URL.
+[auth.email.template.recovery]
+subject = "Your ExamSaver password reset code"
+content_path = "./supabase/email-templates/reset-password.html"

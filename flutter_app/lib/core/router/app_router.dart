@@ -13,6 +13,7 @@ import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/phone_verification_screen.dart';
 import '../../features/auth/screens/email_verification_screen.dart';
+import '../../features/auth/screens/reset_password_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
@@ -73,6 +74,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == AppRoutes.splash ||
           loc == AppRoutes.phoneVerify ||
           loc == AppRoutes.verifyEmail ||
+          loc == AppRoutes.resetPassword ||
           loc.startsWith('/onboarding');
 
       // Logged-in user trying to visit auth/onboarding pages → send home
@@ -81,9 +83,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         // the code was just accepted. The screen navigates to first-run itself,
         // but this listener can win the race — so agree on the destination
         // rather than dropping a brand-new user straight onto the home tab.
-        return loc == AppRoutes.verifyEmail
-            ? AppRoutes.firstRun
-            : AppRoutes.home;
+        if (loc == AppRoutes.verifyEmail) return AppRoutes.firstRun;
+
+        // Exception: verifying a recovery code signs the user in BEFORE the new
+        // password has been written. Redirecting here would yank the form away
+        // mid-reset and leave the old password in place, so stay put and let
+        // the screen route once updateUser succeeds.
+        if (loc == AppRoutes.resetPassword) return null;
+
+        return AppRoutes.home;
       }
 
       // Guest trying to visit protected pages → send to login
@@ -134,6 +142,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => EmailVerificationScreen(
           email: Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
           autoSend: state.uri.queryParameters['resend'] == '1',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        builder: (context, state) => ResetPasswordScreen(
+          email: Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
         ),
       ),
 
@@ -379,6 +393,7 @@ class AppRoutes {
   static const register = '/register';
   static const phoneVerify = '/phone-verify';
   static const verifyEmail = '/verify-email';
+  static const resetPassword = '/reset-password';
   static const home = '/home';
   static const materials = '/materials';
   static const practice = '/practice';
