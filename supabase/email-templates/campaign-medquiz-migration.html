@@ -1,0 +1,152 @@
+<!--
+  Campaign body — paste into Dashboard → Email → Email body (HTML).
+
+  Audience: the imported medquiz.ng list (Import Contacts → batch label
+  "medquiz-migration", then target that batch in the segment filter). These
+  people never signed up for ExamSaver, so the footer says medquiz — do not
+  copy the "you signed up for ExamSaver" line from campaign-product-update.html.
+
+  There is no account migration: nothing carries over from medquiz, so the copy
+  asks for a fresh sign-up rather than implying their old login works.
+
+  Feature claims map to what ships today: upload → flashcards/MCQs/summary,
+  spaced repetition, saved quiz library with pause/resume (d1184c8), challenge
+  rooms with join-by-code and live reveal (4fbaf2c, c0531a3), competitions with
+  leaderboards, voice-note transcription, web + Android + iOS with sync.
+
+  MUST keep {{unsubscribe_url}} — admin-email-campaign rejects a body without
+  it, and each recipient gets a unique signed URL substituted at send time.
+
+  Branding matches layout() in _shared/lifecycle-email-copy.ts.
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0;padding:0;background:#f3f4f6;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+
+      <!-- Preheader adds to the subject instead of repeating it — the two sit
+           side by side in the inbox preview. -->
+      <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;">
+        Your own notes in, flashcards and practice questions out. Free to start.
+      </div>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <tr>
+          <td bgcolor="#4f46e5" style="background:#4f46e5;padding:24px 32px;">
+            <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.01em;">ExamSaver</span>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:32px 32px 0;color:#111827;font-size:15px;line-height:1.6;">
+
+            <p style="margin:0 0 16px;font-size:22px;font-weight:700;">I built the thing MedQuiz should have been</p>
+
+            <p style="margin:0 0 20px;color:#4b5563;">
+              Hey — it's Tomi. You signed up for MedQuiz at some point, which means you and I
+              have the same problem: too much material, not enough time, and a stack of notes
+              that somehow never turns into actual revision.
+            </p>
+
+            <p style="margin:0 0 20px;color:#4b5563;">
+              MedQuiz gave you questions I'd put together. Useful, but the questions were never
+              <em>your</em> questions — not your lecturer's slides, not the chapter you're
+              actually being tested on this week. That was the ceiling, and I couldn't raise it
+              without rebuilding the whole thing.
+            </p>
+
+            <p style="margin:0 0 28px;color:#4b5563;">
+              So I rebuilt the whole thing. It's called <strong>ExamSaver</strong>, and instead of
+              handing you a fixed question bank, it turns whatever you're studying into one.
+            </p>
+
+            <!-- Divider -->
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+              <tr><td height="1" bgcolor="#e5e7eb" style="background:#e5e7eb;line-height:1px;font-size:1px;">&nbsp;</td></tr>
+            </table>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Drop in your material, get study material back</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              A lecture PDF, a photo of a page from a textbook, pasted text, even a voice recording
+              of a lecture — ExamSaver reads it and gives you flashcards, multiple-choice questions,
+              and a clean summary in about the time it takes to make coffee. All of it grounded in
+              the exact material you uploaded, so nothing shows up that your lecturer never taught.
+            </p>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">The hard cards come back until they stick</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Flashcards are scheduled with spaced repetition — the ones you keep missing resurface
+              sooner, the ones you've nailed get out of your way. It's the difference between
+              re-reading a deck and actually remembering it in the exam hall.
+            </p>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Quizzes you can pause, redo, and keep</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Get interrupted halfway through and the quiz waits for you — close the app, come back
+              tomorrow, pick up on the exact question you stopped on. Every quiz you generate stays
+              in your library, so you can sit it again a week before the exam instead of starting
+              from scratch.
+            </p>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Challenge your coursemates in real time</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              Share a room code and quiz head-to-head against your friends, answers revealing as
+              everyone locks them in. Running a class or a club? You can set up a full competition
+              with a live leaderboard. Revision gets a lot less lonely when it's a group chat with
+              scores attached.
+            </p>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">Everywhere you study</p>
+            <p style="margin:0 0 28px;color:#4b5563;">
+              Web app on your laptop, Android and iOS on your phone, everything in sync. Generate a
+              set on your laptop after a lecture, drill it on the bus home.
+            </p>
+
+            <!-- Divider -->
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+              <tr><td height="1" bgcolor="#e5e7eb" style="background:#e5e7eb;line-height:1px;font-size:1px;">&nbsp;</td></tr>
+            </table>
+
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#111827;">One thing to know before you click</p>
+            <p style="margin:0 0 24px;color:#4b5563;">
+              ExamSaver is a separate app, so your MedQuiz login won't work here — you'll need to
+              create an account, which takes about thirty seconds. And it's not med-only any more:
+              medicine, law, engineering, languages, JAMB and post-UTME prep, whatever you're
+              carrying this semester. It's free to start, with limits generous enough for everyday
+              revision.
+            </p>
+
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">
+              <tr>
+                <td bgcolor="#4f46e5" style="border-radius:10px;background:#4f46e5;">
+                  <a href="https://examsaverapp.com" style="display:inline-block;padding:12px 24px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:10px;">Try ExamSaver free</a>
+                </td>
+              </tr>
+            </table>
+
+            <p style="margin:0 0 24px;color:#6b7280;font-size:14px;">
+              My honest suggestion: upload one set of notes from whatever you're studying this week
+              and see what comes back. That's the whole pitch — five minutes will tell you more than
+              this email can.
+            </p>
+
+            <p style="margin:0 0 8px;color:#4b5563;">
+              And if it doesn't work the way you expected, or there's something you wish it did,
+              just reply to this email. It comes straight to me.
+            </p>
+            <p style="margin:0 0 4px;color:#111827;font-weight:600;">Tomi</p>
+            <p style="margin:0 0 8px;color:#9ca3af;font-size:13px;">Founder, ExamSaver (and MedQuiz, once upon a time)</p>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:24px 32px 28px;color:#9ca3af;font-size:12px;line-height:1.5;">
+            You're receiving this because you signed up for MedQuiz. ExamSaver is what I built next.<br />
+            <a href="{{unsubscribe_url}}" style="color:#9ca3af;text-decoration:underline;">Unsubscribe</a>
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>

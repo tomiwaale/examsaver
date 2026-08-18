@@ -1,0 +1,113 @@
+<!--
+  Campaign body — paste into Dashboard → Email → Email body (HTML).
+
+  Audience: people who submitted the signup form while the stale web build was
+  live on Netlify. Their auth.users row exists (handle_new_user writes the
+  profile immediately, see 071's header) but email_confirmed_at is NULL, so the
+  app refuses them. Pull the list with:
+
+    select u.email
+    from auth.users u
+    where u.email_confirmed_at is null
+      and u.created_at > now() - interval '30 days'
+    order by u.created_at desc;
+
+  Then paste it into the campaign's explicit-address field — that path
+  short-circuits every other filter, so nobody else can be caught in it.
+  Cap is MAX_EXPLICIT_EMAILS = 200 per send.
+
+  The instruction is SIGN IN, never sign up again: login_screen.dart:56 detects
+  Supabase's "email not confirmed" and routes to /verify-email?resend=1, which
+  fires a fresh code on arrival. A second signup attempt now fails loudly on the
+  decoy-user check instead, so telling them to re-register would dead-end them.
+
+  Codes expire in 1 hour (see confirm-signup.html), which is why the copy sends
+  them to the app first and the code second.
+
+  MUST keep {{unsubscribe_url}} — admin-email-campaign rejects a body without
+  it, and each recipient gets a unique signed URL substituted at send time.
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0;padding:0;background:#f3f4f6;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+
+      <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;">
+        Sign in with the same email and password — we'll send you a fresh code.
+      </div>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+        <tr>
+          <td bgcolor="#4f46e5" style="background:#4f46e5;padding:24px 32px;">
+            <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.01em;">ExamSaver</span>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:32px 32px 0;color:#111827;font-size:15px;line-height:1.6;">
+
+            <p style="margin:0 0 16px;font-size:22px;font-weight:700;">That was my fault — your account is fine</p>
+
+            <p style="margin:0 0 20px;color:#4b5563;">
+              You tried to create an ExamSaver account recently and it didn't go through.
+              A broken version of the web app was live, so the verification code we emailed
+              you had nowhere to go — which is also why you may have received that email
+              more than once. Nothing was wrong on your end.
+            </p>
+
+            <p style="margin:0 0 28px;color:#4b5563;">
+              It's fixed and deployed. Your account is already there, waiting on that one
+              last step — it takes about a minute to finish.
+            </p>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+              <tr>
+                <td bgcolor="#f9fafb" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;color:#4b5563;font-size:15px;line-height:1.7;">
+                  <strong style="color:#111827;">1.</strong> Open ExamSaver and tap <strong style="color:#111827;">Sign in</strong> — not Sign up.<br />
+                  <strong style="color:#111827;">2.</strong> Use the same email and password you chose the first time.<br />
+                  <strong style="color:#111827;">3.</strong> A fresh 6-digit code lands in your inbox automatically. Type it in.<br />
+                  <strong style="color:#111827;">4.</strong> That's it — you're in.
+                </td>
+              </tr>
+            </table>
+
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+              <tr>
+                <td bgcolor="#4f46e5" style="border-radius:10px;background:#4f46e5;">
+                  <a href="https://app.examsaverapp.com" style="display:inline-block;padding:12px 24px;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:10px;">Sign in and finish setting up</a>
+                </td>
+              </tr>
+            </table>
+
+            <p style="margin:0 0 12px;color:#6b7280;font-size:14px;">
+              Two things worth knowing: the code expires after an hour, so it's easiest to
+              open the app first and let it send you a new one. And if it's not in your inbox
+              within a minute, check spam — dragging it out helps the next one land properly.
+            </p>
+
+            <p style="margin:0 0 24px;color:#6b7280;font-size:14px;">
+              Don't sign up again — your email is already registered, so a second attempt will
+              just bounce. If the password has gone from memory, use <strong>Forgot password</strong>
+              on the sign-in screen instead.
+            </p>
+
+            <p style="margin:0 0 8px;color:#4b5563;">
+              Sorry for the runaround. If it still won't let you in, reply to this email and
+              tell me what you're seeing — it comes straight to me and I'll sort it out.
+            </p>
+            <p style="margin:0 0 4px;color:#111827;font-weight:600;">Tomi</p>
+            <p style="margin:0 0 8px;color:#9ca3af;font-size:13px;">Founder, ExamSaver</p>
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding:24px 32px 28px;color:#9ca3af;font-size:12px;line-height:1.5;">
+            You're receiving this because you started creating an ExamSaver account.<br />
+            <a href="{{unsubscribe_url}}" style="color:#9ca3af;text-decoration:underline;">Unsubscribe</a>
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>
