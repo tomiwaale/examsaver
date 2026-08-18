@@ -409,7 +409,9 @@ final dueReviewsCountProvider = FutureProvider<int>((ref) async {
   final userId = Supabase.instance.client.auth.currentUser?.id;
   if (userId == null) return 0;
 
-  final now = DateTime.now().toIso8601String();
+  // UTC, not local: Postgres reads an offset-less timestamp as UTC, which
+  // would count cards that only fall due later today.
+  final now = DateTime.now().toUtc().toIso8601String();
   final results = await Future.wait([
     Supabase.instance.client
         .from('card_reviews')
@@ -542,15 +544,18 @@ final flashcardSessionProvider =
   due.shuffle(rng);
   notDue.shuffle(rng);
 
-  // Not-due cards are never included — the SRS schedule is always respected.
+  // Review mode respects the SRS schedule and drops not-due cards; "study all"
+  // is an explicit request for the whole deck, so they follow the due ones.
   // due contains both never-reviewed cards and cards whose next_review_at <= now.
+  final studyAll = params.flashcardMode == FlashcardStudyMode.allCards;
+
   return FlashcardSession(
     studySetId: setId,
-    deck: due,
+    deck: studyAll ? [...due, ...notDue] : due,
     studyMode: params.flashcardMode,
     totalCards: deck.length,
     dueCards: due.length,
-    hiddenCards: notDue.length,
+    hiddenCards: studyAll ? 0 : notDue.length,
   );
 });
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -240,7 +240,7 @@ async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str
     """
     import uuid
     existing = await sb.table("study_sets") \
-        .select("id") \
+        .select("id, items") \
         .eq("material_id", material_id) \
         .eq("type", kind) \
         .order("created_at", desc=True) \
@@ -248,11 +248,15 @@ async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str
         .execute()
     if existing.data:
         set_id = existing.data[0]["id"]
+        if kind == "flashcard":
+            items = _carry_over_card_ids(existing.data[0].get("items"), items)
         await sb.table("study_sets").update({
             "items": items,
             "question_count": len(items),
             "updated_at": _now_iso(),
         }).eq("id", set_id).execute()
+        if kind == "flashcard":
+            await _drop_stranded_card_reviews(sb, set_id, items)
         return set_id
     set_id = str(uuid.uuid4())
     await sb.table("study_sets").insert({
@@ -263,6 +267,64 @@ async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str
         "question_count": len(items),
     }).execute()
     return set_id
+
+
+def _card_key(card: Any) -> str:
+    """Identity of a flashcard across regenerations: its prompt."""
+    if not isinstance(card, dict):
+        return ""
+    return " ".join(str(card.get("front") or "").split()).casefold()
+
+
+def _carry_over_card_ids(old_items: Any, new_items: list) -> list:
+    """Give regenerated cards the ids their earlier versions had.
+
+    Overwriting a deck in place keeps card_reviews attached to the set, but the
+    generator mints a fresh uuid per card, so without this every card's SM-2
+    schedule is stranded on an id that no longer exists — and those rows stay
+    due forever, inflating the home queue with cards no session can show.
+    """
+    if not isinstance(old_items, list):
+        return new_items
+
+    ids_by_key: dict[str, str] = {}
+    for old in old_items:
+        key = _card_key(old)
+        card_id = old.get("id") if isinstance(old, dict) else None
+        if key and card_id:
+            ids_by_key.setdefault(key, str(card_id))
+
+    carried: list = []
+    used: set[str] = set()
+    for card in new_items:
+        if not isinstance(card, dict):
+            carried.append(card)
+            continue
+        previous_id = ids_by_key.get(_card_key(card))
+        if previous_id and previous_id not in used:
+            used.add(previous_id)
+            carried.append({**card, "id": previous_id})
+        else:
+            carried.append(card)
+    return carried
+
+
+async def _drop_stranded_card_reviews(sb, set_id: str, items: list) -> None:
+    """Delete SM-2 rows for cards this deck no longer contains.
+
+    They can never be reviewed again, so they would otherwise sit permanently
+    past due in every due-card count.
+    """
+    live_ids = [
+        str(card["id"])
+        for card in items
+        if isinstance(card, dict) and card.get("id")
+    ]
+    if not live_ids:
+        return
+    await sb.table("card_reviews").delete().eq("study_set_id", set_id).not_.in_(
+        "card_id", live_ids
+    ).execute()
 
 
 async def _insert_quiz_set(

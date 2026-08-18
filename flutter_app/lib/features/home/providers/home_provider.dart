@@ -242,16 +242,22 @@ Future<HomeMission> _loadHomeMission({
       .from('study_sets')
       .select('id, material_id')
       .inFilter('material_id', materialById.keys.toList())
-      .eq('type', 'flashcard');
+      .eq('type', 'flashcard')
+      .eq('is_archived', false)
+      .order('created_at', ascending: false);
 
+  // Only the newest live set per material counts — that is the one the CTA
+  // opens, and counting a material's older sets would promise cards the
+  // session will never show.
   final setIdByMaterialId = <String, String>{};
   final materialIdBySetId = <String, String>{};
 
   for (final row in flashcardSets as List) {
     final data = Map<String, dynamic>.from(row as Map);
-    final setId = data['id'] as String;
     final materialId = data['material_id'] as String;
-    setIdByMaterialId.putIfAbsent(materialId, () => setId);
+    if (setIdByMaterialId.containsKey(materialId)) continue;
+    final setId = data['id'] as String;
+    setIdByMaterialId[materialId] = setId;
     materialIdBySetId[setId] = materialId;
   }
 
@@ -259,15 +265,34 @@ Future<HomeMission> _loadHomeMission({
   if (materialIdBySetId.isNotEmpty) {
     final dueRows = await sb
         .from('card_reviews')
-        .select('study_set_id')
+        .select('study_set_id, card_id')
         .eq('user_id', userId)
         .inFilter('study_set_id', materialIdBySetId.keys.toList())
-        .lte('next_review_at', DateTime.now().toIso8601String());
+        // Must be UTC: a naive local timestamp is read as UTC by Postgres, so
+        // east-of-UTC users would count cards that aren't due for hours yet.
+        .lte('next_review_at', DateTime.now().toUtc().toIso8601String());
 
-    for (final row in dueRows as List) {
-      final studySetId = (row as Map)['study_set_id'] as String;
+    final rows = [
+      for (final row in dueRows as List) Map<String, dynamic>.from(row as Map),
+    ];
+
+    // Reviews stranded by a regenerated deck point at cards that no longer
+    // exist. They stay past due forever, so counting them advertises a queue
+    // the session can't open. Cards are only fetched for decks that have due
+    // rows, which keeps the home load off the full deck text.
+    final cardIdsBySetId = await _cardIdsForSets(
+      sb,
+      rows.map((row) => row['study_set_id'] as String).toSet(),
+    );
+
+    for (final data in rows) {
+      final studySetId = data['study_set_id'] as String;
       final materialId = materialIdBySetId[studySetId];
       if (materialId == null) continue;
+      final cardIds = cardIdsBySetId[studySetId];
+      if (cardIds != null && !cardIds.contains(data['card_id'] as String?)) {
+        continue;
+      }
       dueByMaterialId.update(materialId, (count) => count + 1,
           ifAbsent: () => 1);
     }
@@ -319,6 +344,39 @@ Future<HomeMission> _loadHomeMission({
     materialTitle: primary.title,
     estimatedMinutes: 4,
   );
+}
+
+/// Card ids currently held by each of [setIds], keyed by set id.
+Future<Map<String, Set<String>>> _cardIdsForSets(
+  SupabaseClient sb,
+  Set<String> setIds,
+) async {
+  if (setIds.isEmpty) return const {};
+  final rows = await sb
+      .from('study_sets')
+      .select('id, items')
+      .inFilter('id', setIds.toList());
+
+  return {
+    for (final row in rows as List)
+      (row as Map)['id'] as String: _cardIdsOf(
+        row['id'] as String,
+        row['items'],
+      ),
+  };
+}
+
+/// Card ids held by a set's `items`, derived the same way the flashcard
+/// session derives them so both agree on which cards still exist.
+Set<String> _cardIdsOf(String setId, dynamic items) {
+  final ids = <String>{};
+  if (items is! List) return ids;
+  for (var i = 0; i < items.length; i++) {
+    final item = items[i];
+    final rawId = item is Map ? (item['id'] as String?)?.trim() : null;
+    ids.add(rawId != null && rawId.isNotEmpty ? rawId : '$setId:$i');
+  }
+  return ids;
 }
 
 int _estimateMinutes(int dueCards) {

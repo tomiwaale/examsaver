@@ -11,6 +11,7 @@ import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/math_text.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../achievements/providers/achievements_provider.dart';
+import '../../home/providers/home_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
@@ -296,6 +297,9 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
     if (_totalRated == 0) return;
     ref.invalidate(flashcardSessionProvider(widget.params));
     ref.invalidate(dueReviewsCountProvider);
+    // The home mission card is built from its own due-count query, so without
+    // this it keeps advertising the cards that were just cleared.
+    ref.invalidate(homeStatsProvider);
   }
 
   void _flip() {
