@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb, Uint8List;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
@@ -14,6 +16,7 @@ import '../providers/material_upload_provider.dart';
 import '../../achievements/models/badge_model.dart';
 import '../../achievements/providers/achievements_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../practice/widgets/topic_quiz_sheet.dart';
 
 class AddMaterialScreen extends ConsumerStatefulWidget {
   const AddMaterialScreen({super.key});
@@ -171,13 +174,45 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
     if (!allowed) return;
 
+    final notifier = ref.read(materialUploadProvider.notifier);
+
+    // In the browser there is no temp directory to write to and no file path
+    // to upload from: path_provider has no web implementation and the dart:io
+    // File above is the stub. Send the text straight through as bytes, the
+    // same way the web branch of _pickAndUpload does.
+    if (kIsWeb) {
+      notifier.uploadBytes(Uint8List.fromList(utf8.encode(text)), '$title.txt');
+      return;
+    }
+
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$title.txt');
     await file.writeAsString(text);
-    ref.read(materialUploadProvider.notifier).uploadFile(file, '$title.txt');
+    notifier.uploadFile(file, '$title.txt');
   }
 
+  /// Voice notes are switched off on every platform while recording is being
+  /// fixed — it dead-ends on web (the recorder writes through path_provider and
+  /// dart:io, and dart:io is stubbed out in the browser by the conditional
+  /// import at the top of this file) and is broken on mobile too.
+  ///
+  /// The recording flow below is left intact behind this flag: flip it back to
+  /// `true` to re-enable the feature, no other change needed.
+  static const bool _voiceNotesEnabled = false;
+
   Future<void> _showVoiceRecordingSheet() async {
+    if (!_voiceNotesEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Voice notes are coming soon — upload a file or paste your '
+            'notes for now.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final status = await Permission.microphone.request();
     if (!status.isGranted) {
       if (mounted) {
@@ -302,10 +337,21 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
               onTap: _showPasteTextSheet,
             ),
             const SizedBox(height: 12),
+            // No file to upload — the quiz itself becomes the material, so it
+            // lands in this list alongside everything else.
+            _UploadOption(
+              icon: Icons.bolt_rounded,
+              title: 'Start from a Topic',
+              subtitle: 'Type a topic and get a quiz in seconds.',
+              onTap: () => showTopicQuizSheet(context),
+            ),
+            const SizedBox(height: 12),
             _UploadOption(
               icon: Icons.mic_rounded,
               title: 'Voice Note',
-              subtitle: 'Record your thoughts or lectures.',
+              subtitle: _voiceNotesEnabled
+                  ? 'Record your thoughts or lectures.'
+                  : 'Coming soon.',
               onTap: _showVoiceRecordingSheet,
             ),
 

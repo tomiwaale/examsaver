@@ -11,6 +11,8 @@ import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
+import '../widgets/explain_sheet.dart';
+import '../widgets/topic_quiz_sheet.dart';
 
 class PracticeScreen extends ConsumerWidget {
   const PracticeScreen({super.key});
@@ -36,6 +38,11 @@ class PracticeScreen extends ConsumerWidget {
                 child: Text('Practice', style: AppTextStyles.headingLarge),
               ),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 20)),
+
+            // Study without uploading — the fastest path to a first quiz,
+            // and where a user lands when their notes don't cover something.
+            const SliverToBoxAdapter(child: _QuickStartEntry()),
             const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
             // Saved quizzes — every generated quiz, redoable
@@ -138,6 +145,106 @@ class PracticeScreen extends ConsumerWidget {
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ── Quick start entry ─────────────────────────────────────────────────────────
+
+/// Type a topic, get a quiz. Sits above the material list because a new user
+/// has no materials yet, and uploading one takes minutes — this takes seconds.
+class _QuickStartEntry extends StatelessWidget {
+  const _QuickStartEntry();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => showTopicQuizSheet(context),
+              child: Ink(
+                decoration: BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.bolt_rounded,
+                            color: Colors.white, size: 22),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Quick Quiz',
+                              style: AppTextStyles.labelLarge
+                                  .copyWith(color: Colors.white),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Type any topic — no upload needed',
+                              style: AppTextStyles.bodySmall
+                                  .copyWith(color: Colors.white70),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded,
+                          color: Colors.white70),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Material(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => showExplainSheet(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 13),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lightbulb_rounded,
+                        size: 18, color: AppColors.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Explain a concept',
+                        style: AppTextStyles.labelMedium
+                            .copyWith(color: AppColors.textPrimary),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 20, color: AppColors.textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

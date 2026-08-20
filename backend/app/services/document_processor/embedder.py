@@ -4,6 +4,8 @@ stores them in Supabase (pgvector) using Gemini embeddings.
 """
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from google import genai
 from google.genai import types
 from supabase import AClient
@@ -70,3 +72,55 @@ async def similarity_search(
     ).execute()
 
     return [row["content"] for row in (result.data or [])]
+
+
+class GroundingHit(NamedTuple):
+    """One retrieved chunk plus the material it came from."""
+    content: str
+    material_id: str
+    material_title: str
+    similarity: float
+
+
+async def search_user_chunks(
+    query: str,
+    user_id: str,
+    supabase: AClient,
+    top_k: int = 10,
+    min_similarity: float = 0.55,
+) -> list[GroundingHit]:
+    """Find chunks relevant to a query across everything the user has uploaded.
+
+    Unlike `similarity_search`, which is scoped to one material, this asks
+    whether the user's own library covers a topic at all — so a topic quiz or
+    a concept explanation can be grounded in their syllabus instead of the
+    model's general knowledge. Returns [] when nothing clears
+    `min_similarity`, which callers should treat as "fall back to general
+    knowledge", not as an error.
+    """
+    response = await _client.aio.models.embed_content(
+        model=settings.embedding_model,
+        contents=[query],
+        config=_embed_config("RETRIEVAL_QUERY"),
+    )
+    query_embedding = response.embeddings[0].values
+
+    result = await supabase.rpc(
+        "match_user_chunks",
+        {
+            "query_embedding": query_embedding,
+            "match_count": top_k,
+            "filter_user_id": user_id,
+            "min_similarity": min_similarity,
+        },
+    ).execute()
+
+    return [
+        GroundingHit(
+            content=row["content"],
+            material_id=row["material_id"],
+            material_title=row.get("material_title") or "Untitled",
+            similarity=float(row.get("similarity") or 0.0),
+        )
+        for row in (result.data or [])
+    ]

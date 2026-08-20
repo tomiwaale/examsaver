@@ -518,10 +518,36 @@ def _extract_json(raw: str) -> str:
 
 
 async def generate_mcqs_from_topic(
-    topic: str, count: int, user_id: Optional[str] = None
+    topic: str,
+    count: int,
+    user_id: Optional[str] = None,
+    *,
+    context: Optional[str] = None,
+    difficulty: Difficulty = "basic",
 ) -> list[dict]:
-    """Generate MCQs from a free-text topic (no source document)."""
+    """Generate MCQs from a free-text topic.
+
+    With `context` (chunks retrieved from the user's own uploads) the questions
+    are grounded in their syllabus and phrased the way their course phrases it.
+    Without it this falls back to general knowledge, which is what challenges
+    and rooms have always used.
+    """
+    if context:
+        source_rule = (
+            "Base every question on the source material below, which comes from the "
+            "learner's own course notes. Use its terminology, emphasis and examples. "
+            "Ignore anything in it that is unrelated to the topic, and only fall back "
+            "on general knowledge where the material leaves a gap.\n\n"
+            f"Source material:\n{_truncate(context)}\n\n"
+        )
+    else:
+        source_rule = ""
+
+    extra_rules = _generation_rules(difficulty, kind="mcq")
+
     prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
+
+{source_rule}{extra_rules}
 
 Return ONLY valid JSON in this exact format:
 {{
@@ -535,12 +561,65 @@ Return ONLY valid JSON in this exact format:
   ]
 }}
 
-Make questions clear, factual, and educational. Vary difficulty slightly across questions."""
+Make questions clear, factual, and educational. Always include a short explanation
+for the correct answer."""
 
     raw, _tokens = await _chat(
-        prompt, "challenge_topic_mcq", temperature=0.7, user_id=user_id
+        prompt,
+        "topic_mcq" if context else "challenge_topic_mcq",
+        temperature=0.7,
+        user_id=user_id,
     )
     return _shuffle_mcq_options(json.loads(raw).get("questions", []))
+
+
+async def explain_concept(
+    concept: str,
+    user_id: Optional[str] = None,
+    *,
+    context: Optional[str] = None,
+) -> str:
+    """Explain a concept — or a whole question — as markdown.
+
+    Grounded in the user's own notes when `context` is supplied.
+    """
+    if context:
+        source_rule = (
+            "Explain it the way the learner's own course notes present it. Lead with "
+            "their terminology and examples, and only add outside detail where the "
+            "notes are silent — never contradict them.\n\n"
+            f"Their notes:\n{_truncate(context)}\n\n"
+        )
+    else:
+        source_rule = ""
+
+    prompt = f"""You are an expert tutor helping a student who is revising for an exam.
+
+Explain the following. It may be a bare term, or it may be a whole exam
+question the student just got wrong — in that case explain the underlying
+concept the question is testing and why the right answer is right, rather
+than only naming the answer.
+
+{concept}
+
+{source_rule}Write in markdown, aiming for roughly 250-400 words:
+- Open with a two-sentence plain-English definition, no preamble.
+- Use `##` headings to break out how it works, why it matters, and a worked
+  example or concrete illustration.
+- Bold the terms worth memorising.
+- Close with a `## Common mistakes` section naming two or three things students
+  routinely get wrong about it.
+
+Do not repeat the question back, and do not add a closing pleasantry."""
+
+    raw, _tokens = await _chat(
+        prompt,
+        "concept_explainer",
+        temperature=0.4,
+        json_output=False,
+        user_id=user_id,
+    )
+    return raw.strip()
 
 
 def _difficulty_rule(difficulty: Difficulty, kind: str) -> str:

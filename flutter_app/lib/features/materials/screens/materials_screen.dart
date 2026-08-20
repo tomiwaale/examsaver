@@ -514,11 +514,13 @@ class _MaterialListItem extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                material.isPdf
-                    ? Icons.picture_as_pdf_rounded
-                    : material.isImage
-                        ? Icons.image_rounded
-                        : Icons.sticky_note_2_rounded,
+                material.isTopic
+                    ? Icons.bolt_rounded
+                    : material.isPdf
+                        ? Icons.picture_as_pdf_rounded
+                        : material.isImage
+                            ? Icons.image_rounded
+                            : Icons.sticky_note_2_rounded,
                 color: color,
                 size: 24,
               ),
@@ -534,9 +536,11 @@ class _MaterialListItem extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          material.fileExtension.isEmpty
-                              ? _statusLabel(material.status)
-                              : '${material.fileExtension.toUpperCase()} • ${_statusLabel(material.status)}',
+                          material.isTopic
+                              ? 'Topic • ${_statusLabel(material.status)}'
+                              : material.fileExtension.isEmpty
+                                  ? _statusLabel(material.status)
+                                  : '${material.fileExtension.toUpperCase()} • ${_statusLabel(material.status)}',
                           style: AppTextStyles.bodySmall
                               .copyWith(color: AppColors.textSecondary),
                           overflow: TextOverflow.ellipsis,

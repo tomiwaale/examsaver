@@ -16,6 +16,12 @@ class GenerateParams {
   final int? count; // null = use server default / accept cache
   final FlashcardStudyMode flashcardMode;
 
+  /// This session came from a typed topic that the user's own materials did
+  /// not cover, so the questions are general knowledge. Carried through so
+  /// the result screen can point them at uploading — a topic quiz that WAS
+  /// grounded in their notes needs no such nudge.
+  final bool ungroundedTopic;
+
   const GenerateParams({
     required this.materialId,
     this.studySetId,
@@ -24,6 +30,7 @@ class GenerateParams {
     this.usmleMode = false,
     this.count,
     this.flashcardMode = FlashcardStudyMode.dueOnly,
+    this.ungroundedTopic = false,
   });
 
   GenerateParams copyWith({
@@ -35,6 +42,7 @@ class GenerateParams {
     int? count,
     bool clearCount = false,
     FlashcardStudyMode? flashcardMode,
+    bool? ungroundedTopic,
   }) {
     return GenerateParams(
       materialId: materialId ?? this.materialId,
@@ -44,6 +52,7 @@ class GenerateParams {
       usmleMode: usmleMode ?? this.usmleMode,
       count: clearCount ? null : (count ?? this.count),
       flashcardMode: flashcardMode ?? this.flashcardMode,
+      ungroundedTopic: ungroundedTopic ?? this.ungroundedTopic,
     );
   }
 
@@ -56,7 +65,8 @@ class GenerateParams {
       other.difficulty == difficulty &&
       other.usmleMode == usmleMode &&
       other.count == count &&
-      other.flashcardMode == flashcardMode;
+      other.flashcardMode == flashcardMode &&
+      other.ungroundedTopic == ungroundedTopic;
 
   @override
   int get hashCode => Object.hash(
@@ -67,6 +77,7 @@ class GenerateParams {
         usmleMode,
         count,
         flashcardMode,
+        ungroundedTopic,
       );
 }
 
@@ -713,4 +724,137 @@ String _summaryTextFromItems(dynamic items) {
     }
   }
   throw Exception('Summary payload is malformed.');
+}
+
+// ── Topic quizzes & concept explainer ────────────────────────────────────────
+// Study without uploading: the backend generates from a typed topic, grounding
+// the questions in the user's own materials whenever their library covers it.
+// The result is a real material + study set, so the quiz lands in Saved
+// Quizzes and can be redone, reviewed and shared like any other.
+
+/// A material that supplied context for a grounded generation.
+class GroundingSource {
+  final String materialId;
+  final String title;
+
+  const GroundingSource({required this.materialId, required this.title});
+
+  factory GroundingSource.fromJson(Map<String, dynamic> j) => GroundingSource(
+        materialId: j['material_id'] as String,
+        title: (j['title'] as String?)?.trim().isNotEmpty == true
+            ? (j['title'] as String).trim()
+            : 'Untitled',
+      );
+}
+
+List<GroundingSource> _sourcesFrom(dynamic raw) => (raw as List? ?? [])
+    .map((s) => GroundingSource.fromJson(Map<String, dynamic>.from(s as Map)))
+    .toList();
+
+/// Answers "do my notes cover this?" before a generation is spent.
+class TopicPreview {
+  final bool grounded;
+  final List<GroundingSource> sources;
+
+  /// Topic quizzes left this month. -1 means unlimited.
+  final int quotaRemaining;
+  final int quotaLimit;
+
+  const TopicPreview({
+    required this.grounded,
+    required this.sources,
+    required this.quotaRemaining,
+    required this.quotaLimit,
+  });
+
+  bool get isUnlimited => quotaLimit == -1;
+  bool get isExhausted => !isUnlimited && quotaRemaining <= 0;
+
+  factory TopicPreview.fromJson(Map<String, dynamic> j) => TopicPreview(
+        grounded: j['grounded'] as bool? ?? false,
+        sources: _sourcesFrom(j['sources']),
+        quotaRemaining: j['quota_remaining'] as int? ?? -1,
+        quotaLimit: j['quota_limit'] as int? ?? -1,
+      );
+}
+
+class TopicQuizResult {
+  final String setId;
+  final String materialId;
+  final int count;
+  final bool grounded;
+  final List<GroundingSource> sources;
+
+  const TopicQuizResult({
+    required this.setId,
+    required this.materialId,
+    required this.count,
+    required this.grounded,
+    required this.sources,
+  });
+
+  factory TopicQuizResult.fromJson(Map<String, dynamic> j) => TopicQuizResult(
+        setId: j['set_id'] as String,
+        materialId: j['material_id'] as String,
+        count: j['count'] as int? ?? 0,
+        grounded: j['grounded'] as bool? ?? false,
+        sources: _sourcesFrom(j['sources']),
+      );
+}
+
+class ConceptExplanation {
+  final String concept;
+  final String explanation;
+  final bool grounded;
+  final List<GroundingSource> sources;
+
+  const ConceptExplanation({
+    required this.concept,
+    required this.explanation,
+    required this.grounded,
+    required this.sources,
+  });
+
+  factory ConceptExplanation.fromJson(Map<String, dynamic> j) =>
+      ConceptExplanation(
+        concept: j['concept'] as String? ?? '',
+        explanation: j['explanation'] as String? ?? '',
+        grounded: j['grounded'] as bool? ?? false,
+        sources: _sourcesFrom(j['sources']),
+      );
+}
+
+/// Cheap look-ahead — one embedding call, no quota consumed. Safe to call on a
+/// debounce as the user types.
+Future<TopicPreview> previewTopic(String topic) async {
+  final data = await _post('/generate/topic-preview', {'topic': topic});
+  return TopicPreview.fromJson(data);
+}
+
+Future<TopicQuizResult> generateTopicQuiz({
+  required String topic,
+  int? count,
+  String difficulty = 'basic',
+  bool useMyMaterials = true,
+}) async {
+  final data = await _post('/generate/topic-quiz', {
+    'topic': topic,
+    'difficulty': difficulty,
+    'use_my_materials': useMyMaterials,
+    if (count != null) 'count': count,
+  });
+  return TopicQuizResult.fromJson(data);
+}
+
+/// [materialId] scopes the explanation to one document — pass it when the
+/// question came from inside a material, leave it null to search everything.
+Future<ConceptExplanation> explainConcept({
+  required String concept,
+  String? materialId,
+}) async {
+  final data = await _post('/generate/explain', {
+    'concept': concept,
+    if (materialId != null) 'material_id': materialId,
+  });
+  return ConceptExplanation.fromJson(data);
 }

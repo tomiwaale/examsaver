@@ -14,6 +14,7 @@ import '../../challenge/widgets/join_room_sheet.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
+import '../../practice/widgets/topic_quiz_sheet.dart';
 import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
 import '../../social/providers/social_provider.dart';
@@ -33,6 +34,10 @@ class HomeScreen extends ConsumerWidget {
     final materialsAsync = ref.watch(materialsProvider);
     final materials = materialsAsync.valueOrNull ?? const <MaterialModel>[];
     final readyMaterials = materials.where((m) => m.isReady).toList();
+    // A topic quiz creates a material, so plain `materials.isEmpty` would
+    // retire the upload CTA the moment someone tries the fast path — exactly
+    // the user who still needs to be shown that uploading is the point.
+    final hasUploaded = materials.any((m) => !m.isTopic);
     final recentMaterials = materials.take(4).toList();
     final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
 
@@ -217,7 +222,7 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            if (materialsAsync.hasValue && materials.isEmpty) ...[
+            if (materialsAsync.hasValue && !hasUploaded) ...[
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -226,7 +231,20 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-            ] else ...[
+              // Uploading is still the goal — it's what makes the app worth
+              // more than a chatbot — but a brand-new user often has no file
+              // to hand right now. This is the 15-second path to seeing the
+              // app work, and it ends by pointing back at uploading.
+              const SliverToBoxAdapter(child: _TopicFastPathCard()),
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+            ],
+            // Not an `else`: someone who has only ever typed topics still has
+            // materials worth showing here, and still needs the upload card
+            // above. Only a user with nothing at all sees neither.
+            //
+            // The `!hasValue` arm keeps this running while the fetch is in
+            // flight, which is what renders the loading skeleton below.
+            if (!materialsAsync.hasValue || materials.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1125,6 +1143,79 @@ class _SkeletonRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
+      ),
+    );
+  }
+}
+
+class _TopicFastPathCard extends StatelessWidget {
+  const _TopicFastPathCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Expanded(child: Divider(color: AppColors.border)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'or',
+                  style: AppTextStyles.caption
+                      .copyWith(color: AppColors.textMuted),
+                ),
+              ),
+              const Expanded(child: Divider(color: AppColors.border)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Material(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => showTopicQuizSheet(context),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.bolt_rounded,
+                          color: AppColors.primary, size: 22),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('No file to hand?',
+                              style: AppTextStyles.labelLarge),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Type a topic and start quizzing in seconds.',
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded,
+                        color: AppColors.textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

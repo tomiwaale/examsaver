@@ -9,6 +9,10 @@ class MaterialModel {
   final DateTime? examDate;
   final String? subjectId;
 
+  /// 'upload' (file, pasted text, voice note) or 'topic' (typed into the
+  /// quick-quiz sheet, with no source document behind it).
+  final String source;
+
   const MaterialModel({
     required this.id,
     required this.title,
@@ -19,6 +23,7 @@ class MaterialModel {
     required this.createdAt,
     this.examDate,
     this.subjectId,
+    this.source = 'upload',
   });
 
   factory MaterialModel.fromJson(Map<String, dynamic> json) {
@@ -34,6 +39,8 @@ class MaterialModel {
           ? null
           : DateTime.parse(json['exam_date'] as String).toLocal(),
       subjectId: json['subject_id'] as String?,
+      // Rows created before migration 075 have no source column.
+      source: json['source'] as String? ?? 'upload',
     );
   }
 
@@ -53,6 +60,7 @@ class MaterialModel {
       createdAt: createdAt,
       examDate: clearExamDate ? null : (examDate ?? this.examDate),
       subjectId: clearSubjectId ? null : (subjectId ?? this.subjectId),
+      source: source,
     );
   }
 
@@ -64,6 +72,7 @@ class MaterialModel {
 
   bool get isPdf => fileExtension == 'pdf';
   bool get isImage => ['png', 'jpg', 'jpeg'].contains(fileExtension);
+  bool get isTopic => source == 'topic';
   bool get isReady => status == 'ready';
   bool get isProcessing => status == 'processing' || status == 'embedding';
   bool get hasError => status == 'error';

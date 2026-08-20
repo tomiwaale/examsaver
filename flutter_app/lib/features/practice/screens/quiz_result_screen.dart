@@ -12,6 +12,7 @@ import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../providers/study_set_provider.dart';
+import '../widgets/explain_sheet.dart';
 import 'fill_blank_session_screen.dart';
 import 'mcq_session_screen.dart';
 
@@ -79,12 +80,18 @@ class QuizResultScreen extends ConsumerStatefulWidget {
   final FlashcardRatings? flashcardRatings;
   final ResultShareConfig? shareConfig;
 
+  /// Quiz came from a typed topic the user's materials didn't cover. Topic
+  /// quizzes are the on-ramp, not the destination, so an ungrounded one
+  /// ends by pointing back at uploading.
+  final bool ungroundedTopic;
+
   const QuizResultScreen.mcq({
     super.key,
     required this.score,
     required this.total,
     this.mcqResults,
     this.shareConfig,
+    this.ungroundedTopic = false,
   })  : _type = _QuizType.mcq,
         flashcardRatings = null;
 
@@ -94,6 +101,7 @@ class QuizResultScreen extends ConsumerStatefulWidget {
     required this.total,
     this.shareConfig,
   })  : _type = _QuizType.fillBlank,
+        ungroundedTopic = false,
         mcqResults = null,
         flashcardRatings = null;
 
@@ -102,6 +110,7 @@ class QuizResultScreen extends ConsumerStatefulWidget {
     required FlashcardRatings ratings,
     this.shareConfig,
   })  : _type = _QuizType.flashcard,
+        ungroundedTopic = false,
         score = 0,
         total = 0,
         mcqResults = null,
@@ -318,6 +327,8 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                   ],
                 ] else
                   SliverToBoxAdapter(child: _buildFlashcardStats()),
+                if (widget.ungroundedTopic)
+                  const SliverToBoxAdapter(child: _UploadNudgeBanner()),
                 SliverToBoxAdapter(child: _buildActions(context)),
                 const SliverToBoxAdapter(child: SizedBox(height: 40)),
               ],
@@ -706,6 +717,18 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
                       ),
                     ),
                   ],
+                ),
+              ),
+            ],
+            // Highest-intent moment in the app: they just got this wrong and
+            // the question text names exactly what they misunderstood.
+            if (!result.isCorrect) ...[
+              const SizedBox(height: 12),
+              _ExplainChip(
+                onTap: () => showExplainSheet(
+                  context,
+                  concept: result.question,
+                  materialId: widget.shareConfig?.materialId,
                 ),
               ),
             ],
@@ -1266,6 +1289,107 @@ class _RatingStatCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The conversion moment for a topic quiz: they've just seen the feature work,
+/// so this is when "now do it on your actual syllabus" lands hardest.
+class _UploadNudgeBanner extends StatelessWidget {
+  const _UploadNudgeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppColors.accent.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(Icons.upload_file_rounded,
+                  size: 20, color: AppColors.primary),
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Quizzed from general knowledge',
+                      style: AppTextStyles.labelMedium),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Upload your course notes to get questions from your own '
+                    'syllabus.',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () => context.push('/materials/add'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Upload'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExplainChip extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _ExplainChip({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Material(
+        color: AppColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lightbulb_rounded,
+                    size: 14, color: AppColors.primary),
+                const SizedBox(width: 7),
+                Text(
+                  'Explain this',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

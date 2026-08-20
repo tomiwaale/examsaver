@@ -357,6 +357,7 @@ class _McqSessionState extends ConsumerState<_McqSession> {
             score: _score,
             total: _questions.length,
             mcqResults: results,
+            ungroundedTopic: widget.params.ungroundedTopic,
             shareConfig: widget.params.materialId.isEmpty
                 ? null
                 : ResultShareConfig(

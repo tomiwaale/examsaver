@@ -38,6 +38,10 @@ _ACTION_TYPE_ALIASES = {
     "generate_summary": "summary",
     "challenge_topic_mcq": "mcq",
     "challenge_mcq": "mcq",
+    "topic_mcq": "mcq",
+    # Metered against the chat quota and conversational in shape, so it
+    # groups with chat rather than inflating the summary count.
+    "concept_explainer": "chat",
 }
 
 

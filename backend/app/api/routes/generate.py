@@ -4,6 +4,9 @@ POST /api/v1/generate/mcqs
 POST /api/v1/generate/flashcards
 POST /api/v1/generate/fill-blank
 POST /api/v1/generate/summary
+POST /api/v1/generate/topic-quiz
+POST /api/v1/generate/topic-preview
+POST /api/v1/generate/explain
 """
 from __future__ import annotations
 
@@ -12,23 +15,32 @@ import logging
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import acreate_client
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services import question_bank
 from app.services.ai_generator.generator import (
+    explain_concept,
     generate_fill_blank,
     generate_flashcards,
     generate_mcqs,
+    generate_mcqs_from_topic,
     generate_summary,
 )
+from app.services.document_processor.embedder import (
+    GroundingHit,
+    search_user_chunks,
+    similarity_search,
+)
 from app.services.plan_enforcement import (
+    enforce_chat_quota,
     enforce_difficulty,
     enforce_fill_blank_count,
     enforce_flashcard_count,
     enforce_mcq_count,
+    enforce_topic_quiz_quota,
     enforce_usmle_mode,
     get_plan_limits,
 )
@@ -398,3 +410,361 @@ async def _get_material_title(material_id: str, sb) -> str:
 def _now_iso() -> str:
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Topic quizzes — study without uploading anything
+#
+# The entire product is keyed on material_id, so rather than build a parallel
+# storage path a topic quiz creates a real material (source='topic') and a real
+# study_set. Saved quizzes, spaced re-review, chat, sharing and challenges then
+# work on it with no extra plumbing.
+#
+# Generation is grounded in the user's own uploads whenever their library
+# actually covers the topic — that is the whole difference between this and
+# asking a chatbot for ten questions.
+# ═════════════════════════════════════════════════════════════════════════════
+
+# Enough chunks to characterise a topic without crowding out the instructions.
+_TOPIC_GROUNDING_CHUNKS = 8
+_EXPLAIN_GROUNDING_CHUNKS = 6
+
+# Below this the nearest chunk is just the least-unrelated thing in the
+# library, and grounding on it produces worse questions than general knowledge.
+_GROUNDING_THRESHOLD = 0.62
+
+_MAX_TOPIC_LEN = 200
+
+# The explainer is fed whole questions, not just terms — the "Explain this"
+# chip on a missed answer sends the question verbatim, and a USMLE clinical
+# vignette runs to several hundred characters. Capping this at _MAX_TOPIC_LEN
+# would 422 exactly the questions users most need explained.
+_MAX_CONCEPT_LEN = 1500
+
+
+def _clean_topic(raw: str, max_len: int = _MAX_TOPIC_LEN) -> str:
+    """Collapse whitespace and cap length. Raises 422 on an empty input."""
+    topic = " ".join((raw or "").split())[:max_len].strip()
+    if len(topic) < 2:
+        raise HTTPException(422, "Please enter at least 2 characters.")
+    return topic
+
+
+def _material_title_for(topic: str) -> str:
+    return topic if len(topic) <= 80 else f"{topic[:77].rstrip()}…"
+
+
+def _grounding_sources(hits: list[GroundingHit]) -> list[dict]:
+    """Distinct materials behind a set of hits, strongest first."""
+    seen: dict[str, dict] = {}
+    for hit in hits:
+        existing = seen.get(hit.material_id)
+        if existing is None or hit.similarity > existing["similarity"]:
+            seen[hit.material_id] = {
+                "material_id": hit.material_id,
+                "title": hit.material_title,
+                "similarity": round(hit.similarity, 4),
+            }
+    return sorted(seen.values(), key=lambda s: s["similarity"], reverse=True)
+
+
+async def _find_grounding(
+    query: str,
+    user_id: str,
+    sb,
+    *,
+    top_k: int,
+) -> list[GroundingHit]:
+    """Retrieve supporting chunks from the user's library.
+
+    Never raises: a user whose embedding quota was exhausted at upload time,
+    or whose library is empty, should still get their quiz — just an
+    ungrounded one.
+    """
+    try:
+        # Embedding the query costs a Gemini call, and the topic sheet fires
+        # this on a debounce as the user types. Someone with an empty library
+        # can never be grounded, so settle that with a free count first —
+        # which is exactly the new user who lives in this sheet.
+        if not await _has_uploaded_materials(user_id, sb):
+            return []
+
+        return await search_user_chunks(
+            query=query,
+            user_id=user_id,
+            supabase=sb,
+            top_k=top_k,
+            min_similarity=_GROUNDING_THRESHOLD,
+        )
+    except Exception as exc:
+        logger.warning("Grounding search failed for %r: %s", query[:60], exc)
+        return []
+
+
+async def _has_uploaded_materials(user_id: str, sb) -> bool:
+    """Whether the user has anything that could ground a generation.
+
+    Topic-generated materials are excluded: they carry no embeddings, so they
+    can never be retrieved, and counting them would send us into a pointless
+    embedding call for a user who has only ever typed topics.
+    """
+    result = await sb.table("materials") \
+        .select("id", count="exact") \
+        .eq("user_id", user_id) \
+        .eq("status", "ready") \
+        .eq("source", "upload") \
+        .limit(1) \
+        .execute()
+    return bool(getattr(result, "count", 0))
+
+
+def _topic_raw_text(topic: str, context: str, questions: list) -> str:
+    """Body text for the generated material.
+
+    A topic is only a few words, and downstream generation (flashcards, a
+    summary, chat) reads `raw_text`. Persisting the retrieved context plus the
+    generated Q&A leaves the material with enough substance to be a real study
+    document rather than a dead-end row.
+    """
+    parts = [f"Topic: {topic}"]
+    if context:
+        parts.append("Source extracts from your materials:\n" + context)
+
+    rendered: list[str] = []
+    for i, q in enumerate(questions, start=1):
+        options = q.get("options") or []
+        correct_index = q.get("correct_index")
+        answer = (
+            options[correct_index]
+            if isinstance(correct_index, int) and 0 <= correct_index < len(options)
+            else ""
+        )
+        block = [f"Q{i}. {q.get('question', '')}"]
+        if answer:
+            block.append(f"Answer: {answer}")
+        if q.get("explanation"):
+            block.append(f"Explanation: {q['explanation']}")
+        rendered.append("\n".join(block))
+
+    if rendered:
+        parts.append("Generated questions:\n\n" + "\n\n".join(rendered))
+    return "\n\n".join(parts)
+
+
+class TopicPreviewRequest(BaseModel):
+    topic: str = Field(..., max_length=_MAX_TOPIC_LEN)
+
+
+class TopicQuizRequest(BaseModel):
+    topic: str = Field(..., max_length=_MAX_TOPIC_LEN)
+    count: Optional[int] = None
+    difficulty: Difficulty = "basic"
+    # Explicit opt-out so a user can ask for general-knowledge questions even
+    # when their own notes cover the topic.
+    use_my_materials: bool = True
+
+
+class ExplainRequest(BaseModel):
+    concept: str = Field(..., max_length=_MAX_CONCEPT_LEN)
+    # Set when the request comes from inside a material (e.g. a missed question
+    # on a quiz) — grounding is then scoped to that document.
+    material_id: Optional[str] = None
+
+
+@router.post("/topic-preview")
+async def preview_topic(
+    req: TopicPreviewRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Which of the user's materials cover this topic, if any.
+
+    Called as the user types so the sheet can offer "use my notes" before
+    spending a generation. One embedding call — cheap enough to run on a
+    debounce, and it never touches the topic-quiz quota.
+    """
+    topic = _clean_topic(req.topic)
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    hits = await _find_grounding(
+        topic, current_user.id, sb, top_k=_TOPIC_GROUNDING_CHUNKS
+    )
+    sources = _grounding_sources(hits)
+
+    limits = await get_plan_limits(current_user.id, sb)
+    remaining = (
+        -1
+        if limits.topic_quizzes_per_month == -1
+        else max(0, limits.topic_quizzes_per_month - limits.topic_quizzes_used)
+    )
+
+    return {
+        "grounded": bool(sources),
+        "sources": sources,
+        "quota_remaining": remaining,
+        "quota_limit": limits.topic_quizzes_per_month,
+    }
+
+
+@router.post("/topic-quiz")
+async def create_topic_quiz(
+    req: TopicQuizRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    topic = _clean_topic(req.topic)
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    limits = await get_plan_limits(current_user.id, sb)
+
+    if req.difficulty != "basic":
+        enforce_difficulty(limits)
+    enforce_topic_quiz_quota(limits)
+
+    count = enforce_mcq_count(limits, req.count or 10)
+
+    hits = (
+        await _find_grounding(topic, current_user.id, sb, top_k=_TOPIC_GROUNDING_CHUNKS)
+        if req.use_my_materials
+        else []
+    )
+    context = "\n\n---\n\n".join(h.content for h in hits)
+    sources = _grounding_sources(hits)
+
+    questions = await generate_mcqs_from_topic(
+        topic,
+        count,
+        user_id=current_user.id,
+        context=context or None,
+        difficulty=req.difficulty,
+    )
+    if not questions:
+        raise HTTPException(502, "Couldn't generate questions for that topic. Try rephrasing it.")
+
+    # Persist as a material first — _insert_quiz_set reads its title, and the
+    # study_sets FK requires the row to exist. The id is generated here rather
+    # than read back from the insert, matching the upload route.
+    import uuid
+    material_id = str(uuid.uuid4())
+    await sb.table("materials").insert({
+        "id": material_id,
+        "user_id": current_user.id,
+        "title": _material_title_for(topic),
+        "source": "topic",
+        "status": "ready",
+        "raw_text": _topic_raw_text(topic, context, questions),
+    }).execute()
+
+    try:
+        set_id = await _insert_quiz_set(
+            sb,
+            material_id,
+            "mcq",
+            questions,
+            difficulty=req.difficulty,
+        )
+    except Exception:
+        # The material is only worth keeping because of the quiz attached to
+        # it. Leaving it behind would put a row named after the user's topic in
+        # their materials list with nothing inside it.
+        try:
+            await sb.table("materials").delete().eq("id", material_id).execute()
+        except Exception as cleanup_exc:
+            logger.warning(
+                "Failed to clean up orphaned topic material %s: %s",
+                material_id, cleanup_exc,
+            )
+        raise
+
+    # Quota first, banking second: the counter is what protects the upload
+    # paywall, so it must not be skipped if the fire-and-forget bank write dies.
+    try:
+        await sb.rpc("increment_topic_quiz_count", {"p_user_id": current_user.id}).execute()
+    except Exception as exc:
+        logger.warning("topic quiz counter failed for %s: %s", current_user.id, exc)
+
+    _bank_questions(
+        questions,
+        user_id=current_user.id,
+        material_id=material_id,
+        subject=None,
+        difficulty=req.difficulty,
+    )
+
+    return {
+        "set_id": set_id,
+        "material_id": material_id,
+        "questions": questions,
+        "count": len(questions),
+        "grounded": bool(sources),
+        "sources": sources,
+    }
+
+
+@router.post("/explain")
+async def explain(
+    req: ExplainRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Explain a concept, grounded in the user's notes where they cover it.
+
+    Metered on the chat quota rather than its own: this is the same
+    "ask the AI a question" shape as document chat, and giving it a separate
+    free allowance would just reopen the hole that quota exists to close.
+    """
+    concept = _clean_topic(req.concept, max_len=_MAX_CONCEPT_LEN)
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    limits = await get_plan_limits(current_user.id, sb)
+    enforce_chat_quota(limits)
+
+    sources: list[dict] = []
+    context = ""
+
+    if req.material_id:
+        # Asked from inside a document — that document is the context, and
+        # ownership is verified by the same helper the other routes use.
+        await _get_material_text(req.material_id, current_user.id)
+        try:
+            chunks = await similarity_search(
+                query=concept,
+                material_id=req.material_id,
+                supabase=sb,
+                top_k=_EXPLAIN_GROUNDING_CHUNKS,
+            )
+        except Exception as exc:
+            logger.warning("Scoped grounding failed for %s: %s", req.material_id, exc)
+            chunks = []
+        if chunks:
+            context = "\n\n---\n\n".join(chunks)
+            sources = [{
+                "material_id": req.material_id,
+                "title": await _get_material_title(req.material_id, sb),
+                "similarity": 1.0,
+            }]
+
+    if not context:
+        # Either no material was named, or the named one had nothing to say —
+        # a topic-generated material has no embeddings at all, and an upload
+        # whose embedding quota ran out behaves the same way. The rest of the
+        # user's library may still cover the concept, so widen rather than
+        # dropping straight to general knowledge.
+        hits = await _find_grounding(
+            concept, current_user.id, sb, top_k=_EXPLAIN_GROUNDING_CHUNKS
+        )
+        context = "\n\n---\n\n".join(h.content for h in hits)
+        sources = _grounding_sources(hits)
+
+    explanation = await explain_concept(
+        concept,
+        user_id=current_user.id,
+        context=context or None,
+    )
+
+    try:
+        await sb.rpc("increment_chat_count", {"p_user_id": current_user.id}).execute()
+    except Exception as exc:
+        logger.warning("chat counter failed for %s: %s", current_user.id, exc)
+
+    return {
+        "concept": concept,
+        "explanation": explanation,
+        "grounded": bool(sources),
+        "sources": sources,
+    }

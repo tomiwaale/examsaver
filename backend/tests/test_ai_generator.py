@@ -10,7 +10,7 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_mcqs_accepts_difficulty_and_usmle_mode(self):
         captured: dict[str, str] = {}
 
-        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None):
+        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None, **kwargs):
             captured["prompt"] = prompt
             captured["action_type"] = action_type
             captured["material_id"] = material_id or ""
@@ -48,7 +48,7 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_flashcards_accepts_difficulty(self):
         captured: dict[str, str] = {}
 
-        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None):
+        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None, **kwargs):
             captured["prompt"] = prompt
             captured["action_type"] = action_type
             return (
@@ -81,7 +81,7 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_fill_blank_accepts_difficulty(self):
         captured: dict[str, str] = {}
 
-        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None):
+        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None, **kwargs):
             captured["prompt"] = prompt
             captured["action_type"] = action_type
             return (

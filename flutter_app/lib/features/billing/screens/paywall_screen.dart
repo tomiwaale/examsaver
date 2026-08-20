@@ -31,6 +31,7 @@ enum UpgradeReason {
   flashcardLimit,
   fillBlankLimit,
   chatLimit,
+  topicQuizLimit,
   difficultyLocked,
   usmleMode,
   exportLocked,
@@ -55,6 +56,8 @@ extension UpgradeReasonX on UpgradeReason {
         return 'Fill-in-blank limit reached';
       case UpgradeReason.chatLimit:
         return "Daily chat limit reached";
+      case UpgradeReason.topicQuizLimit:
+        return 'Topic quiz limit reached';
       case UpgradeReason.difficultyLocked:
         return 'Unlock difficulty control';
       case UpgradeReason.usmleMode:
@@ -86,6 +89,9 @@ extension UpgradeReasonX on UpgradeReason {
         return 'Generate more fill-in-blank exercises with Premium.';
       case UpgradeReason.chatLimit:
         return 'Upgrade to Standard for unlimited AI chat with your documents.';
+      case UpgradeReason.topicQuizLimit:
+        return 'Upgrade for more quizzes from a typed topic — or upload your '
+            'notes to get questions straight from your own syllabus.';
       case UpgradeReason.difficultyLocked:
         return 'Choose Easy, Medium, or Hard questions — available on Standard and above.';
       case UpgradeReason.usmleMode:

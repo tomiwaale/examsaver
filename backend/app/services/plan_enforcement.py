@@ -87,6 +87,7 @@ UpgradeReason = Literal[
     "flashcard_limit",
     "fill_blank_limit",
     "chat_limit",
+    "topic_quiz_limit",
     "difficulty_locked",
     "usmle_locked",
     "export_locked",
@@ -107,6 +108,7 @@ class PlanLimits:
     flashcard_per_doc: int
     fill_blank_per_doc: int
     chat_messages_per_day: int
+    topic_quizzes_per_month: int
     can_set_difficulty: bool
     can_usmle_mode: bool
     can_export: bool
@@ -118,6 +120,7 @@ class PlanLimits:
     # current usage
     uploads_used: int = 0
     chat_used: int = 0
+    topic_quizzes_used: int = 0
 
 
 def _default_plan_row(plan_id: str) -> dict:
@@ -129,6 +132,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "flashcard_per_doc": 150,
             "fill_blank_per_doc": 100,
             "chat_messages_per_day": -1,
+            "topic_quizzes_per_month": -1,
             "can_set_difficulty": True,
             "can_usmle_mode": True,
             "can_export": True,
@@ -146,6 +150,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "flashcard_per_doc": 50,
             "fill_blank_per_doc": 25,
             "chat_messages_per_day": 50,
+            "topic_quizzes_per_month": 30,
             "can_set_difficulty": True,
             "can_usmle_mode": False,
             "can_export": True,
@@ -162,6 +167,7 @@ def _default_plan_row(plan_id: str) -> dict:
         "flashcard_per_doc": 10,
         "fill_blank_per_doc": 10,
         "chat_messages_per_day": 6,
+        "topic_quizzes_per_month": 5,
         "can_set_difficulty": False,
         "can_usmle_mode": False,
         "can_export": False,
@@ -215,10 +221,15 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
             .execute()
 
     async def fetch_usage():
+        # select("*") rather than naming columns: this runs on every quota
+        # check, so a column the deployed code knows about but the database
+        # has not been migrated for yet would 400 here and take down uploads,
+        # generation and chat together. Reading whatever exists and defaulting
+        # the rest keeps a mis-ordered deploy from becoming an outage.
         from datetime import date
         month = date.today().replace(day=1).isoformat()
         return await sb.table("usage_tracking") \
-            .select("uploads_used, chat_messages_used") \
+            .select("*") \
             .eq("user_id", user_id) \
             .eq("month", month) \
             .maybe_single() \
@@ -256,6 +267,12 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         flashcard_per_doc=p["flashcard_per_doc"],
         fill_blank_per_doc=p["fill_blank_per_doc"],
         chat_messages_per_day=p["chat_messages_per_day"],
+        # .get(): the Railway backend can deploy before migration 075 lands,
+        # and a stale subscription_plans row must not 500 every quota check.
+        topic_quizzes_per_month=p.get(
+            "topic_quizzes_per_month",
+            _default_plan_row(plan_id)["topic_quizzes_per_month"],
+        ),
         can_set_difficulty=p["can_set_difficulty"],
         can_usmle_mode=p["can_usmle_mode"],
         can_export=p["can_export"],
@@ -266,6 +283,7 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         has_exam_simulation=p["has_exam_simulation"],
         uploads_used=u.get("uploads_used", 0),
         chat_used=u.get("chat_messages_used", 0),
+        topic_quizzes_used=u.get("topic_quizzes_used", 0) or 0,
     )
 
 
@@ -320,6 +338,25 @@ def enforce_chat_quota(limits: PlanLimits) -> None:
             f"You've used all {cap} chat prompt{'s' if cap != 1 else ''} on the "
             f"{limits.plan.title()} plan. Upgrade to {next_plan.title()} for "
             f"{next_limit} prompts.",
+            required_plan=next_plan,
+        )
+
+
+def enforce_topic_quiz_quota(limits: PlanLimits) -> None:
+    """Topic quizzes need no upload, so they need their own ceiling.
+
+    Without this a free user gets unlimited AI generation and never meets the
+    upload paywall at all.
+    """
+    cap = limits.topic_quizzes_per_month
+    if cap != -1 and limits.topic_quizzes_used >= cap:
+        next_plan = "standard" if limits.plan == "free" else "premium"
+        next_limit = "30" if limits.plan == "free" else "unlimited"
+        raise _upgrade_error(
+            "topic_quiz_limit",
+            f"You've used all {cap} topic quizzes this month on the "
+            f"{limits.plan.title()} plan. Upgrade to {next_plan.title()} for "
+            f"{next_limit} — or upload your notes to quiz from your own syllabus.",
             required_plan=next_plan,
         )
 

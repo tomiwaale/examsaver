@@ -122,6 +122,23 @@ class UpgradeGuard {
     return ref.read(planLimitsProvider).canSetDifficulty;
   }
 
+  /// Gate a requested question count.
+  ///
+  /// `enforce_mcq_count` on the backend silently clamps to the plan limit, so
+  /// without this a free user picks 20 questions and is handed 15 with no
+  /// explanation.
+  static Future<bool> checkMcqCount(
+    BuildContext context,
+    WidgetRef ref,
+    int count,
+  ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
+    if (count <= ref.read(planLimitsProvider).mcqPerDoc) return true;
+    await _showPaywall(context, ref, UpgradeReason.mcqLimit);
+    return count <= ref.read(planLimitsProvider).mcqPerDoc;
+  }
+
   /// Gate USMLE/clinical mode — called when user toggles clinical questions.
   static Future<bool> checkUsmleMode(
     BuildContext context,
@@ -204,6 +221,7 @@ class UpgradeGuard {
         'flashcard_limit' => UpgradeReason.flashcardLimit,
         'fill_blank_limit' => UpgradeReason.fillBlankLimit,
         'chat_limit' => UpgradeReason.chatLimit,
+        'topic_quiz_limit' => UpgradeReason.topicQuizLimit,
         'difficulty_locked' => UpgradeReason.difficultyLocked,
         'usmle_locked' => UpgradeReason.usmleMode,
         'export_locked' => UpgradeReason.exportLocked,
