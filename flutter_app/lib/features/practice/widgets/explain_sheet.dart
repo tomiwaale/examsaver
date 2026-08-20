@@ -82,7 +82,7 @@ class _ExplainSheetState extends ConsumerState<_ExplainSheet> {
 
   String get _concept => _controller.text.trim();
 
-  Future<void> _explain() async {
+  Future<void> _explain({bool forceRefresh = false}) async {
     final concept = _concept;
     if (concept.length < 2 || _loading) return;
 
@@ -95,6 +95,7 @@ class _ExplainSheetState extends ConsumerState<_ExplainSheet> {
       final result = await explainConcept(
         concept: concept,
         materialId: widget.materialId,
+        forceRefresh: forceRefresh,
       );
       if (!mounted) return;
       setState(() {
@@ -117,6 +118,39 @@ class _ExplainSheetState extends ConsumerState<_ExplainSheet> {
         _error = friendlyError(e,
             context: 'chat', action: 'explain that concept');
       });
+    }
+  }
+
+  Future<void> _toggleSaved() async {
+    final result = _result;
+    if (result?.id == null) return;
+
+    final next = !result!.isSaved;
+    // Optimistic: the row is already stored, this only flips a flag, and
+    // making the user watch a round trip to see a bookmark fill in is worse
+    // than reverting on the rare failure.
+    setState(() => _result = result.copyWith(isSaved: next));
+
+    try {
+      await setExplanationSaved(explanationId: result.id!, saved: next);
+      if (!mounted) return;
+      ref.invalidate(savedExplanationsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(next ? 'Saved to your explanations' : 'Removed'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _result = result.copyWith(isSaved: !next));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text(friendlyError(e, context: 'explain', action: 'save that')),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
@@ -212,6 +246,12 @@ class _ExplainSheetState extends ConsumerState<_ExplainSheet> {
                   _ErrorBox(message: _error!, onRetry: _explain)
                 else if (_result != null) ...[
                   _SourceBadge(result: _result!),
+                  const SizedBox(height: 12),
+                  _ExplanationActions(
+                    result: _result!,
+                    onToggleSaved: _toggleSaved,
+                    onRegenerate: () => _explain(forceRefresh: true),
+                  ),
                   const SizedBox(height: 16),
                   MarkdownContent(_result!.explanation),
                 ] else
@@ -230,6 +270,111 @@ class _ExplainSheetState extends ConsumerState<_ExplainSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Save / regenerate row.
+///
+/// A cached result says so plainly. Users need to know they are reading a
+/// stored answer rather than a fresh one, both so an out-of-date explanation
+/// is explicable and so the regenerate button has an obvious purpose.
+class _ExplanationActions extends StatelessWidget {
+  final ConceptExplanation result;
+  final VoidCallback onToggleSaved;
+  final VoidCallback onRegenerate;
+
+  const _ExplanationActions({
+    required this.result,
+    required this.onToggleSaved,
+    required this.onRegenerate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = result.isSaved;
+
+    return Row(
+      children: [
+        if (result.id != null)
+          _ActionChip(
+            icon: saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+            label: saved ? 'Saved' : 'Save',
+            active: saved,
+            onTap: onToggleSaved,
+          ),
+        if (result.id != null) const SizedBox(width: 8),
+        _ActionChip(
+          icon: Icons.refresh_rounded,
+          label: 'Regenerate',
+          active: false,
+          onTap: onRegenerate,
+        ),
+        const Spacer(),
+        if (result.cached)
+          Flexible(
+            child: Text(
+              result.createdAt == null
+                  ? 'Saved answer'
+                  : 'Saved ${_shortDate(result.createdAt!)}',
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+String _shortDate(DateTime d) {
+  final days = DateTime.now().difference(d).inDays;
+  if (days <= 0) return 'today';
+  if (days == 1) return 'yesterday';
+  if (days < 30) return '$days days ago';
+  return '${d.day}/${d.month}/${d.year}';
+}
+
+class _ActionChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _ActionChip({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? AppColors.primary : AppColors.textSecondary;
+    return Material(
+      color: active
+          ? AppColors.primary.withValues(alpha: 0.10)
+          : AppColors.surfaceVariant,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: AppTextStyles.caption
+                    .copyWith(color: color, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

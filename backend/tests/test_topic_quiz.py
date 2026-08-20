@@ -149,6 +149,44 @@ class TopicRawTextTests(unittest.TestCase):
         self.assertNotIn("Answer:", text)
 
 
+class ConceptKeyTests(unittest.TestCase):
+    """The cache key decides whether a repeat question costs a Gemini call."""
+
+    def test_case_and_whitespace_do_not_split_the_cache(self):
+        variants = [
+            "The Krebs cycle",
+            "the krebs cycle",
+            "  The   Krebs\n cycle  ",
+            "THE KREBS CYCLE",
+        ]
+        keys = {generate_routes._concept_key(v) for v in variants}
+        self.assertEqual(len(keys), 1)
+
+    def test_trailing_punctuation_does_not_split_the_cache(self):
+        self.assertEqual(
+            generate_routes._concept_key("What is glycolysis?"),
+            generate_routes._concept_key("what is glycolysis"),
+        )
+
+    def test_different_concepts_get_different_keys(self):
+        self.assertNotEqual(
+            generate_routes._concept_key("Krebs cycle"),
+            generate_routes._concept_key("Glycolysis"),
+        )
+
+    def test_key_is_a_sha256_hex_digest(self):
+        key = generate_routes._concept_key("Krebs cycle")
+        self.assertEqual(len(key), 64)
+        int(key, 16)  # raises if it is not hex
+
+    def test_internal_punctuation_is_preserved(self):
+        # Stripping only the ends: "E. coli" and "E coli" are different asks.
+        self.assertNotEqual(
+            generate_routes._concept_key("E. coli"),
+            generate_routes._concept_key("E coli"),
+        )
+
+
 class TopicQuizQuotaTests(unittest.TestCase):
     def test_raises_402_at_the_cap(self):
         with self.assertRaises(HTTPException) as ctx:

@@ -803,24 +803,53 @@ class TopicQuizResult {
 }
 
 class ConceptExplanation {
+  /// Row id in `concept_explanations`. Null only when the cache write failed —
+  /// the explanation is still valid, it just can't be saved or re-found.
+  final String? id;
   final String concept;
   final String explanation;
   final bool grounded;
   final List<GroundingSource> sources;
 
+  /// Served from storage rather than regenerated: no Gemini call, no quota.
+  final bool cached;
+  final bool isSaved;
+  final DateTime? createdAt;
+
   const ConceptExplanation({
+    this.id,
     required this.concept,
     required this.explanation,
     required this.grounded,
     required this.sources,
+    this.cached = false,
+    this.isSaved = false,
+    this.createdAt,
   });
+
+  ConceptExplanation copyWith({bool? isSaved}) => ConceptExplanation(
+        id: id,
+        concept: concept,
+        explanation: explanation,
+        grounded: grounded,
+        sources: sources,
+        cached: cached,
+        isSaved: isSaved ?? this.isSaved,
+        createdAt: createdAt,
+      );
 
   factory ConceptExplanation.fromJson(Map<String, dynamic> j) =>
       ConceptExplanation(
+        id: j['id'] as String?,
         concept: j['concept'] as String? ?? '',
         explanation: j['explanation'] as String? ?? '',
         grounded: j['grounded'] as bool? ?? false,
         sources: _sourcesFrom(j['sources']),
+        cached: j['cached'] as bool? ?? false,
+        isSaved: j['is_saved'] as bool? ?? false,
+        createdAt: j['created_at'] == null
+            ? null
+            : DateTime.tryParse(j['created_at'] as String)?.toLocal(),
       );
 }
 
@@ -851,10 +880,51 @@ Future<TopicQuizResult> generateTopicQuiz({
 Future<ConceptExplanation> explainConcept({
   required String concept,
   String? materialId,
+  bool forceRefresh = false,
 }) async {
   final data = await _post('/generate/explain', {
     'concept': concept,
     if (materialId != null) 'material_id': materialId,
+    if (forceRefresh) 'force_refresh': true,
   });
   return ConceptExplanation.fromJson(data);
 }
+
+/// Pin an explanation to the library, or unpin it.
+///
+/// Written straight to Supabase rather than through the backend: RLS already
+/// scopes the row to its owner, and generation is the only part that needs a
+/// server.
+Future<void> setExplanationSaved({
+  required String explanationId,
+  required bool saved,
+}) async {
+  await Supabase.instance.client
+      .from('concept_explanations')
+      .update({'is_saved': saved}).eq('id', explanationId);
+}
+
+Future<void> deleteExplanation(String explanationId) async {
+  await Supabase.instance.client
+      .from('concept_explanations')
+      .delete()
+      .eq('id', explanationId);
+}
+
+/// The saved-explanations library, newest activity first.
+final savedExplanationsProvider =
+    FutureProvider.autoDispose<List<ConceptExplanation>>((ref) async {
+  final userId = Supabase.instance.client.auth.currentUser?.id;
+  if (userId == null) return [];
+
+  final rows = await Supabase.instance.client
+      .from('concept_explanations')
+      .select('id, concept, explanation, grounded, sources, is_saved, created_at')
+      .eq('user_id', userId)
+      .eq('is_saved', true)
+      .order('updated_at', ascending: false);
+
+  return (rows as List)
+      .map((r) => ConceptExplanation.fromJson(Map<String, dynamic>.from(r as Map)))
+      .toList();
+});

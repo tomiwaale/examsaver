@@ -221,6 +221,7 @@ class _QuickStartEntry extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
+              onLongPress: () => context.push(AppRoutes.savedExplanations),
               onTap: () => showExplainSheet(context),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -237,8 +238,18 @@ class _QuickStartEntry extends StatelessWidget {
                             .copyWith(color: AppColors.textPrimary),
                       ),
                     ),
-                    const Icon(Icons.chevron_right_rounded,
-                        size: 20, color: AppColors.textMuted),
+                    // Doorway to the saved library. Sits inside the row rather
+                    // than taking its own card: it is worthless until the user
+                    // has explained something, so it shouldn't compete with
+                    // the action that fills it.
+                    IconButton(
+                      icon: const Icon(Icons.bookmarks_rounded,
+                          size: 18, color: AppColors.textMuted),
+                      tooltip: 'Saved explanations',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          context.push(AppRoutes.savedExplanations),
+                    ),
                   ],
                 ),
               ),

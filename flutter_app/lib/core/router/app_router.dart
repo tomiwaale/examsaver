@@ -29,6 +29,7 @@ import '../../features/challenge/screens/room_live_screen.dart';
 import '../../features/challenge/screens/room_results_screen.dart';
 import '../../features/practice/screens/practice_screen.dart';
 import '../../features/practice/screens/saved_quizzes_screen.dart';
+import '../../features/practice/screens/saved_explanations_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
 import '../../features/practice/screens/fill_blank_session_screen.dart';
@@ -184,6 +185,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'saved',
                 builder: (context, state) => const SavedQuizzesScreen(),
+              ),
+              GoRoute(
+                path: 'explanations',
+                builder: (context, state) => const SavedExplanationsScreen(),
               ),
               GoRoute(
                 path: 'flashcards/:setId',
@@ -398,6 +403,7 @@ class AppRoutes {
   static const materials = '/materials';
   static const practice = '/practice';
   static const savedQuizzes = '/practice/saved';
+  static const savedExplanations = '/practice/explanations';
   static const social = '/social';
   static const profile = '/profile';
   static const analytics = '/profile/analytics';

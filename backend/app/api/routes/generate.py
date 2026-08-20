@@ -551,6 +551,85 @@ def _topic_raw_text(topic: str, context: str, questions: list) -> str:
     return "\n\n".join(parts)
 
 
+def _concept_key(concept: str) -> str:
+    """Stable cache key for a concept.
+
+    Normalised before hashing so "The Krebs cycle", "krebs cycle" and
+    "Krebs cycle?" all resolve to one cached answer rather than three.
+    """
+    import hashlib
+    normalised = " ".join(concept.lower().split()).strip(" .?!:;,")
+    return hashlib.sha256(normalised.encode("utf-8")).hexdigest()
+
+
+async def _cached_explanation(user_id: str, key: str, sb) -> Optional[dict]:
+    """Return a previously generated explanation, or None.
+
+    Never raises: a cache that is unreachable — or a database that has not run
+    migration 076 yet — must degrade to regenerating, not to a failed request.
+    """
+    try:
+        result = await sb.table("concept_explanations") \
+            .select("id, concept, explanation, grounded, sources, is_saved, view_count, created_at") \
+            .eq("user_id", user_id) \
+            .eq("concept_key", key) \
+            .maybe_single() \
+            .execute()
+        return getattr(result, "data", None)
+    except Exception as exc:
+        logger.warning("Explanation cache read failed for %s: %s", user_id, exc)
+        return None
+
+
+async def _store_explanation(
+    user_id: str,
+    key: str,
+    concept: str,
+    explanation: str,
+    sources: list[dict],
+    material_id: Optional[str],
+    sb,
+) -> Optional[str]:
+    """Persist a generated explanation. Returns its id, or None if it failed.
+
+    A failed write costs a repeat generation later; it must never lose the
+    answer the user is waiting on, so this swallows its errors.
+    """
+    try:
+        result = await sb.table("concept_explanations").upsert({
+            "user_id": user_id,
+            "concept": concept,
+            "concept_key": key,
+            "material_id": material_id,
+            "explanation": explanation,
+            "grounded": bool(sources),
+            "sources": sources,
+            # view_count is intentionally absent: it DEFAULTs on insert and is
+            # left alone on conflict, so a regenerate doesn't wipe the count.
+            # is_saved is absent for the same reason — regenerating an
+            # explanation must not silently unsave it.
+        }, on_conflict="user_id,concept_key").execute()
+        rows = getattr(result, "data", None) or []
+        if rows and rows[0].get("id"):
+            return rows[0]["id"]
+
+        # No representation came back. The row is written either way, and the
+        # id is what lets the sheet offer Save, so read it rather than
+        # returning None and quietly disabling the button. The id can't be
+        # generated up front: on conflict it would rewrite the primary key of
+        # the existing row.
+        lookup = await sb.table("concept_explanations") \
+            .select("id") \
+            .eq("user_id", user_id) \
+            .eq("concept_key", key) \
+            .maybe_single() \
+            .execute()
+        return (getattr(lookup, "data", None) or {}).get("id")
+    except Exception as exc:
+        logger.warning("Explanation cache write failed for %s: %s", user_id, exc)
+        return None
+
+
 class TopicPreviewRequest(BaseModel):
     topic: str = Field(..., max_length=_MAX_TOPIC_LEN)
 
@@ -569,6 +648,10 @@ class ExplainRequest(BaseModel):
     # Set when the request comes from inside a material (e.g. a missed question
     # on a quiz) — grounding is then scoped to that document.
     material_id: Optional[str] = None
+    # Skip the cache and pay for a fresh answer. The button that sets this is
+    # there for the case the cache cannot detect: an explanation generated
+    # before the user uploaded notes that now cover the concept.
+    force_refresh: bool = False
 
 
 @router.post("/topic-preview")
@@ -711,6 +794,33 @@ async def explain(
     """
     concept = _clean_topic(req.concept, max_len=_MAX_CONCEPT_LEN)
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    key = _concept_key(concept)
+
+    # Cache first, and deliberately before the quota check: re-reading an
+    # explanation you already paid for should keep working after you have run
+    # out of prompts for the month. Nothing here calls Gemini.
+    if not req.force_refresh:
+        cached = await _cached_explanation(current_user.id, key, sb)
+        if cached:
+            try:
+                await sb.table("concept_explanations") \
+                    .update({"view_count": (cached.get("view_count") or 1) + 1}) \
+                    .eq("id", cached["id"]) \
+                    .execute()
+            except Exception:
+                pass  # A stat is never worth failing a served answer over.
+
+            return {
+                "id": cached["id"],
+                "concept": cached.get("concept") or concept,
+                "explanation": cached["explanation"],
+                "grounded": bool(cached.get("grounded")),
+                "sources": cached.get("sources") or [],
+                "is_saved": bool(cached.get("is_saved")),
+                "cached": True,
+                "created_at": cached.get("created_at"),
+            }
+
     limits = await get_plan_limits(current_user.id, sb)
     enforce_chat_quota(limits)
 
@@ -762,9 +872,23 @@ async def explain(
     except Exception as exc:
         logger.warning("chat counter failed for %s: %s", current_user.id, exc)
 
+    explanation_id = await _store_explanation(
+        current_user.id,
+        key,
+        concept,
+        explanation,
+        sources,
+        # Only attribute the material when it actually supplied the context.
+        req.material_id if (sources and req.material_id) else None,
+        sb,
+    )
+
     return {
+        "id": explanation_id,
         "concept": concept,
         "explanation": explanation,
         "grounded": bool(sources),
         "sources": sources,
+        "is_saved": False,
+        "cached": False,
     }
