@@ -513,6 +513,7 @@ async def _has_uploaded_materials(user_id: str, sb) -> bool:
         .eq("user_id", user_id) \
         .eq("status", "ready") \
         .eq("source", "upload") \
+        .is_("org_id", "null") \
         .limit(1) \
         .execute()
     return bool(getattr(result, "count", 0))

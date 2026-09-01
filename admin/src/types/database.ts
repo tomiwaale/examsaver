@@ -74,6 +74,10 @@ export interface CompetitionQuestion {
   created_at: string;
 }
 
+// An AI-generated question awaiting review — same shape as a CompetitionQuestion
+// before it has been persisted (no id/competition_id/created_at/display_order yet).
+export type QuestionDraft = Omit<CompetitionQuestion, "id" | "competition_id" | "created_at" | "display_order">;
+
 export interface OrganizationMember {
   id: string;
   org_id: string;

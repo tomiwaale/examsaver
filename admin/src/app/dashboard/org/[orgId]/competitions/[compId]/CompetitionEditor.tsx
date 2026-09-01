@@ -6,10 +6,10 @@ import Link from "next/link";
 import {
   ArrowLeft, Trophy, ListChecks, Eye, Save, Loader2,
   Plus, Trash2, Check, X, ChevronUp, ChevronDown, Copy, AlertCircle,
-  Radio, StopCircle,
+  Radio, StopCircle, Upload, Sparkles,
 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
-import type { Competition, CompetitionQuestion, CompetitionStatus, QuestionDifficulty } from "@/types/database";
+import type { Competition, CompetitionQuestion, CompetitionStatus, QuestionDifficulty, QuestionDraft } from "@/types/database";
 
 // ─── status helpers ───────────────────────────────────────────────────────────
 const STATUS_META: Record<CompetitionStatus, { label: string; variant: "default" | "info" | "success" | "warning" | "danger" | "purple" }> = {
@@ -96,8 +96,9 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
   }
 
   // ─── questions state ─────────────────────────────────────────────────────────
+  type EditingTarget = string | "new" | `draft-${number}` | null;
   const [questions, setQuestions] = useState<CompetitionQuestion[]>(initialQuestions);
-  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [editingId, setEditingId] = useState<EditingTarget>(null);
   const [editDraft, setEditDraft] = useState(blankQuestion());
   const [savingQ, setSavingQ] = useState(false);
   const [qError, setQError] = useState<string | null>(null);
@@ -132,6 +133,16 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
   async function saveQuestion() {
     if (!editDraft.question_text.trim()) { setQError("Question text is required"); return; }
     if (editDraft.options.some((o) => !o.trim())) { setQError("All four options must be filled in"); return; }
+
+    // Editing an AI-generated draft is purely local — nothing is persisted
+    // until the editor approves it via approveAllDrafts().
+    if (typeof editingId === "string" && editingId.startsWith("draft-")) {
+      const index = Number(editingId.slice("draft-".length));
+      setDrafts((ds) => ds.map((d, i) => (i === index ? editDraft : d)));
+      setEditingId(null);
+      setQError(null);
+      return;
+    }
 
     setSavingQ(true);
     setQError(null);
@@ -189,6 +200,113 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
         body: JSON.stringify({ display_order: i }),
       })
     ));
+  }
+
+  // ─── AI generation from an uploaded document ─────────────────────────────────
+  type GenStage = "idle" | "uploading" | "extracting" | "generating" | "error";
+  const [genOpen, setGenOpen] = useState(false);
+  const [genFile, setGenFile] = useState<File | null>(null);
+  const [genCount, setGenCount] = useState(10);
+  const [genDifficulty, setGenDifficulty] = useState<QuestionDifficulty>("medium");
+  const [genStage, setGenStage] = useState<GenStage>("idle");
+  const [genError, setGenError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<QuestionDraft[]>([]);
+  const [approvingAll, setApprovingAll] = useState(false);
+
+  const GEN_STAGE_LABEL: Record<GenStage, string> = {
+    idle: "",
+    uploading: "Uploading document…",
+    extracting: "Extracting text…",
+    generating: "Generating questions…",
+    error: "",
+  };
+
+  function openEditDraft(index: number) {
+    setEditDraft(drafts[index]);
+    setEditingId(`draft-${index}`);
+    setQError(null);
+  }
+
+  function discardDraft(index: number) {
+    setDrafts((ds) => ds.filter((_, i) => i !== index));
+    if (editingId === `draft-${index}`) setEditingId(null);
+  }
+
+  async function runGenerate() {
+    if (!genFile) { setGenError("Choose a file to upload"); return; }
+    setGenError(null);
+    setGenStage("uploading");
+    try {
+      const form = new FormData();
+      form.set("file", genFile);
+      form.set("title", genFile.name);
+      const uploadRes = await fetch(`/api/org/${orgId}/competitions/${comp.id}/questions/generate/upload`, {
+        method: "POST",
+        body: form,
+      });
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok) throw new Error(uploadData.error);
+      const materialId = uploadData.material_id as string;
+
+      setGenStage("extracting");
+      const deadline = Date.now() + 90_000;
+      let status = "processing";
+      let statusError: string | null = null;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const statusRes = await fetch(
+          `/api/org/${orgId}/competitions/${comp.id}/questions/generate/status?materialId=${materialId}`
+        );
+        const statusData = await statusRes.json();
+        if (!statusRes.ok) throw new Error(statusData.error);
+        status = statusData.status;
+        statusError = statusData.error_message;
+        if (status === "ready" || status === "error") break;
+      }
+      if (status === "error") throw new Error(statusError || "Failed to process document");
+      if (status !== "ready") throw new Error("This document is taking longer than expected. Try again shortly.");
+
+      setGenStage("generating");
+      const runRes = await fetch(`/api/org/${orgId}/competitions/${comp.id}/questions/generate/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ materialId, count: genCount, difficulty: genDifficulty }),
+      });
+      const runData = await runRes.json();
+      if (!runRes.ok) throw new Error(runData.error);
+      if (runData.questions.length === 0) {
+        throw new Error("No usable questions came back — try a different document or fewer questions.");
+      }
+      setDrafts((ds) => [...ds, ...runData.questions]);
+      setGenStage("idle");
+      setGenFile(null);
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : "Generation failed");
+      setGenStage("error");
+    }
+  }
+
+  async function approveAllDrafts() {
+    if (drafts.length === 0) return;
+    setApprovingAll(true);
+    setGenError(null);
+    try {
+      const res = await fetch(`/api/org/${orgId}/competitions/${comp.id}/questions/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questions: drafts }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setQuestions((qs) => [...qs, ...data]);
+      setDrafts([]);
+      setGenOpen(false);
+      router.refresh();
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : "Failed to save questions");
+    } finally {
+      setApprovingAll(false);
+    }
   }
 
   // ─── publish / status ────────────────────────────────────────────────────────
@@ -304,7 +422,14 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
       {tab === "questions" && (
         <div className="space-y-4">
           {!isLocked && (
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setGenOpen((o) => !o)}
+                disabled={editingId !== null}
+                className="inline-flex items-center gap-2 border border-primary/30 text-primary px-4 py-2 rounded-xl text-sm font-medium hover:bg-primary/5 transition-colors disabled:opacity-40"
+              >
+                <Sparkles className="w-4 h-4" /> Generate from Document
+              </button>
               <button
                 onClick={openNew}
                 disabled={editingId !== null}
@@ -315,7 +440,146 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
             </div>
           )}
 
-          {questions.length === 0 && editingId !== "new" && (
+          {!isLocked && genOpen && (
+            <div className="card p-5 border-2 border-primary/20 space-y-4">
+              <p className="text-sm font-semibold text-primary flex items-center gap-2">
+                <Upload className="w-4 h-4" /> Generate questions from a document
+              </p>
+              <p className="text-xs text-gray-500">
+                Upload a past paper, lecture notes, or syllabus — questions are generated for you to review
+                and edit before they're added to the competition.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Document</label>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.pptx,.txt,.md,.png,.jpg,.jpeg,.webp"
+                    onChange={(e) => setGenFile(e.target.files?.[0] ?? null)}
+                    disabled={genStage !== "idle" && genStage !== "error"}
+                    className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-primary/10 file:text-primary file:text-xs file:font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Number of questions</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={genCount}
+                    onChange={(e) => setGenCount(Math.min(60, Math.max(1, parseInt(e.target.value) || 1)))}
+                    disabled={genStage !== "idle" && genStage !== "error"}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Difficulty</label>
+                  <select
+                    value={genDifficulty}
+                    onChange={(e) => setGenDifficulty(e.target.value as QuestionDifficulty)}
+                    disabled={genStage !== "idle" && genStage !== "error"}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 bg-white"
+                  >
+                    {DIFFICULTY_OPTIONS.map((d) => (
+                      <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-end">
+                  <button
+                    onClick={runGenerate}
+                    disabled={!genFile || (genStage !== "idle" && genStage !== "error")}
+                    className="w-full inline-flex items-center justify-center gap-2 bg-primary text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-primary/90 disabled:opacity-40 transition-colors"
+                  >
+                    {genStage !== "idle" && genStage !== "error" ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    Generate
+                  </button>
+                </div>
+              </div>
+
+              {genStage !== "idle" && genStage !== "error" && (
+                <p className="text-sm text-gray-500 flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> {GEN_STAGE_LABEL[genStage]}
+                </p>
+              )}
+              {genError && (
+                <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{genError}</p>
+              )}
+            </div>
+          )}
+
+          {drafts.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-gray-700">
+                  {drafts.length} generated question{drafts.length !== 1 ? "s" : ""} — review before adding
+                </p>
+                <button
+                  onClick={approveAllDrafts}
+                  disabled={approvingAll || editingId !== null}
+                  className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-40 transition-colors"
+                >
+                  {approvingAll ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  Add All to Competition
+                </button>
+              </div>
+              {drafts.map((d, index) =>
+                editingId === `draft-${index}` ? (
+                  <QuestionForm
+                    key={index}
+                    draft={editDraft}
+                    onChange={setEditDraft}
+                    onSave={saveQuestion}
+                    onCancel={cancelEdit}
+                    saving={false}
+                    error={qError}
+                    label={`Generated Question ${index + 1}`}
+                  />
+                ) : (
+                  <div key={index} className="card p-4 border border-dashed border-primary/30">
+                    <p className="text-sm font-medium text-gray-900 leading-snug">{d.question_text}</p>
+                    <div className="mt-2 grid grid-cols-2 gap-1">
+                      {d.options.map((opt, i) => (
+                        <div
+                          key={i}
+                          className={`text-xs px-2 py-1 rounded-lg ${
+                            i === d.correct_option
+                              ? "bg-green-100 text-green-700 font-medium"
+                              : "bg-gray-50 text-gray-500"
+                          }`}
+                        >
+                          {OPTION_LABELS[i]}. {opt}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        onClick={() => openEditDraft(index)}
+                        disabled={editingId !== null}
+                        className="text-xs font-medium text-primary hover:underline disabled:opacity-40"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => discardDraft(index)}
+                        disabled={editingId !== null}
+                        className="text-xs font-medium text-gray-400 hover:text-red-500 disabled:opacity-40"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
+          {questions.length === 0 && drafts.length === 0 && editingId !== "new" && (
             <div className="card flex flex-col items-center justify-center py-16 text-center">
               <ListChecks className="w-10 h-10 text-gray-300 mb-3" />
               <p className="font-semibold text-gray-700">No questions yet</p>

@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, quiz_progress, rooms, users
+from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, org_documents, quiz_progress, rooms, users
 from app.core.config import settings
 from app.services.ai_generator.generator import GenerationUnavailableError
 from app.services.document_processor.extractor import get_ocr_health
@@ -76,3 +76,4 @@ app.include_router(billing.router, prefix="/api/v1/billing", tags=["billing"])
 app.include_router(challenges.router, prefix="/api/v1/challenges", tags=["challenges"])
 app.include_router(rooms.router, prefix="/api/v1/rooms", tags=["rooms"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
+app.include_router(org_documents.router, prefix="/api/v1/org", tags=["org"])

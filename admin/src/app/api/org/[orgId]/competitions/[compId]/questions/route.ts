@@ -1,24 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createServerSupabaseClient, createAdminClient } from "@/lib/supabase/server";
-
-async function assertOrgEditor(orgId: string) {
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
-  if ((profile as { role: string } | null)?.role === "admin") return user.id;
-
-  const adminClient = createAdminClient();
-  const ROLE_ORDER = { viewer: 0, editor: 1, owner: 2 };
-  const { data: m } = await adminClient
-    .from("organization_members").select("role")
-    .eq("org_id", orgId).eq("user_id", user.id).not("accepted_at", "is", null).single();
-  if (!m) return null;
-  if ((ROLE_ORDER[(m as { role: "viewer" | "editor" | "owner" }).role] ?? -1) < ROLE_ORDER["editor"]) return null;
-  return user.id;
-}
+import { createAdminClient } from "@/lib/supabase/server";
+import { assertOrgEditor } from "@/lib/org-auth";
 
 // GET /api/org/[orgId]/competitions/[compId]/questions
 export async function GET(
