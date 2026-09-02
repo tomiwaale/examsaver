@@ -16,11 +16,14 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, B
 from fastapi.responses import JSONResponse
 from supabase import acreate_client
 
+from pydantic import BaseModel
+
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.document_processor.extractor import extract_text
 from app.services.document_processor.chunker import chunk_text
 from app.services.document_processor.embedder import embed_chunks
+from app.services.document_processor.url_extractor import extract_from_url
 from app.services.plan_enforcement import (
     get_plan_limits,
     enforce_file_size,
@@ -92,6 +95,51 @@ async def upload_document(
     return JSONResponse({"material_id": material_id, "status": "processing"})
 
 
+class UploadUrlRequest(BaseModel):
+    url: str
+    title: str
+
+
+@router.post("/upload-url")
+async def upload_document_from_url(
+    req: UploadUrlRequest,
+    background_tasks: BackgroundTasks,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Add a material from a link — YouTube, a webpage, a Google Doc/Slides/
+    Sheets link, or a direct audio/video URL — instead of an uploaded file.
+
+    There's nothing to size upfront, so this only enforces the upload-count
+    quota, not enforce_file_size(); everything else (chunk/embed/status
+    machine) is identical to a file upload once extraction hands back text.
+    """
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+
+    limits = await get_plan_limits(current_user.id, sb)
+    enforce_upload_quota(limits)
+
+    material_id = str(uuid.uuid4())
+    await sb.table("materials").insert({
+        "id": material_id,
+        "user_id": current_user.id,
+        "title": req.title,
+        "source": "url",
+        "source_url": req.url,
+        "status": "processing",
+    }).execute()
+
+    background_tasks.add_task(_increment_upload_count, current_user.id, sb)
+    background_tasks.add_task(
+        _process_url_document,
+        url=req.url,
+        material_id=material_id,
+        user_id=current_user.id,
+        title=req.title,
+    )
+
+    return JSONResponse({"material_id": material_id, "status": "processing"})
+
+
 @router.delete("/{material_id}")
 async def delete_document(
     material_id: str,
@@ -154,67 +202,124 @@ async def _process_document(
             mime_type,
             file_path,
         )
-        text = extract_text(file_path, mime_type)
+        text = await extract_text(file_path, mime_type)
         logger.info(
             "Finished text extraction [material_id=%s, characters=%s]",
             material_id,
             len(text),
         )
-        if not text.strip():
-            raise ValueError(
-                "No readable text was found in this file. Try a clearer scan or a text-based PDF."
-            )
-
+        await _finish_processing(
+            material_id, text, sb,
+            storage_path=storage_path, file_path=file_path,
+            user_id=user_id, title=title,
+        )
+    except Exception as exc:
+        logger.exception("❌ Document processing failed [material_id=%s]: %s", material_id, exc)
+        error_message = _friendly_processing_error(exc)
         await sb.table("materials").update({
-            "raw_text": text,
-            "status": "embedding",
+            "status": "error",
+            "error_message": error_message,
         }).eq("id", material_id).execute()
 
-        chunks = chunk_text(text)
-        if not chunks:
-            raise ValueError(
-                "We extracted text from this file, but there was not enough usable content to process."
+
+async def _process_url_document(
+    url: str,
+    material_id: str,
+    user_id: str = "",
+    title: str = "",
+):
+    """Background task: same as _process_document, but the text comes from a link."""
+    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    try:
+        logger.info("Started URL document processing [material_id=%s, url=%s]", material_id, url)
+        text = await extract_from_url(url)
+        logger.info(
+            "Finished URL text extraction [material_id=%s, characters=%s]",
+            material_id,
+            len(text),
+        )
+        await _finish_processing(material_id, text, sb, user_id=user_id, title=title)
+    except Exception as exc:
+        logger.exception("❌ URL document processing failed [material_id=%s, url=%s]: %s", material_id, url, exc)
+        error_message = _friendly_processing_error(exc)
+        await sb.table("materials").update({
+            "status": "error",
+            "error_message": error_message,
+        }).eq("id", material_id).execute()
+
+
+async def _finish_processing(
+    material_id: str,
+    text: str,
+    sb,
+    *,
+    storage_path: Optional[str] = None,
+    file_path: Optional[str] = None,
+    user_id: str = "",
+    title: str = "",
+) -> None:
+    """Shared tail once raw text is in hand: chunk, embed, mark ready.
+
+    Everything from here on is identical regardless of whether the text came
+    from an uploaded file (which also has a stored blob to clean up) or a
+    link (storage_path/file_path stay None — nothing was stored).
+    """
+    if not text.strip():
+        raise ValueError(
+            "No readable text was found. Try a clearer source, or a different file/link."
+        )
+
+    await sb.table("materials").update({
+        "raw_text": text,
+        "status": "embedding",
+    }).eq("id", material_id).execute()
+
+    chunks = chunk_text(text)
+    if not chunks:
+        raise ValueError(
+            "We extracted text, but there was not enough usable content to process."
+        )
+    embedding_warning: Optional[str] = None
+    try:
+        await embed_chunks(chunks, material_id, sb)
+    except Exception as exc:
+        if settings.graceful_no_embedding_mode and _is_embedding_quota_error(exc):
+            logger.warning(
+                "⚠️ Embedding quota exhausted [material_id=%s]. Marking material ready without embeddings.",
+                material_id,
             )
-        embedding_warning: Optional[str] = None
+            embedding_warning = (
+                "Document text was processed, but semantic search/chat context is limited right now "
+                "because embedding quota is exhausted."
+            )
+        else:
+            raise
+
+    update_payload = {"status": "ready"}
+    if embedding_warning:
+        update_payload["error_message"] = embedding_warning
+    await sb.table("materials").update(update_payload).eq("id", material_id).execute()
+    logger.info("Document processing complete [material_id=%s]", material_id)
+
+    if settings.delete_original_after_processing and storage_path:
+        removed_from_storage = False
         try:
-            await embed_chunks(chunks, material_id, sb)
+            await sb.storage.from_("documents").remove([storage_path])
+            removed_from_storage = True
         except Exception as exc:
-            if settings.graceful_no_embedding_mode and _is_embedding_quota_error(exc):
-                logger.warning(
-                    "⚠️ Embedding quota exhausted [material_id=%s]. Marking material ready without embeddings.",
-                    material_id,
-                )
-                embedding_warning = (
-                    "Document text was processed, but semantic search/chat context is limited right now "
-                    "because embedding quota is exhausted."
-                )
-            else:
-                raise
+            logger.warning(
+                "⚠️ Failed to delete original storage file [material_id=%s, path=%s]: %s",
+                material_id,
+                storage_path,
+                exc,
+            )
 
-        update_payload = {"status": "ready"}
-        if embedding_warning:
-            update_payload["error_message"] = embedding_warning
-        await sb.table("materials").update(update_payload).eq("id", material_id).execute()
-        logger.info("Document processing complete [material_id=%s]", material_id)
+        if removed_from_storage:
+            await sb.table("materials").update({"file_path": None}).eq(
+                "id", material_id
+            ).execute()
 
-        if settings.delete_original_after_processing and storage_path:
-            removed_from_storage = False
-            try:
-                await sb.storage.from_("documents").remove([storage_path])
-                removed_from_storage = True
-            except Exception as exc:
-                logger.warning(
-                    "⚠️ Failed to delete original storage file [material_id=%s, path=%s]: %s",
-                    material_id,
-                    storage_path,
-                    exc,
-                )
-
-            if removed_from_storage:
-                await sb.table("materials").update({"file_path": None}).eq(
-                    "id", material_id
-                ).execute()
-
+        if file_path:
             try:
                 Path(file_path).unlink(missing_ok=True)
             except Exception as exc:
@@ -225,20 +330,12 @@ async def _process_document(
                     exc,
                 )
 
-        if user_id:
-            await sb.rpc("log_activity", {
-                "p_user_id": user_id,
-                "p_type": "material_uploaded",
-                "p_metadata": {"title": title},
-            }).execute()
-
-    except Exception as exc:
-        logger.exception("❌ Document processing failed [material_id=%s]: %s", material_id, exc)
-        error_message = _friendly_processing_error(exc)
-        await sb.table("materials").update({
-            "status": "error",
-            "error_message": error_message,
-        }).eq("id", material_id).execute()
+    if user_id:
+        await sb.rpc("log_activity", {
+            "p_user_id": user_id,
+            "p_type": "material_uploaded",
+            "p_metadata": {"title": title},
+        }).execute()
 
 
 def _friendly_processing_error(exc: Exception) -> str:

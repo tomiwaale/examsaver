@@ -166,7 +166,10 @@ def get_ocr_health(warmup_paddle: bool = False) -> dict[str, object]:
     }
 
 
-def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -> str:
+AUDIO_VIDEO_EXTENSIONS = (".m4a", ".mp3", ".wav", ".mp4", ".mov", ".webm")
+
+
+async def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -> str:
     """Extract plain text from a document file."""
     path = Path(file_path)
     ext = path.suffix.lower()
@@ -187,6 +190,11 @@ def extract_text(file_path: Union[str, Path], mime_type: Optional[str] = None) -
             "Old-format .ppt files are not supported. Please open the file in PowerPoint or LibreOffice "
             "and save it as .pptx, then upload again."
         )
+    elif ext in AUDIO_VIDEO_EXTENSIONS or "audio" in mime_type or "video" in mime_type:
+        # Delegates to Gemini (the only AI vendor already in this codebase)
+        # rather than adding a separate transcription vendor like Whisper.
+        from app.services.ai_generator.generator import transcribe_media_file
+        return await transcribe_media_file(str(path), mime_type or None)
     else:
         # Fallback — try PDF, then raw text
         try:

@@ -137,7 +137,7 @@ async def _process_org_document(file_path: str, material_id: str, mime_type: Opt
     """Extraction only — org documents never need embeddings/chat/search."""
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
     try:
-        text = extract_text(file_path, mime_type)
+        text = await extract_text(file_path, mime_type)
         if not text.strip():
             raise ValueError(
                 "No readable text was found in this file. Try a clearer scan or a text-based PDF."

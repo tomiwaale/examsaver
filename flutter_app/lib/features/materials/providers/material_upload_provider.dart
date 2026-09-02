@@ -68,7 +68,47 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
 
   MaterialUploadNotifier(this._ref) : super(const MaterialUploadState());
 
-  Future<void> uploadFile(File file, String title) async {
+  Future<void> uploadFile(File file, String title) => _uploadRequest((token) async {
+        final uri = Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload');
+        return http.MultipartRequest('POST', uri)
+          ..headers['Authorization'] = 'Bearer $token'
+          ..fields['title'] = title
+          ..files.add(await http.MultipartFile.fromPath('file', file.path));
+      });
+
+  /// Upload raw bytes (used on web where dart:io File paths are unavailable).
+  Future<void> uploadBytes(Uint8List bytes, String filename) =>
+      _uploadRequest((token) async {
+        final uri = Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload');
+        return http.MultipartRequest('POST', uri)
+          ..headers['Authorization'] = 'Bearer $token'
+          ..fields['title'] = filename
+          ..files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      });
+
+  /// Add a material from a link — YouTube, a webpage, a Google Doc/Slides/
+  /// Sheets link, or a direct audio/video URL — instead of an uploaded file.
+  Future<void> uploadUrl(String url, String title) =>
+      _uploadRequest((token) async {
+        final uri = Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload-url');
+        return http.Request('POST', uri)
+          ..headers['Authorization'] = 'Bearer $token'
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode({'url': url, 'title': title});
+      }, uploadingLabel: 'Adding link…');
+
+  /// Shared upload flow: build the request once a session is confirmed, send
+  /// it, then poll `materials.status` the same way regardless of source —
+  /// file upload, raw bytes, or a link all end up processed identically on
+  /// the backend, so there is nothing source-specific left to do here.
+  Future<void> _uploadRequest(
+    Future<http.BaseRequest> Function(String accessToken) buildRequest, {
+    String uploadingLabel = 'Uploading file…',
+  }) async {
     final user = _ref.read(currentUserProvider);
     if (user == null) {
       state = state.copyWith(error: 'Not logged in.', isUploading: false);
@@ -90,15 +130,9 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         return;
       }
 
-      // ── 1. Upload file to backend ─────────────────────────────────────────
-      final uri = Uri.parse(
-          '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload');
-      final request = http.MultipartRequest('POST', uri)
-        ..headers['Authorization'] = 'Bearer ${session.accessToken}'
-        ..fields['title'] = title
-        ..files.add(await http.MultipartFile.fromPath('file', file.path));
+      final request = await buildRequest(session.accessToken);
 
-      _setProgress(0.35, 'Uploading file…', processingStatus: 'uploading');
+      _setProgress(0.35, uploadingLabel, processingStatus: 'uploading');
       final streamed = await request.send();
       final body = await streamed.stream.bytesToString();
 
@@ -119,7 +153,6 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         return;
       }
 
-      // ── 2. Parse material_id from response ───────────────────────────────
       final Map<String, dynamic> json =
           jsonDecode(body) as Map<String, dynamic>;
       final materialId = json['material_id'] as String?;
@@ -128,212 +161,84 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
         return;
       }
 
-      _setProgress(0.5, 'Upload complete — processing…',
-          processingStatus: 'processing');
-
-      // ── 3. Poll Supabase until status is ready / error ───────────────────
-      final deadline = DateTime.now().add(_pollTimeout);
-      var processingPollCount = 0;
-      var embeddingPollCount = 0;
-
-      while (!_cancelled) {
-        await Future.delayed(_pollInterval);
-
-        if (_cancelled) break;
-        if (DateTime.now().isAfter(deadline)) {
-          _fail('Processing timed out. The file may still be processing — '
-              'check your materials list.');
-          return;
-        }
-
-        final row = await Supabase.instance.client
-            .from('materials')
-            .select('status, error_message')
-            .eq('id', materialId)
-            .single();
-
-        final status = (row)['status'] as String?;
-        final errorMessage = (row)['error_message'] as String?;
-
-        if (status == 'processing') {
-          processingPollCount += 1;
-          embeddingPollCount = 0;
-          _setProgress(
-            _processingProgressForPoll(processingPollCount),
-            _processingLabelForPoll(processingPollCount),
-            processingStatus: 'processing',
-          );
-          continue;
-        }
-
-        if (status == 'embedding') {
-          embeddingPollCount += 1;
-          _setProgress(
-            _embeddingProgressForPoll(embeddingPollCount),
-            _embeddingLabelForPoll(embeddingPollCount),
-            processingStatus: 'embedding',
-          );
-          continue;
-        }
-
-        if (status == 'ready') {
-          if (!_cancelled) {
-            _ref.invalidate(materialsProvider);
-            state = MaterialUploadState(
-              isUploading: false,
-              isSuccess: true,
-              materialId: materialId,
-              progress: 1.0,
-              statusLabel: 'Done!',
-              processingStatus: 'ready',
-            );
-          }
-          return;
-        }
-
-        if (status == 'error') {
-          _fail(
-            (errorMessage != null && errorMessage.trim().isNotEmpty)
-                ? errorMessage.trim()
-                : 'Processing failed. Try uploading the file again.',
-          );
-          return;
-        }
-      }
+      await _pollUntilReady(materialId);
     } catch (e) {
       _fail('Error: $e\nEnsure the backend is running.');
     }
   }
 
-  /// Upload raw bytes (used on web where dart:io File paths are unavailable).
-  Future<void> uploadBytes(Uint8List bytes, String filename) async {
-    final user = _ref.read(currentUserProvider);
-    if (user == null) {
-      state = state.copyWith(error: 'Not logged in.', isUploading: false);
-      return;
-    }
+  /// Poll `materials.status` until it reaches `ready`/`error`, or times out.
+  Future<void> _pollUntilReady(String materialId) async {
+    _setProgress(0.5, 'Upload complete — processing…',
+        processingStatus: 'processing');
 
-    _cancelled = false;
-    state = const MaterialUploadState(
-      isUploading: true,
-      progress: 0.1,
-      statusLabel: 'Preparing upload…',
-      processingStatus: 'preparing',
-    );
+    final deadline = DateTime.now().add(_pollTimeout);
+    var processingPollCount = 0;
+    var embeddingPollCount = 0;
 
-    try {
-      final session = Supabase.instance.client.auth.currentSession;
-      if (session == null) {
-        _fail('Session expired. Please log in again.');
+    while (!_cancelled) {
+      await Future.delayed(_pollInterval);
+
+      if (_cancelled) break;
+      if (DateTime.now().isAfter(deadline)) {
+        _fail('Processing timed out. The file may still be processing — '
+            'check your materials list.');
         return;
       }
 
-      final uri = Uri.parse(
-          '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/upload');
-      final request = http.MultipartRequest('POST', uri)
-        ..headers['Authorization'] = 'Bearer ${session.accessToken}'
-        ..fields['title'] = filename
-        ..files.add(
-            http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      final row = await Supabase.instance.client
+          .from('materials')
+          .select('status, error_message')
+          .eq('id', materialId)
+          .single();
 
-      _setProgress(0.35, 'Uploading file…', processingStatus: 'uploading');
-      final streamed = await request.send();
-      final body = await streamed.stream.bytesToString();
+      final status = (row)['status'] as String?;
+      final errorMessage = (row)['error_message'] as String?;
 
-      if (streamed.statusCode == 402) {
-        final detail = _parse402(body);
+      if (status == 'processing') {
+        processingPollCount += 1;
+        embeddingPollCount = 0;
+        _setProgress(
+          _processingProgressForPoll(processingPollCount),
+          _processingLabelForPoll(processingPollCount),
+          processingStatus: 'processing',
+        );
+        continue;
+      }
+
+      if (status == 'embedding') {
+        embeddingPollCount += 1;
+        _setProgress(
+          _embeddingProgressForPoll(embeddingPollCount),
+          _embeddingLabelForPoll(embeddingPollCount),
+          processingStatus: 'embedding',
+        );
+        continue;
+      }
+
+      if (status == 'ready') {
         if (!_cancelled) {
-          state =
-              MaterialUploadState(isUploading: false, upgradeRequired: detail);
+          _ref.invalidate(materialsProvider);
+          state = MaterialUploadState(
+            isUploading: false,
+            isSuccess: true,
+            materialId: materialId,
+            progress: 1.0,
+            statusLabel: 'Done!',
+            processingStatus: 'ready',
+          );
         }
         return;
       }
 
-      if (streamed.statusCode != 200 && streamed.statusCode != 201) {
-        _fail('Upload failed (${streamed.statusCode}):\n$body');
+      if (status == 'error') {
+        _fail(
+          (errorMessage != null && errorMessage.trim().isNotEmpty)
+              ? errorMessage.trim()
+              : 'Processing failed. Try uploading the file again.',
+        );
         return;
       }
-
-      final Map<String, dynamic> json =
-          jsonDecode(body) as Map<String, dynamic>;
-      final materialId = json['material_id'] as String?;
-      if (materialId == null) {
-        _fail('Server returned no material ID.');
-        return;
-      }
-
-      _setProgress(0.5, 'Upload complete — processing…',
-          processingStatus: 'processing');
-
-      final deadline = DateTime.now().add(_pollTimeout);
-      var processingPollCount = 0;
-      var embeddingPollCount = 0;
-
-      while (!_cancelled) {
-        await Future.delayed(_pollInterval);
-        if (_cancelled) break;
-        if (DateTime.now().isAfter(deadline)) {
-          _fail('Processing timed out. The file may still be processing — '
-              'check your materials list.');
-          return;
-        }
-
-        final row = await Supabase.instance.client
-            .from('materials')
-            .select('status, error_message')
-            .eq('id', materialId)
-            .single();
-
-        final status = (row)['status'] as String?;
-        final errorMessage = (row)['error_message'] as String?;
-
-        if (status == 'processing') {
-          processingPollCount += 1;
-          embeddingPollCount = 0;
-          _setProgress(
-            _processingProgressForPoll(processingPollCount),
-            _processingLabelForPoll(processingPollCount),
-            processingStatus: 'processing',
-          );
-          continue;
-        }
-
-        if (status == 'embedding') {
-          embeddingPollCount += 1;
-          _setProgress(
-            _embeddingProgressForPoll(embeddingPollCount),
-            _embeddingLabelForPoll(embeddingPollCount),
-            processingStatus: 'embedding',
-          );
-          continue;
-        }
-
-        if (status == 'ready') {
-          if (!_cancelled) {
-            _ref.invalidate(materialsProvider);
-            state = MaterialUploadState(
-              isUploading: false,
-              isSuccess: true,
-              materialId: materialId,
-              progress: 1.0,
-              statusLabel: 'Done!',
-              processingStatus: 'ready',
-            );
-          }
-          return;
-        }
-
-        if (status == 'error') {
-          _fail(
-            (errorMessage != null && errorMessage.trim().isNotEmpty)
-                ? errorMessage.trim()
-                : 'Processing failed. Try uploading the file again.',
-          );
-          return;
-        }
-      }
-    } catch (e) {
-      _fail('Error: $e\nEnsure the backend is running.');
     }
   }
 

@@ -135,6 +135,13 @@ Format with clear headings using Markdown.
 Text:
 {text}"""
 
+_TRANSCRIBE_PROMPT = (
+    "Transcribe the spoken content of this recording verbatim. If it's a "
+    "lecture or presentation, preserve structure (headings, bullet points) "
+    "where the speaker signals it, but do not add commentary, timestamps, "
+    "or a summary — only the transcript."
+)
+
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
@@ -248,6 +255,48 @@ async def generate_summary(
     return raw
 
 
+async def transcribe_youtube(url: str, user_id: Optional[str] = None) -> str:
+    """Ask Gemini to transcribe a public YouTube video's spoken content.
+
+    Gemini accepts a YouTube URL directly as a content part for supported
+    models — no download or separate transcript-fetching library needed.
+    Fails for private/age-restricted/unavailable videos; callers should
+    translate that into a friendly message rather than surfacing it raw.
+    """
+    parts = [
+        types.Part(file_data=types.FileData(file_uri=url)),
+        types.Part(text=_TRANSCRIBE_PROMPT),
+    ]
+    text, _tokens = await _chat(parts, "transcribe_youtube", json_output=False, user_id=user_id)
+    return text
+
+
+async def transcribe_media_file(
+    file_path: str,
+    mime_type: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> str:
+    """Upload a local audio/video file to Gemini and ask for a verbatim transcript."""
+
+    def _upload_and_wait():
+        config = types.UploadFileConfig(mime_type=mime_type) if mime_type else None
+        uploaded = _client.files.upload(file=file_path, config=config)
+        while uploaded.state.name == "PROCESSING":
+            time.sleep(2)
+            uploaded = _client.files.get(name=uploaded.name)
+        if uploaded.state.name == "FAILED":
+            raise GenerationUnavailableError("Gemini could not process this media file.")
+        return uploaded
+
+    # The upload+poll loop is blocking and can take a while for longer
+    # recordings — run it off the event loop so it doesn't stall the rest of
+    # the backend's concurrent requests.
+    uploaded_file = await asyncio.to_thread(_upload_and_wait)
+    parts = [uploaded_file, types.Part(text=_TRANSCRIBE_PROMPT)]
+    text, _tokens = await _chat(parts, "transcribe_media", json_output=False, user_id=user_id)
+    return text
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 _MAX_RETRIES = 4
@@ -352,7 +401,7 @@ def _dedupe_key(value: Any) -> str:
 
 
 async def _chat(
-    prompt: str,
+    prompt: Any,  # str for text prompts, or a list of content parts (transcription calls)
     action_type: str,
     material_id: Optional[str] = None,
     temperature: float = 0.4,

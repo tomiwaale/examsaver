@@ -42,7 +42,12 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
         'txt',
         'png',
         'jpg',
-        'jpeg'
+        'jpeg',
+        'm4a',
+        'mp3',
+        'wav',
+        'mp4',
+        'mov',
       ],
       withData: kIsWeb,
     );
@@ -191,6 +196,112 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     notifier.uploadFile(file, '$title.txt');
   }
 
+  Future<void> _showAddLinkSheet() async {
+    if (!mounted) return;
+    final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
+    if (!allowed) return;
+    if (!mounted) return;
+
+    final urlController = TextEditingController();
+    final titleController = TextEditingController();
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text('Add a Link', style: AppTextStyles.headingSmall),
+              const SizedBox(height: 4),
+              Text(
+                'YouTube video, webpage, Google Doc/Slides, or a direct '
+                'audio/video link.',
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: urlController,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: 'Link',
+                  hintText: 'https://…',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: titleController,
+                decoration: InputDecoration(
+                  labelText: 'Title (optional)',
+                  hintText: 'e.g. Lecture 4 Recording',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () {
+                    final url = urlController.text.trim();
+                    if (url.isEmpty) return;
+                    Navigator.of(ctx).pop(true);
+                    final title = titleController.text.trim();
+                    ref
+                        .read(materialUploadProvider.notifier)
+                        .uploadUrl(url, title.isEmpty ? url : title);
+                  },
+                  child: const Text('Add Link',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 15)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (confirmed != true) {
+      urlController.dispose();
+      titleController.dispose();
+    }
+  }
+
   /// Voice notes are switched off on every platform while recording is being
   /// fixed — it dead-ends on web (the recorder writes through path_provider and
   /// dart:io, and dart:io is stubbed out in the browser by the conditional
@@ -337,6 +448,13 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
               onTap: _showPasteTextSheet,
             ),
             const SizedBox(height: 12),
+            _UploadOption(
+              icon: Icons.link_rounded,
+              title: 'Add a Link',
+              subtitle: 'YouTube, a webpage, Google Docs/Slides, or audio/video.',
+              onTap: _showAddLinkSheet,
+            ),
+            const SizedBox(height: 12),
             // No file to upload — the quiz itself becomes the material, so it
             // lands in this list alongside everything else.
             _UploadOption(
@@ -385,7 +503,8 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                   const Text('Drop your study files here',
                       style: TextStyle(color: AppColors.textSecondary)),
                   const SizedBox(height: 4),
-                  const Text('PDF, PPTX, DOCX, TXT, JPEG, or PNG (Max 50MB)'),
+                  const Text(
+                      'PDF, PPTX, DOCX, TXT, JPEG, PNG, or audio/video (Max 50MB)'),
                   const SizedBox(height: 16),
                   ExamSaverButton(
                     label: 'Browse Files',
