@@ -205,7 +205,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   params: state.extra is GenerateParams
                       ? state.extra! as GenerateParams
                       : GenerateParams(
-                          materialId: state.pathParameters['setId']!),
+                          materialId: state.pathParameters['setId']!,
+                          studySetId: state.uri.queryParameters['studySetId'],
+                        ),
                 ),
               ),
               GoRoute(
@@ -214,7 +216,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   params: state.extra is GenerateParams
                       ? state.extra! as GenerateParams
                       : GenerateParams(
-                          materialId: state.pathParameters['setId']!),
+                          materialId: state.pathParameters['setId']!,
+                          studySetId: state.uri.queryParameters['studySetId'],
+                        ),
                 ),
               ),
               GoRoute(

@@ -1,3 +1,4 @@
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -116,6 +117,26 @@ class AiBusyException implements Exception {
 
   @override
   String toString() => message;
+}
+
+// ── Generation timeout ───────────────────────────────────────────────────────
+
+/// The request outlived [_generationTimeout] with no response.
+///
+/// Not the same thing as a slow generation: the backend retries across a chain
+/// of models and can legitimately take a couple of minutes, which is why the
+/// ceiling is generous. This fires when a request is genuinely never coming
+/// back, which used to leave the session screen spinning forever with no way
+/// out but the close button.
+class GenerationTimeoutException implements Exception {
+  const GenerationTimeoutException();
+
+  /// Matched by [friendlyError] on string, so error_messages.dart stays free
+  /// of feature-layer imports.
+  static const marker = 'generation-timed-out';
+
+  @override
+  String toString() => marker;
 }
 
 // ── Models ────────────────────────────────────────────────────────────────────
@@ -264,17 +285,38 @@ class FlashcardReviewResult {
 
 String get _base => '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}';
 
+/// Ceiling for an AI generation call. Sized to clear the backend's worst
+/// legitimate case — it retries across a model chain with backoff, and tops up
+/// short batches in sequential rounds — so this only trips on a request that
+/// has genuinely stalled, never on one that is merely slow.
+const _generationTimeout = Duration(seconds: 180);
+
+/// Ceiling for the small bookkeeping calls (review grades, quiz results),
+/// which are a single database write and should never take seconds.
+const _quickTimeout = Duration(seconds: 30);
+
 Future<Map<String, dynamic>> _post(
-    String path, Map<String, dynamic> body) async {
+  String path,
+  Map<String, dynamic> body, {
+  Duration timeout = _generationTimeout,
+}) async {
   final session = Supabase.instance.client.auth.currentSession;
-  final response = await http.post(
-    Uri.parse('$_base$path'),
-    headers: {
-      'Content-Type': 'application/json',
-      if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
-    },
-    body: jsonEncode(body),
-  );
+  final http.Response response;
+  try {
+    response = await http
+        .post(
+          Uri.parse('$_base$path'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (session != null)
+              'Authorization': 'Bearer ${session.accessToken}',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(timeout);
+  } on TimeoutException {
+    throw const GenerationTimeoutException();
+  }
 
   // Plan limit exceeded — parse the 402 and throw a typed exception
   if (response.statusCode == 402) {
@@ -325,7 +367,7 @@ Future<FlashcardReviewResult> reviewFlashcard({
     'card_id': cardId,
     'card_index': cardIndex,
     'rating': rating,
-  });
+  }, timeout: _quickTimeout);
   return FlashcardReviewResult.fromJson(data);
 }
 
@@ -342,7 +384,7 @@ Future<void> recordQuizResults({
     'study_set_id': studySetId,
     'results': results,
     if (durationSeconds != null) 'duration_seconds': durationSeconds,
-  });
+  }, timeout: _quickTimeout);
 }
 
 /// Newest study set of [type] for a material, or null if none exists yet.

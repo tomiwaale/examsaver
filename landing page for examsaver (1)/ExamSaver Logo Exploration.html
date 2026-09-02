@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ExamSaver — Logo Exploration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; height: 100%; background: #f0eee9; font-family: "Hanken Grotesk", system-ui, sans-serif; }
+  /* per-artboard inner styling */
+  .lg-card { background: #fff; width: 100%; height: 100%; display: flex; flex-direction: column; }
+  .lg-hero { background: #f6f5ef; padding: 30px; display: grid; place-items: center; border-bottom: 1px solid #ece9df; }
+  .lg-hero.dark { background: #1c1857; }
+  .lg-body { padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+  .lg-row { display: flex; align-items: center; gap: 12px; }
+  .lg-row.between { justify-content: space-between; }
+  .lg-lockup { display: flex; align-items: center; gap: 11px; }
+  .lg-lockup .wm { font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+  .lg-dark-bar { background: #1c1857; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 11px; }
+  .lg-favs { display: flex; align-items: flex-end; gap: 14px; }
+  .lg-cap { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #9a978c; }
+  .lg-note { font-size: 13.5px; line-height: 1.5; color: #5a5870; margin-top: auto; }
+  .lg-note b { color: #1c1857; }
+  .lg-divide { height: 1px; background: #ece9df; }
+  .lg-pageintro { font-family: "Bricolage Grotesque", sans-serif; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script type="text/babel" src="design-canvas.jsx"></script>
+
+<script type="text/babel">
+const C = {
+  indigo: '#252071', indigoDeep: '#1c1857', cream: '#f6f5ef',
+  mint: '#1fd6b0', mintBright: '#5cf0d2', mintDeep: '#11a98a', ink: '#100e2e',
+};
+
+/* ---- concept glyph shapes (viewBox 0 0 100 100) ---- */
+function shapes(concept, fg, accent) {
+  switch (concept) {
+    case 'monogram':
+      return (<g>
+        <rect x="28" y="27" width="12" height="46" rx="6" fill={accent} />
+        <rect x="39" y="27" width="32" height="12" rx="6" fill={fg} />
+        <rect x="39" y="44" width="23" height="12" rx="6" fill={fg} />
+        <rect x="39" y="61" width="32" height="12" rx="6" fill={fg} />
+      </g>);
+    case 'fold':
+      return (<g>
+        <rect x="26" y="46" width="34" height="8" rx="4" fill={fg} />
+        <rect x="26" y="59" width="44" height="8" rx="4" fill={fg} />
+        <rect x="26" y="72" width="28" height="8" rx="4" fill={fg} />
+        <path d="M63 14 H87 L63 38 Z" fill={accent} />
+      </g>);
+    case 'check':
+      return (<path d="M29 53 L43 67 L72 32" fill="none" stroke={accent}
+        strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />);
+    case 'bolt':
+      return (<path d="M56 14 L33 55 L48 55 L44 86 L70 42 L53 42 Z" fill={accent}
+        stroke={accent} strokeWidth="1" strokeLinejoin="round" />);
+    case 'bookmark':
+      return (<g>
+        <path d="M37 22 H63 V78 L50 67 L37 78 Z" fill={accent} />
+        <path d="M44 44 L48 49 L57 38" fill="none" stroke={fg} strokeWidth="5"
+          strokeLinecap="round" strokeLinejoin="round" />
+      </g>);
+    case 'bars':
+      return (<g>
+        <rect x="27" y="56" width="13" height="20" rx="6" fill={fg} />
+        <rect x="44" y="44" width="13" height="32" rx="6" fill={accent} />
+        <rect x="61" y="30" width="13" height="46" rx="6" fill={fg} />
+      </g>);
+    default: return null;
+  }
+}
+
+function Icon({ concept, size = 112, radius = 24, mono = null }) {
+  if (mono) {
+    return (<svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      {shapes(concept, mono, mono)}
+    </svg>);
+  }
+  const isFold = concept === 'fold';
+  const bg = isFold ? C.mint : C.indigo;
+  const fg = isFold ? C.indigoDeep : C.cream;
+  const accent = isFold ? '#0f9f82' : C.mint;
+  return (<svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true"
+      style={{ borderRadius: radius * (size / 100), boxShadow: '0 8px 22px rgba(16,14,46,.18)' }}>
+    <rect x="0" y="0" width="100" height="100" rx={radius} fill={bg} />
+    {shapes(concept, fg, accent)}
+  </svg>);
+}
+
+function Wordmark({ size = 24, light = false }) {
+  const exam = light ? '#ffffff' : C.indigoDeep;
+  const saver = light ? C.mintBright : C.mintDeep;
+  return (<span className="wm" style={{ fontSize: size }}>
+    <span style={{ color: exam }}>Exam</span><span style={{ color: saver }}>Saver</span>
+  </span>);
+}
+
+function Lockup({ concept, dark = false }) {
+  return (<div className="lg-lockup">
+    <Icon concept={concept} size={dark ? 38 : 40} radius={22} />
+    <Wordmark size={23} light={dark} />
+  </div>);
+}
+
+const CONCEPTS = [
+  { id: 'monogram', label: 'A · Monogram E', note: <>An evolution of today’s mark — a confident <b>“E” built from a stack of cards</b>. Familiar, instantly an app icon, scales down cleanly.</> },
+  { id: 'fold', label: 'B · Flip card', note: <>A flashcard with a <b>peeling corner</b> — the “flip” at the heart of the product. The only mint-forward, friendly direction.</> },
+  { id: 'check', label: 'C · The check', note: <>A single bold <b>checkmark</b> = correct answers, exams aced. The simplest, most ownable shape; reads at 16px.</> },
+  { id: 'bolt', label: 'D · Spark', note: <>A <b>lightning bolt</b> for instant AI generation — energetic and fast. Leans “AI tool”, so a touch more generic.</> },
+  { id: 'bookmark', label: 'E · Saved', note: <>A <b>bookmark + check</b> — literal to “Saver”. Saving knowledge, marking what matters. Warm and study-coded.</> },
+  { id: 'bars', label: 'F · Progress', note: <>Three <b>rising bars</b> — knowledge growing, scores climbing. Speaks to tracking progress over time.</> },
+];
+
+function Artboard({ concept, label, note }) {
+  return (
+    <DCArtboard id={concept} label={label} width={340} height={486}>
+      <div className="lg-card">
+        <div className="lg-hero">
+          <Icon concept={concept} size={120} radius={27} />
+        </div>
+        <div className="lg-body">
+          <div className="lg-row between">
+            <Lockup concept={concept} />
+          </div>
+          <div className="lg-dark-bar">
+            <Lockup concept={concept} dark={true} />
+          </div>
+          <div className="lg-divide"></div>
+          <div className="lg-row between">
+            <div className="lg-favs">
+              <Icon concept={concept} size={36} radius={9} />
+              <Icon concept={concept} size={26} radius={7} />
+              <Icon concept={concept} size={18} radius={5} />
+            </div>
+            <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+              <Icon concept={concept} size={30} mono={C.indigoDeep} />
+              <div style={{ background: C.indigoDeep, borderRadius: 8, padding: 4, display: 'grid', placeItems: 'center' }}>
+                <Icon concept={concept} size={30} mono={C.cream} />
+              </div>
+            </div>
+          </div>
+          <div className="lg-note">{note}</div>
+        </div>
+      </div>
+    </DCArtboard>
+  );
+}
+
+/* current logo, for reference */
+function CurrentArtboard() {
+  return (
+    <DCArtboard id="current" label="Today · Reference" width={340} height={486}>
+      <div className="lg-card">
+        <div className="lg-hero">
+          <div style={{ width: 120, height: 120, borderRadius: 30, background: 'linear-gradient(150deg,#5cf0d2,#1fd6b0)',
+            display: 'grid', placeItems: 'center', fontFamily: 'Bricolage Grotesque', fontWeight: 800,
+            fontSize: 64, color: C.ink, boxShadow: '0 8px 22px rgba(16,14,46,.18)' }}>E</div>
+        </div>
+        <div className="lg-body">
+          <div className="lg-lockup">
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: 'linear-gradient(150deg,#5cf0d2,#1fd6b0)',
+              display: 'grid', placeItems: 'center', fontFamily: 'Bricolage Grotesque', fontWeight: 800, fontSize: 22, color: C.ink }}>E</div>
+            <span className="wm" style={{ fontSize: 23, color: C.indigoDeep }}>ExamSaver</span>
+          </div>
+          <div className="lg-note" style={{ marginTop: 18 }}>
+            The current mark: a plain <b>“E”</b> on a mint tile. Clean, but it’s a default letter-in-a-box —
+            nothing about it says study, exams, or transformation. The directions on the right each add meaning.
+          </div>
+        </div>
+      </div>
+    </DCArtboard>
+  );
+}
+
+function App() {
+  return (
+    <DesignCanvas>
+      <DCSection id="ref" title="Where we are" subtitle="The current ExamSaver logo, for comparison">
+        {CurrentArtboard()}
+      </DCSection>
+      <DCSection id="concepts" title="Six logo directions" subtitle="Each shown as an app icon, light + reversed lockup, favicon sizes, and one-colour stamp">
+        {CONCEPTS.map(c => React.cloneElement(
+          Artboard({ concept: c.id, label: c.label, note: c.note }), { key: c.id }
+        ))}
+      </DCSection>
+    </DesignCanvas>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

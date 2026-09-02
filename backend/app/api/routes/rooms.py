@@ -31,6 +31,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services import question_bank
+from app.services.plan_enforcement import can_verify_questions, get_plan_limits
 from app.services.ai_generator.generator import (
     _shuffle_mcq_options,
     generate_mcqs,
@@ -247,6 +248,9 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
         logger.info("Room %s served %d questions from the bank", room_id, count)
         questions = questions[:count]
     else:
+        # Questions are the host's to fund — gate the critic on their plan.
+        verify = can_verify_questions(await get_plan_limits(host_id, sb)) if host_id else False
+
         try:
             if material_id:
                 mat = (
@@ -260,10 +264,13 @@ async def _generate_and_store_questions(room: dict, sb) -> None:
                 if not row or row["status"] != "ready":
                     raise HTTPException(409, "Material is not ready yet")
                 questions = await generate_mcqs(
-                    row["raw_text"], count, material_id=material_id, user_id=host_id
+                    row["raw_text"], count, material_id=material_id,
+                    user_id=host_id, verify=verify,
                 )
             else:
-                questions = await generate_mcqs_from_topic(topic, count, user_id=host_id)
+                questions = await generate_mcqs_from_topic(
+                    topic, count, user_id=host_id, verify=verify,
+                )
         except HTTPException:
             raise
         except genai_errors.APIError as exc:

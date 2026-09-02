@@ -26,7 +26,11 @@ class FlashcardSessionScreen extends ConsumerWidget {
 
     return sessionAsync.when(
       loading: () =>
-          const SessionLoadingScaffold(message: 'Generating flashcards…'),
+          SessionLoadingScaffold(
+            message: 'Generating flashcards…',
+            stages: kFlashcardLoadingStages,
+            subtitle: params.materialTitle,
+          ),
       error: (e, _) {
         if (e is UpgradeRequiredException) {
           return _FlashcardUpgradeScaffold(error: e);

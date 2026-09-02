@@ -27,7 +27,11 @@ class McqSessionScreen extends ConsumerWidget {
 
     return sessionAsync.when(
       loading: () =>
-          const SessionLoadingScaffold(message: 'Generating questions…'),
+          SessionLoadingScaffold(
+            message: 'Generating questions…',
+            stages: kQuestionLoadingStages,
+            subtitle: params.materialTitle,
+          ),
       error: (e, _) {
         if (e is UpgradeRequiredException) {
           return _UpgradeErrorScaffold(error: e, ref: ref, params: params);

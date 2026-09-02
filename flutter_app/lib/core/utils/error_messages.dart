@@ -20,6 +20,14 @@ String friendlyError(Object error, {String? context, String? action}) {
   // Always log the real thing so it's visible in the console / crash tooling.
   debugPrint('[error${context != null ? ' · $context' : ''}] $error');
 
+  // ── Generation stalled (client-side ceiling) ────────────────────────────
+  // Checked before the network branch: the connection is fine here, so the
+  // "check your internet" copy would send the user chasing the wrong problem.
+  if (_isGenerationTimeout(error)) {
+    return 'That took longer than expected, so we stopped waiting. '
+        'Your material is fine — please try again.';
+  }
+
   // ── Network / connectivity ──────────────────────────────────────────────
   if (_isNetworkError(error)) {
     return "We couldn't reach the server. Check your internet connection and try again.";
@@ -84,6 +92,12 @@ bool _isAiBusyError(Object error) {
       s.contains('server error 503') ||
       s.contains('503: {"detail"');
 }
+
+/// A generation request that blew through the client-side ceiling. Matched by
+/// the marker string GenerationTimeoutException prints, so this file stays
+/// free of feature-layer imports (same approach as [_isAiBusyError]).
+bool _isGenerationTimeout(Object error) =>
+    error.toString().contains('generation-timed-out');
 
 bool _isNetworkError(Object error) {
   if (error is AuthRetryableFetchException ||

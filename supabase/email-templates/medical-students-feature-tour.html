@@ -1,0 +1,455 @@
+<!--
+  ExamSaver — "Every feature, for a medical student" campaign email
+  ================================================================================
+  Built from master-template.html. Blocks kept: A header, B hero, C CTA,
+  D feature rows (expanded to 9), E steps panel, H postscript, I signature,
+  J footer. Blocks F (stat strip) and G (quote) were DELETED on purpose — we
+  have no real usage numbers or real user quote to put in them, and neither
+  gets invented.
+
+  Tokens: all author tokens are already filled. The only {{ }} left in the body
+  is {{unsubscribe_url}} in the footer, which sendEmailBatch substitutes per
+  recipient. Do not remove it.
+
+  Subject line to set in the dashboard:
+    Every ExamSaver feature, and what it does for a medical student
+-->
+<!DOCTYPE html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no,address=no,email=no,date=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Every ExamSaver feature, and what it does for a medical student</title>
+<!--[if mso]>
+<noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+<![endif]-->
+<style>
+  /* ── client resets ────────────────────────────────────────────────────── */
+  body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+  table,td{mso-table-lspace:0pt;mso-table-rspace:0pt;border-collapse:collapse;}
+  img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none;display:block;}
+  body{margin:0!important;padding:0!important;width:100%!important;}
+  .ExternalClass{width:100%}
+  .ExternalClass,.ExternalClass p,.ExternalClass td,.ExternalClass div,.ExternalClass span,.ExternalClass font{line-height:100%}
+  a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important;}
+  u + #es-body a{color:inherit;text-decoration:none;}
+
+  /* ── motion ─────────────────────────────────────────────────────────────
+     Hidden states live ONLY inside `from{}` — strip the keyframes and every
+     element still renders. */
+  @keyframes es-pan     {from{background-position:0% 50%}   to{background-position:100% 50%}}
+  @keyframes es-rise    {from{opacity:0;transform:translateY(14px)}}
+  @keyframes es-rise-sm {from{opacity:0;transform:translateY(8px)}}
+  @keyframes es-float   {0%,100%{transform:translateY(0)}   50%{transform:translateY(-4px)}}
+  @keyframes es-glow    {0%,100%{box-shadow:0 6px 16px rgba(26,29,110,.30)} 50%{box-shadow:0 10px 28px rgba(0,229,204,.42)}}
+  @keyframes es-sweep   {from{transform:translateX(-130%)}  to{transform:translateX(260%)}}
+  @keyframes es-twinkle {0%,100%{opacity:1}                 55%{opacity:.35}}
+
+  .es-anim-hero  {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) both;}
+  .es-anim-1     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .06s both;}
+  .es-anim-2     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .12s both;}
+  .es-anim-3     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .18s both;}
+  .es-anim-4     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .23s both;}
+  .es-anim-5     {animation:es-rise-sm .50s ease-out .28s both;}
+
+  .es-banner     {background-size:220% 220%;animation:es-pan 9s ease-in-out infinite alternate;}
+  .es-mark       {animation:es-float 4.5s ease-in-out infinite;}
+  .es-dot        {animation:es-twinkle 2.6s ease-in-out infinite;}
+
+  .es-btn{position:relative;overflow:hidden;display:inline-block;transition:transform .18s ease,box-shadow .18s ease;animation:es-glow 3.6s ease-in-out 1.4s infinite;}
+  .es-btn::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;background:linear-gradient(100deg,rgba(255,255,255,0),rgba(255,255,255,.40),rgba(255,255,255,0));animation:es-sweep 4.2s ease-in-out 1.8s infinite;}
+  .es-btn:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(26,29,110,.34)!important;}
+
+  .es-em{color:#1A1D3D;font-weight:700;}
+  .es-card{transition:border-color .2s ease,transform .2s ease;}
+  .es-card:hover{border-color:#b9bbe8!important;transform:translateY(-1px);}
+  .es-link{transition:color .15s ease;}
+  .es-link:hover{color:#2D3186!important;}
+
+  /* Small "Premium" / "Standard" plan pill inside a feature title. */
+  .es-pill{display:inline-block;margin-left:3px;padding:2px 8px;border-radius:99px;background:#EEF0FB;color:#4B50C8;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle;}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important;}
+    .es-btn::after{display:none!important;}
+  }
+
+  /* ── responsive ──────────────────────────────────────────────────────────── */
+  @media only screen and (max-width:620px){
+    .es-wrap{width:100%!important;max-width:100%!important;}
+    .es-pad{padding-left:22px!important;padding-right:22px!important;}
+    .es-pad-sm{padding-left:18px!important;padding-right:18px!important;}
+    .es-h1{font-size:25px!important;line-height:1.22!important;}
+    .es-stack{display:block!important;width:100%!important;max-width:100%!important;}
+    .es-stack-gap{padding-bottom:14px!important;}
+    .es-btn{display:block!important;text-align:center!important;}
+    .es-btn-cell{display:block!important;width:100%!important;}
+    .es-hide-sm{display:none!important;}
+    .es-stack-tile{padding:16px 18px 0 18px!important;}
+    .es-stack-text{padding:10px 18px 16px 18px!important;}
+  }
+
+  /* ── dark mode ──────────────────────────────────────────────────────────── */
+  @media (prefers-color-scheme:dark){
+    body,#es-body,.es-page{background:#0b0d24!important;}
+    .es-card-bg{background:#15173a!important;}
+    .es-panel{background:#1b1e46!important;border-color:#2c2f66!important;}
+    .es-tile{background:#242767!important;}
+    .es-t-strong{color:#f4f3ff!important;}
+    .es-t-body{color:#c2c0e4!important;}
+    .es-t-muted{color:#8f8cb4!important;}
+    .es-rule{border-color:#2c2f66!important;}
+    .es-em{color:#f4f3ff!important;}
+    .es-link{color:#9f9cc4!important;}
+    .es-pill{background:#242767!important;color:#a9adf5!important;}
+  }
+  [data-ogsc] body,[data-ogsc] .es-page{background:#0b0d24!important;}
+  [data-ogsc] .es-card-bg{background:#15173a!important;}
+  [data-ogsc] .es-panel{background:#1b1e46!important;border-color:#2c2f66!important;}
+  [data-ogsc] .es-tile{background:#242767!important;}
+  [data-ogsc] .es-t-strong{color:#f4f3ff!important;}
+  [data-ogsc] .es-t-body{color:#c2c0e4!important;}
+  [data-ogsc] .es-t-muted{color:#8f8cb4!important;}
+  [data-ogsc] .es-rule{border-color:#2c2f66!important;}
+  [data-ogsc] .es-em{color:#f4f3ff!important;}
+  [data-ogsc] .es-link{color:#9f9cc4!important;}
+  [data-ogsc] .es-pill{background:#242767!important;color:#a9adf5!important;}
+</style>
+</head>
+
+<body id="es-body" style="margin:0;padding:0;background:#F0F4F8;">
+
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;mso-hide:all;">
+    A 300-slide pathology deck, turned into cards, vignettes and a plan for the days you have left.
+    &#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-page" bgcolor="#F0F4F8" style="background:#F0F4F8;">
+    <tr>
+      <td align="center" style="padding:28px 12px 40px;">
+
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="es-wrap es-card-bg" bgcolor="#ffffff" style="width:600px;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 2px 4px rgba(16,20,60,.04),0 12px 34px rgba(16,20,60,.07);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+          <!-- BLOCK: A. Header ───────────────────────────────────────────── -->
+          <tr>
+            <td bgcolor="#2D3186" class="es-banner" style="background:#2D3186;background-image:linear-gradient(115deg,#1A1D6E 0%,#2D3186 38%,#4B50C8 68%,#00E5CC 130%);padding:22px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="38" valign="middle" style="width:38px;">
+                    <div class="es-mark" style="width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.26);text-align:center;">
+                      <span style="display:inline-block;line-height:38px;font-size:19px;font-weight:800;color:#ffffff;letter-spacing:-.02em;">E</span>
+                    </div>
+                  </td>
+                  <td valign="middle" style="padding-left:12px;">
+                    <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-.02em;">ExamSaver</span><span class="es-dot" style="color:#00E5CC;font-size:20px;font-weight:800;">.</span>
+                    <div style="color:rgba(255,255,255,.72);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding-top:2px;">Study smarter</div>
+                  </td>
+                  <td align="right" valign="middle" class="es-hide-sm">
+                    <a href="https://app.examsaverapp.com" style="color:rgba(255,255,255,.82);font-size:13px;text-decoration:none;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 13px;">Open app</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK A -->
+
+          <!-- BLOCK: B. Hero ────────────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:36px 32px 0;">
+              <div class="es-anim-hero">
+                <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;color:#4B50C8;">Feature tour &middot; for medical students</p>
+                <h1 class="es-h1 es-t-strong" style="margin:0 0 14px;font-size:29px;line-height:1.2;font-weight:800;letter-spacing:-.022em;color:#1A1D3D;">Medicine gives you more to memorise than time to memorise it</h1>
+              </div>
+              <p class="es-anim-1 es-t-body" style="margin:0 0 18px;font-size:16px;line-height:1.62;color:#4B4868;">No other course hands you a 300-slide deck on Monday and expects it back, in clinical form, months later. ExamSaver takes the material you already have &mdash; your lecturer&rsquo;s slides, your scanned notes, a textbook chapter &mdash; and turns it into the things that actually move retention: cards that come back on schedule, questions that look like your paper, and a plan sized to the days you have left.</p>
+              <p class="es-anim-1 es-t-body" style="margin:0 0 26px;font-size:16px;line-height:1.62;color:#4B4868;">Here is everything in the app, and what each part is for.</p>
+            </td>
+          </tr>
+          <!-- /BLOCK B -->
+
+          <!-- BLOCK: C. Primary CTA ───────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:0 32px 34px;">
+              <div class="es-anim-2">
+                <!--[if mso]>
+                <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://app.examsaverapp.com" style="height:50px;v-text-anchor:middle;width:262px;" arcsize="24%" stroke="f" fillcolor="#2D3186">
+                  <w:anchorlock/>
+                  <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">Open ExamSaver</center>
+                </v:roundrect>
+                <![endif]-->
+                <!--[if !mso]><!-->
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td class="es-btn-cell" bgcolor="#2D3186" style="border-radius:12px;background:#2D3186;background-image:linear-gradient(120deg,#2D3186,#4B50C8);box-shadow:0 6px 16px rgba(26,29,110,.30);">
+                      <a href="https://app.examsaverapp.com" class="es-btn" style="display:inline-block;padding:15px 30px;color:#ffffff;font-size:16px;font-weight:700;letter-spacing:-.01em;text-decoration:none;border-radius:12px;">Open ExamSaver</a>
+                    </td>
+                  </tr>
+                </table>
+                <!--<![endif]-->
+              </div>
+            </td>
+          </tr>
+          <!-- /BLOCK C -->
+
+          <!-- BLOCK: D. Feature rows ───────────────────────────────────────
+               Nine rows. Delays are non-decreasing so the stagger still reads
+               in order; the whole ladder is still under 0.3s. -->
+          <tr>
+            <td class="es-pad" style="padding:0 32px 8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+
+                <tr>
+                  <td class="es-anim-2" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#EEF0FB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#128196;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">It studies your material, not a stranger&rsquo;s</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Upload a PDF, a PowerPoint deck, a Word doc, a photo of a textbook page, or paste text straight in. ExamSaver reads it and builds the study set from that. Your professor&rsquo;s emphasis, your school&rsquo;s syllabus, your handwriting on the margin &mdash; not a generic question bank that tests something adjacent.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-2" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#E6FBF7;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#129658;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">USMLE Clinical Mode&nbsp;<span class="es-pill">Premium</span></p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Flip one switch and the questions come back as <strong class="es-em">board-style case vignettes</strong> built from your own notes &mdash; a patient, a presentation, a set of plausible distractors. It is the gap between knowing that a drug blocks a receptor and recognising the 54-year-old in the stem who needs it.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-3" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#F3EEFB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#129504;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">Flashcards on a spaced-repetition schedule</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Rate each card <strong class="es-em">Again, Hard, Good or Easy</strong> and ExamSaver decides when you see it next. The brachial plexus you met in week two resurfaces in week six, just before it would have gone. <strong class="es-em">Review Due Cards</strong> shows you only what is actually due today.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-3" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#EEF0FB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#9997;&#65039;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">MCQs, fill-in-the-blank, and a summary</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Three ways to meet the same chapter. Multiple choice trains the recognition your paper rewards; fill-in-the-blank forces you to <em>produce</em> the drug name, the value, the next step in the pathway; the summary is the chapter cut down to what will be examined. Difficulty is yours to set on a paid plan.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-4" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#E6FBF7;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#128172;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">Ask your notes a question</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Open any document you have uploaded and chat with it. <em>&ldquo;Why does this present with hypokalaemia?&rdquo;</em> gets answered from the material in front of you, at 1am, without opening six tabs and losing the thread. Free accounts get a few questions a day; Standard and Premium are unlimited.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-4" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#F3EEFB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#128197;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">An exam date, and a daily number</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Set the date of your next paper and ExamSaver works backwards from it, telling you how many cards to clear today. &ldquo;I&rsquo;ll read tonight&rdquo; does not survive a full posting. <strong class="es-em">A number does.</strong></p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-5" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#EEF0FB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#128202;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">Focus areas and mastery tracking</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">A question only counts as mastered once you have answered it correctly <strong class="es-em">twice in a row</strong>. Everything short of that is listed under Focus Areas &mdash; the topics with the most room to improve. It is the cure for the most expensive habit in medical school: re-reading the chapter you already know because it feels productive.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-5" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#E6FBF7;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#9889;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">Live challenges, rooms and competitions</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Challenge a coursemate head-to-head in real time on any topic or on a document you have uploaded, or open a room and drop the code in your class group. Clubs and student bodies can run full competitions with live leaderboards. The same reason group quizzing works on the ward: you remember what you were asked in front of people.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-5" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#F3EEFB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">&#128293;</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">Streaks that survive a call night</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">Consistency is the whole game, and medicine will still take a day off you. A <strong class="es-em">streak freeze</strong> protects the day you genuinely could not open the app. Follow your coursemates and the leaderboard is people sitting the same paper as you &mdash; and badges land as you go.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK D -->
+
+          <!-- BLOCK: E. Steps panel ────────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:12px 32px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-anim-5">
+                <tr>
+                  <td class="es-panel" bgcolor="#F7F9FC" style="background:#F7F9FC;border:1px solid #E4E7F2;border-radius:14px;padding:20px 22px;">
+                    <p class="es-t-strong" style="margin:0 0 12px;font-size:15px;font-weight:700;color:#1A1D3D;">Try it on this week&rsquo;s posting &mdash; about ten minutes</p>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;padding-bottom:9px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">1</span></td>
+                        <td valign="top" class="es-t-body" style="padding-bottom:9px;font-size:14.5px;line-height:1.55;color:#4B4868;">Upload the deck for whatever you are revising right now. One PDF is enough to judge it.</td>
+                      </tr>
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;padding-bottom:9px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">2</span></td>
+                        <td valign="top" class="es-t-body" style="padding-bottom:9px;font-size:14.5px;line-height:1.55;color:#4B4868;">Generate flashcards and an MCQ set from it &mdash; and switch on Clinical Mode if boards are what you are aiming at.</td>
+                      </tr>
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">3</span></td>
+                        <td valign="top" class="es-t-body" style="font-size:14.5px;line-height:1.55;color:#4B4868;">Add your exam date, so the app can tell you what today is supposed to look like.</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK E -->
+
+          <!-- BLOCK: H. Postscript ─────────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:26px 32px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr><td class="es-rule" style="border-top:1px solid #E4E7F2;font-size:0;line-height:0;">&nbsp;</td></tr>
+              </table>
+              <p class="es-t-muted" style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#6B7280;">A few practical notes. The free plan gives you three uploads a month, which is enough to test it on a real chapter before you decide. <strong class="es-em">Standard</strong> adds difficulty control, unlimited chat with your documents, your study statistics, sharing sets with friends, and CSV or JSON export. <strong class="es-em">Premium</strong> adds USMLE Clinical Mode, offline study, exam simulation, the largest uploads and unlimited streak freezes. Everything syncs between the app and <a href="https://app.examsaverapp.com" class="es-link" style="color:#6B7280;text-decoration:underline;">the web</a>, so notes you upload on your laptop are on your phone by the time you reach the ward.</p>
+            </td>
+          </tr>
+          <!-- /BLOCK H -->
+
+          <!-- BLOCK: I. Signature ──────────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:22px 32px 32px;">
+              <p class="es-t-body" style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#4B4868;">If you have a professional exam or a board this term, hit reply and tell me which one. I read every reply, and what medical students ask for is what gets built next.</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="40" valign="middle" style="width:40px;">
+                    <div style="width:40px;height:40px;border-radius:50%;background:#2D3186;background-image:linear-gradient(135deg,#4B50C8,#11A98A);text-align:center;">
+                      <span style="display:inline-block;line-height:40px;color:#ffffff;font-size:15px;font-weight:800;">T</span>
+                    </div>
+                  </td>
+                  <td valign="middle" style="padding-left:12px;">
+                    <p class="es-t-strong" style="margin:0;font-size:15px;font-weight:700;color:#1A1D3D;">Tomi</p>
+                    <p class="es-t-muted" style="margin:0;font-size:13px;color:#7C7A93;">Founder, ExamSaver</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK I -->
+
+          <!-- BLOCK: J. Footer — REQUIRED, holds {{unsubscribe_url}} ───────── -->
+          <tr>
+            <td class="es-pad-sm es-panel" bgcolor="#F7F9FC" style="background:#F7F9FC;border-top:1px solid #E4E7F2;padding:22px 32px 26px;">
+              <p class="es-t-muted" style="margin:0 0 10px;font-size:12.5px;line-height:1.6;color:#7C7A93;">You are receiving this because you created an ExamSaver account. This one is a full walk-through of what the app does, written for students on a medical course &mdash; it is not a regular send.</p>
+              <p style="margin:0;font-size:12.5px;line-height:1.6;">
+                <a href="https://examsaverapp.com" class="es-link" style="color:#7C7A93;text-decoration:underline;">examsaverapp.com</a>
+                <span class="es-t-muted" style="color:#C6C4D8;">&nbsp;&middot;&nbsp;</span>
+                <a href="{{unsubscribe_url}}" class="es-link" style="color:#7C7A93;text-decoration:underline;">Unsubscribe</a>
+              </p>
+            </td>
+          </tr>
+          <!-- /BLOCK J -->
+
+        </table>
+
+        <p class="es-t-muted" style="margin:18px 0 0;font-size:11.5px;color:#9AA0B4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+          &copy; ExamSaver
+        </p>
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>

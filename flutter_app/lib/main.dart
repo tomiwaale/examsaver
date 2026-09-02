@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/services/engagement_service.dart';
+import 'core/services/home_widget_bridge.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
@@ -19,6 +21,23 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // ── Web clipboard ─────────────────────────────────────────────────────────
+  // Flutter paints the whole UI into a <canvas>, so the browser's own context
+  // menu has no DOM text to act on — its Copy is a no-op over our content, and
+  // on mobile web there is no right-click at all. While the browser menu is
+  // enabled (the default on web) Flutter deliberately suppresses its own
+  // selection toolbar, which left web users with no Copy/Paste/Select-all
+  // anywhere. Turning the browser menu off hands those actions back to
+  // Flutter's toolbar, which routes through the async Clipboard API and works
+  // on both desktop and mobile web.
+  if (kIsWeb) {
+    try {
+      await BrowserContextMenu.disableContextMenu();
+    } catch (e) {
+      debugPrint('[ExamSaver] Could not disable browser context menu: $e');
+    }
+  }
 
   // ── Firebase ──────────────────────────────────────────────────────────────
   try {
@@ -43,6 +62,9 @@ Future<void> main() async {
 
   // ── Notifications (no-op on web via conditional export) ───────────────────
   await NotificationService.init();
+
+  // ── Home screen widget bridge (no-op on web) ───────────────────────────────
+  await HomeWidgetBridge.init();
 
   runApp(
     const ProviderScope(
@@ -109,6 +131,7 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
         EngagementService.startSession();
         _startHeartbeat();
         ref.read(subscriptionProvider.notifier).fetchStatus();
+        HomeWidgetBridge.syncNow();
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
@@ -157,6 +180,10 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
 
 /// On web, constrains the app to a centered, phone-width frame so it doesn't
 /// stretch edge-to-edge on large screens. On mobile/desktop it's a no-op.
+///
+/// Text selection is deliberately NOT set up here: MaterialApp.builder runs
+/// above the Navigator, so there is no Overlay ancestor for SelectableRegion
+/// to mount its handles and copy toolbar into. It lives in MainShell instead.
 class _WebFrame extends StatelessWidget {
   const _WebFrame({required this.child});
 

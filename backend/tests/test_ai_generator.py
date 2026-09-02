@@ -19,10 +19,16 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "questions": [
                             {
-                                "question": "What is the diagnosis?",
-                                "options": ["A. One", "B. Two", "C. Three", "D. Four"],
+                                "question": "Which finding best explains the presentation?",
+                                "options": [
+                                    "A. Mitral regurgitation",
+                                    "B. Aortic stenosis",
+                                    "C. Tricuspid atresia",
+                                    "D. Pulmonary embolism",
+                                ],
                                 "correct_index": 1,
                                 "explanation": "Because it matches the vignette.",
+                                "reference": "Aortic stenosis produces a crescendo-decrescendo murmur.",
                             }
                         ]
                     }
@@ -32,7 +38,7 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(generator, "_chat", fake_chat):
             questions = await generator.generate_mcqs(
-                "Clinical source text",
+                "Aortic stenosis produces a crescendo-decrescendo murmur radiating to the carotids.",
                 count=1,
                 material_id="mat-1",
                 difficulty="hard",
@@ -111,6 +117,288 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured["action_type"], "generate_fill_blank")
         self.assertIn("Difficulty target: easy.", captured["prompt"])
 
+    async def test_mcq_prompt_enforces_exam_quality_and_distractor_standards(self):
+        captured: dict[str, str] = {}
+
+        async def fake_chat(prompt: str, action_type: str, material_id: Optional[str] = None, **kwargs):
+            captured["prompt"] = prompt
+            return (
+                json.dumps(
+                    {
+                        "questions": [
+                            {
+                                "question": "What happens when membrane permeability to potassium increases?",
+                                "options": ["Hyperpolarization", "Depolarization", "No change", "Action potential firing"],
+                                "correct_index": 0,
+                                "explanation": "Hyperpolarization occurs as K+ exits down its electrochemical gradient.",
+                            }
+                        ]
+                    }
+                ),
+                100,
+            )
+
+        with patch.object(generator, "_chat", fake_chat):
+            await generator.generate_mcqs("Neuroscience lecture text", count=1)
+
+        prompt = captured["prompt"]
+        self.assertIn("High-Yield Focus", prompt)
+        self.assertIn("The Cover Test", prompt)
+        self.assertIn("Plausible Distractors", prompt)
+        self.assertIn("Option Symmetry", prompt)
+        self.assertIn("Diagnostic Explanations", prompt)
+        self.assertIn("Prohibited Choices", prompt)
+
+    async def test_large_document_partitions_into_multiple_slices_even_for_low_count(self):
+        batch_slices: list[str] = []
+
+        async def fake_batch(slice_text: str, batch_count: int):
+            batch_slices.append(slice_text)
+            return [
+                {
+                    "question": f"Question about subject {len(batch_slices)}",
+                    "options": ["A", "B", "C", "D"],
+                    "correct_index": 0,
+                }
+            ]
+
+        # ~51,000 characters text
+        long_text = "Beginning content. " * 1000 + "Middle content. " * 1000 + "Ending content. " * 1000
+        self.assertGreater(len(long_text), 40000)
+
+        # Generating only 5 questions should still slice across the whole document
+        questions = await generator._generate_batched(
+            long_text,
+            5,
+            fake_batch,
+            lambda q: generator._dedupe_key(q.get("question")),
+        )
+
+        self.assertGreaterEqual(len(batch_slices), 2)
+        # Every region of the document reaches some batch — a student revising
+        # the last chapter must still get questions on it.
+        combined = " ".join(batch_slices)
+        self.assertIn("Beginning content", combined)
+        self.assertIn("Middle content", combined)
+        self.assertIn("Ending content", combined)
+        self.assertIn("Beginning content", batch_slices[0])
+        self.assertEqual(len(questions), len(batch_slices))
+
+    async def test_no_slice_is_truncated_away_on_a_very_long_document(self):
+        """Every character of a large document lands in some slice.
+
+        The old 8k-token per-slice cap dropped the tail of each slice, so a long
+        PDF lost its content in an invisible comb pattern rather than an honest
+        prefix.
+        """
+        seen: list[str] = []
+
+        async def fake_batch(slice_text: str, batch_count: int):
+            seen.append(slice_text)
+            return []
+
+        # ~600k characters, well past the old 6 x 32k ceiling.
+        marker_count = 3000
+        long_text = "".join(f"Section {i} discusses topic {i}. " * 6 for i in range(marker_count))
+        self.assertGreater(len(long_text), 500_000)
+
+        await generator._generate_batched(
+            long_text, 30, fake_batch, lambda q: generator._dedupe_key(q.get("question"))
+        )
+
+        # Parallel batches are capped; the extra calls are the top-up rounds.
+        self.assertLessEqual(len(seen), generator._MAX_BATCHES + generator._TOP_UP_ROUNDS)
+        parallel = seen[: generator._MAX_BATCHES]
+        combined = " ".join(
+            generator._truncate(s, max_tokens=generator._SLICE_TOKEN_BUDGET) for s in parallel
+        )
+        for marker in (0, marker_count // 2, marker_count - 1):
+            self.assertIn(f"Section {marker} discusses", combined)
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MCQQualityGateTests(unittest.IsolatedAsyncioTestCase):
+    """The verify flag is what the routes use to gate the critic to paid plans."""
+
+    SOURCE = (
+        "ATP synthase uses the proton gradient across the inner mitochondrial "
+        "membrane to phosphorylate ADP into ATP during oxidative phosphorylation."
+    )
+
+    # Deliberately distinct questions — near-identical stems are collapsed by
+    # the duplicate filter, which would trigger top-up rounds and muddy the
+    # call-count assertions below.
+    QUESTIONS = [
+        ("Which gradient does ATP synthase harness to phosphorylate ADP?",
+         ["The proton gradient across the inner membrane",
+          "The sodium gradient across the outer membrane",
+          "The calcium gradient stored in the cristae",
+          "The chloride gradient spanning the matrix"]),
+        ("Where in the mitochondrion is the respiratory chain located?",
+         ["Embedded in the inner mitochondrial membrane",
+          "Dissolved freely within the matrix fluid",
+          "Anchored to the outer mitochondrial membrane",
+          "Bound to ribosomes in the intermembrane space"]),
+        ("What is the immediate product of oxidative phosphorylation?",
+         ["Adenosine triphosphate produced from ADP",
+          "Reduced nicotinamide adenine dinucleotide",
+          "Pyruvate exported into the cytosol",
+          "Acetyl coenzyme A entering the cycle"]),
+    ]
+
+    def _payload(self, n=3):
+        return json.dumps(
+            {
+                "questions": [
+                    {
+                        "question": stem,
+                        "options": options,
+                        "correct_index": 0,
+                        "explanation": "ATP synthase phosphorylates ADP using the gradient.",
+                        "reference": "ATP synthase uses the proton gradient to phosphorylate ADP into ATP.",
+                    }
+                    for stem, options in self.QUESTIONS[:n]
+                ]
+            }
+        )
+
+    async def test_unverified_generation_makes_one_call_per_batch(self):
+        actions: list[str] = []
+
+        async def fake_chat(prompt, action_type, material_id=None, **kwargs):
+            actions.append(action_type)
+            return (self._payload(), 10)
+
+        with patch.object(generator, "_chat", fake_chat):
+            questions = await generator.generate_mcqs(self.SOURCE, count=3, verify=False)
+
+        self.assertEqual(actions, ["generate_mcqs"])
+        self.assertEqual(len(questions), 3)
+
+    async def test_verified_generation_adds_a_review_call(self):
+        actions: list[str] = []
+
+        async def fake_chat(prompt, action_type, material_id=None, **kwargs):
+            actions.append(action_type)
+            if action_type == "review_mcqs":
+                return ('{"verdicts": [{"index": 0, "score": 1}, {"index": 1, "score": 5}, {"index": 2, "score": 5}]}', 5)
+            return (self._payload(), 10)
+
+        with patch.object(generator, "_chat", fake_chat):
+            questions = await generator.generate_mcqs(self.SOURCE, count=3, verify=True)
+
+        self.assertEqual(actions[0], "generate_mcqs")
+        self.assertIn("review_mcqs", actions)
+        # One question scored below the keep threshold, so fewer come back.
+        self.assertLess(len(questions), 3)
+
+    async def test_questions_violating_the_prompt_rules_are_dropped(self):
+        payload = json.dumps(
+            {
+                "questions": [
+                    {
+                        "question": "Which of the following is true of ATP synthase?",
+                        "options": ["Alpha one", "Beta two", "Gamma three", "Delta four"],
+                        "correct_index": 0,
+                        "explanation": "Lazy stem, should not survive.",
+                        "reference": "ATP synthase uses the proton gradient to phosphorylate ADP.",
+                    },
+                    {
+                        "question": "Which subunit of ATP synthase binds ADP during catalysis?",
+                        "options": [
+                            "The F1 catalytic head",
+                            "The Fo membrane rotor",
+                            "The peripheral stalk",
+                            "All of the above",
+                        ],
+                        "correct_index": 0,
+                        "explanation": "Banned option, should not survive.",
+                        "reference": "ATP synthase uses the proton gradient to phosphorylate ADP.",
+                    },
+                    {
+                        "question": "Which gradient does ATP synthase harness to phosphorylate ADP?",
+                        "options": [
+                            "The proton gradient across the inner membrane",
+                            "The sodium gradient across the outer membrane",
+                            "The calcium gradient across the cristae",
+                            "The chloride gradient across the matrix",
+                        ],
+                        "correct_index": 0,
+                        "explanation": "This one is well formed and grounded.",
+                        "reference": "ATP synthase uses the proton gradient to phosphorylate ADP into ATP.",
+                    },
+                ]
+            }
+        )
+
+        async def fake_chat(prompt, action_type, material_id=None, **kwargs):
+            return (payload, 10)
+
+        with patch.object(generator, "_chat", fake_chat):
+            questions = await generator.generate_mcqs(self.SOURCE, count=3, verify=False)
+
+        self.assertEqual(len(questions), 1)
+        self.assertIn("gradient", questions[0]["question"])
+
+    async def test_mcqs_use_the_mcq_model_chain(self):
+        captured: dict = {}
+
+        async def fake_chat(prompt, action_type, material_id=None, **kwargs):
+            captured[action_type] = kwargs.get("model_chain")
+            return (self._payload(1), 10)
+
+        with patch.object(generator, "_chat", fake_chat):
+            await generator.generate_mcqs(self.SOURCE, count=1)
+
+        from app.core.config import settings
+
+        self.assertEqual(captured["generate_mcqs"], settings.mcq_model_chain)
+
+    async def test_flashcards_stay_on_the_general_generation_chain(self):
+        captured: dict = {}
+
+        async def fake_chat(prompt, action_type, material_id=None, **kwargs):
+            captured[action_type] = kwargs.get("model_chain")
+            return (json.dumps({"flashcards": [{"front": "ATP", "back": "Energy currency"}]}), 10)
+
+        with patch.object(generator, "_chat", fake_chat):
+            await generator.generate_flashcards("Some text", count=1)
+
+        # None means _chat falls back to settings.generation_model_chain.
+        self.assertIsNone(captured["generate_flashcards"])
+
+
+class MalformedResponseTests(unittest.IsolatedAsyncioTestCase):
+    """A truncated response used to lose the whole batch and 500 the request."""
+
+    def test_malformed_json_is_treated_as_transient(self):
+        self.assertTrue(generator._is_transient(generator._MalformedResponseError("truncated")))
+
+    async def test_chat_retries_unparseable_json_then_succeeds(self):
+        attempts = {"n": 0}
+
+        class FakeResponse:
+            def __init__(self, text):
+                self.text = text
+                self.usage_metadata = None
+
+        async def fake_generate_content(*, model, contents, config):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                return FakeResponse('{"questions": [{"question": "cut off mid')
+            return FakeResponse('{"questions": []}')
+
+        with patch.object(generator._client.aio.models, "generate_content", fake_generate_content), \
+                patch.object(generator, "_spawn_log", lambda coro: coro.close()), \
+                patch.object(generator.asyncio, "sleep", _no_sleep):
+            payload, _tokens = await generator._chat("prompt", "generate_mcqs")
+
+        self.assertEqual(attempts["n"], 2)
+        self.assertEqual(json.loads(payload), {"questions": []})
+
+
+async def _no_sleep(_seconds):
+    return None

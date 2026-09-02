@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../../core/router/app_router.dart';
+import '../../../core/services/home_widget_bridge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -55,6 +56,7 @@ class HomeScreen extends ConsumerWidget {
             ref.invalidate(homeStatsProvider);
             ref.invalidate(materialsProvider);
             ref.invalidate(activeRoomsProvider);
+            HomeWidgetBridge.syncNow();
             try {
               await Future.wait([
                 ref.read(homeStatsProvider.future),

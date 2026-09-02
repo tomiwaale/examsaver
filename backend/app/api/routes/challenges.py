@@ -14,6 +14,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator.generator import generate_mcqs_from_topic, generate_mcqs
+from app.services.plan_enforcement import can_verify_questions, get_plan_limits
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -55,6 +56,9 @@ async def generate_challenge_questions(
     material_id = session.get("material_id")
     topic = session.get("topic")
 
+    # The critic pass is a paid-plan benefit; free users still get questions.
+    verify = can_verify_questions(await get_plan_limits(current_user.id, sb))
+
     # Generate from topic or material
     try:
         if material_id:
@@ -70,9 +74,14 @@ async def generate_challenge_questions(
                 raise HTTPException(403, "Access denied")
             if row["status"] != "ready":
                 raise HTTPException(409, f"Material not ready (status: {row['status']})")
-            questions = await generate_mcqs(row["raw_text"], count, material_id=material_id)
+            questions = await generate_mcqs(
+                row["raw_text"], count, material_id=material_id,
+                user_id=current_user.id, verify=verify,
+            )
         elif topic:
-            questions = await generate_mcqs_from_topic(topic, count)
+            questions = await generate_mcqs_from_topic(
+                topic, count, user_id=current_user.id, verify=verify,
+            )
         else:
             raise HTTPException(400, "Challenge session is missing a topic or material")
     except HTTPException:

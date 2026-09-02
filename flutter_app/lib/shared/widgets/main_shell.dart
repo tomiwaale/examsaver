@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/router/app_router.dart';
 import '../../features/social/providers/share_provider.dart';
+import '../../features/widget/utils/widget_prompt_guard.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -17,6 +19,16 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   DateTime? _lastBackPress;
+
+  @override
+  void initState() {
+    super.initState();
+    // Fires at most once per cold start; the guard itself re-checks whether
+    // this is actually warranted (streak, dismissal, already-pinned).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybeShowAddWidgetPrompt(context);
+    });
+  }
 
   int _selectedIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.toString();
@@ -55,7 +67,12 @@ class _MainShellState extends ConsumerState<MainShell> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) => _onPopInvoked(didPop),
       child: Scaffold(
-        body: widget.child,
+        // Flutter paints text into a <canvas>, so on web the browser has
+        // nothing to select and no Text outside a TextField is copyable
+        // unless a SelectionArea claims it. This sits inside the Navigator on
+        // purpose — SelectableRegion needs an Overlay ancestor for its handles
+        // and copy toolbar, which MaterialApp.builder cannot provide.
+        body: kIsWeb ? SelectionArea(child: widget.child) : widget.child,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,

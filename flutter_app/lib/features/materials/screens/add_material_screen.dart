@@ -600,6 +600,10 @@ class _AiProcessingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only promise a safe exit once the bytes have landed server-side —
+    // while the multipart request is still in flight, leaving can kill it.
+    final handedOff =
+        processingStatus == 'processing' || processingStatus == 'embedding';
     final textExtractionReady =
         processingStatus == 'embedding' || processingStatus == 'ready';
     final searchIndexReady = processingStatus == 'ready';
@@ -689,6 +693,41 @@ class _AiProcessingCard extends StatelessWidget {
               label: 'STUDY MODES',
               status: progress >= 1.0 ? 'Choose next' : 'Waiting for document',
               ready: progress >= 1.0),
+          if (handedOff) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: AppColors.border),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.notifications_active_rounded,
+                    size: 16, color: AppColors.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    "You can leave this screen — we'll notify you when it's "
+                    'ready, and it keeps processing either way.',
+                    style: AppTextStyles.caption
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.go('/materials'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: AppColors.primary,
+                ),
+                child: const Text('Browse my materials'),
+              ),
+            ),
+          ],
         ],
       ),
     );

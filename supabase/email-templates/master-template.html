@@ -1,0 +1,494 @@
+<!--
+  ExamSaver — master email template
+  ================================================================================
+
+  One template every ExamSaver email is built from. Copy this file, delete the
+  blocks you don't need, replace the {{TOKENS}}, paste into
+  Dashboard → Email → Email body (HTML).
+
+  ── THE ONE HARD RULE ─────────────────────────────────────────────────────────
+  {{unsubscribe_url}} (lowercase, in the footer) MUST survive. admin-email-campaign
+  rejects a body without it (index.ts:~180), and sendEmailBatch substitutes a
+  per-recipient signed URL at send time. It is also the ONLY token resolved at
+  send time.
+
+  ── TOKENS ────────────────────────────────────────────────────────────────────
+  Everything in {{UPPERCASE}} is an AUTHOR-EDIT token: you replace it by hand
+  before pasting. Nothing substitutes it for you, so a leftover {{HEADLINE}} ships
+  as literal text. Search the body for "{{" before you send — the only match left
+  should be {{unsubscribe_url}}.
+
+    {{SUBJECT}}          <title>; mirror the real subject line
+    {{PREHEADER}}        inbox preview line — continue the subject, never repeat it
+    {{EYEBROW}}          small label above the headline ("PRODUCT UPDATE", "AUGUST")
+    {{HEADLINE}}         pays off the subject in the reader's own first line
+    {{INTRO}}            1–3 sentences under the headline
+    {{CTA_LABEL}}        verb-first ("Open ExamSaver", "Resume studying")
+    {{CTA_URL}}          https://app.examsaverapp.com (app) or https://examsaverapp.com (site)
+    {{FEATURE_n_*}}      emoji + title + copy for the feature rows
+    {{PANEL_*}}          numbered-steps / callout panel
+    {{STAT_n_*}}         stat strip: label, value, and 0–100 bar percentage
+    {{QUOTE}} {{QUOTE_ATTRIB}}
+    {{SIGNOFF}}          closing line above the signature
+    {{FOOTER_REASON}}    why this person is receiving it (honest, specific)
+
+  ── BLOCKS ────────────────────────────────────────────────────────────────────
+  Each is fenced by <!-- BLOCK: … --> / <!-- /BLOCK --> comments. Delete a whole
+  fence to drop the block; nothing else depends on it.
+
+    A. Header            required
+    B. Hero              required
+    C. Primary CTA       required
+    D. Feature rows      optional — 3 shipped, duplicate or delete rows
+    E. Steps panel       optional
+    F. Stat strip        optional — animated bars
+    G. Quote             optional
+    H. Postscript        optional
+    I. Signature         optional
+    J. Footer            required (holds {{unsubscribe_url}})
+
+  ── ANIMATION ─────────────────────────────────────────────────────────────────
+  Motion is progressive enhancement and nothing depends on it:
+
+    Apple Mail / iOS Mail / Outlook for Mac    full motion
+    Samsung Mail, Thunderbird                  most of it
+    Gmail (web + app), Outlook Windows/.com    static — keyframes are stripped
+
+  Every entrance animation keeps its hidden state INSIDE @keyframes … { from { } }
+  and never in a plain rule. A client that strips @keyframes therefore just sees a
+  normal, fully-visible element — the classic "animated email arrives blank" bug
+  cannot happen here. Never move opacity:0 or transform out of a keyframe.
+  prefers-reduced-motion switches all of it off.
+
+  ── DESIGN NOTES ──────────────────────────────────────────────────────────────
+  • Palette is the app's own (lib/core/theme/app_colors.dart): indigo #2D3186 /
+    #4B50C8, mint #00E5CC, ink #1A1D3D. Older sends used #4f46e5, which was never
+    an ExamSaver colour.
+  • Zero images by design: nothing breaks when a client blocks remote content, and
+    there are no assets to host. Icons are emoji in gradient tiles.
+  • 600px card, 24px gutters, stacks to one column under 620px.
+  • Dark mode is explicit (prefers-color-scheme + [data-ogsc] for Outlook.com)
+    rather than left to a client's auto-invert.
+  • The CTA is bulletproof: VML for Outlook, real anchor everywhere else.
+  • Bold something mid-sentence with <strong class="es-em">…</strong>. A hardcoded
+    dark hex there survives light mode and disappears in dark.
+
+  ── PLAIN-TEXT NOTE ───────────────────────────────────────────────────────────
+  sendEmailBatch derives the text/plain part with htmlToText() in
+  _shared/email.ts, which needs to strip <style> and comments or this file's CSS
+  lands in the text alternative. Redeploy the functions after changing it:
+  `supabase functions deploy admin-email-campaign send-lifecycle-email`.
+-->
+<!DOCTYPE html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no,address=no,email=no,date=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{SUBJECT}}</title>
+<!--[if mso]>
+<noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+<![endif]-->
+<style>
+  /* ── client resets ────────────────────────────────────────────────────── */
+  body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+  table,td{mso-table-lspace:0pt;mso-table-rspace:0pt;border-collapse:collapse;}
+  img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none;display:block;}
+  body{margin:0!important;padding:0!important;width:100%!important;}
+  .ExternalClass{width:100%}
+  .ExternalClass,.ExternalClass p,.ExternalClass td,.ExternalClass div,.ExternalClass span,.ExternalClass font{line-height:100%}
+  /* iOS turns dates/addresses into blue links; keep our own colour. */
+  a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important;}
+  /* Gmail app re-colours unlinked text; the u+#es-body prefix scopes the fix to it. */
+  u + #es-body a{color:inherit;text-decoration:none;}
+
+  /* ── motion ───────────────────────────────────────────────────────────────
+     Hidden states live ONLY inside `from{}`. Strip the keyframes and every
+     element still renders — see the ANIMATION note above.                    */
+  @keyframes es-pan     {from{background-position:0% 50%}   to{background-position:100% 50%}}
+  @keyframes es-rise    {from{opacity:0;transform:translateY(14px)}}
+  @keyframes es-rise-sm {from{opacity:0;transform:translateY(8px)}}
+  @keyframes es-float   {0%,100%{transform:translateY(0)}   50%{transform:translateY(-4px)}}
+  @keyframes es-glow    {0%,100%{box-shadow:0 6px 16px rgba(26,29,110,.30)} 50%{box-shadow:0 10px 28px rgba(0,229,204,.42)}}
+  @keyframes es-sweep   {from{transform:translateX(-130%)}  to{transform:translateX(260%)}}
+  @keyframes es-fill    {from{transform:scaleX(0)}}
+  @keyframes es-twinkle {0%,100%{opacity:1}                 55%{opacity:.35}}
+
+  /* Delays stay short on purpose: `both` holds the from-state until the delay
+     elapses, so a long stagger is a long window in which a screenshot-based
+     preview tool can catch an element at opacity 0. 0.28s is the whole ladder. */
+  .es-anim-hero  {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) both;}
+  .es-anim-1     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .06s both;}
+  .es-anim-2     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .12s both;}
+  .es-anim-3     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .18s both;}
+  .es-anim-4     {animation:es-rise .55s cubic-bezier(.2,.7,.3,1) .23s both;}
+  .es-anim-5     {animation:es-rise-sm .50s ease-out .28s both;}
+
+  .es-banner     {background-size:220% 220%;animation:es-pan 9s ease-in-out infinite alternate;}
+  .es-mark       {animation:es-float 4.5s ease-in-out infinite;}
+  .es-dot        {animation:es-twinkle 2.6s ease-in-out infinite;}
+
+  /* Button: lifts on hover, breathes on its own, and a light sweep crosses it. */
+  .es-btn{position:relative;overflow:hidden;display:inline-block;transition:transform .18s ease,box-shadow .18s ease;animation:es-glow 3.6s ease-in-out 1.4s infinite;}
+  .es-btn::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;background:linear-gradient(100deg,rgba(255,255,255,0),rgba(255,255,255,.40),rgba(255,255,255,0));animation:es-sweep 4.2s ease-in-out 1.8s infinite;}
+  .es-btn:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(26,29,110,.34)!important;}
+
+  /* Bars grow from the left; inline width is the final value, so no keyframes
+     means a bar that is simply already full. */
+  .es-bar{transform-origin:left center;animation:es-fill 1.1s cubic-bezier(.2,.8,.2,1) .3s both;}
+
+  /* Inline emphasis. Bold a UI name with class="es-em", never with a hardcoded
+     ink colour — that colour stays dark on a dark background and the word
+     vanishes mid-sentence. */
+  .es-em{color:#1A1D3D;font-weight:700;}
+  .es-card{transition:border-color .2s ease,transform .2s ease;}
+  .es-card:hover{border-color:#b9bbe8!important;transform:translateY(-1px);}
+  .es-link{transition:color .15s ease;}
+  .es-link:hover{color:#2D3186!important;}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important;}
+    .es-btn::after{display:none!important;}
+  }
+
+  /* ── responsive ──────────────────────────────────────────────────────────── */
+  @media only screen and (max-width:620px){
+    .es-wrap{width:100%!important;max-width:100%!important;}
+    .es-pad{padding-left:22px!important;padding-right:22px!important;}
+    .es-pad-sm{padding-left:18px!important;padding-right:18px!important;}
+    .es-h1{font-size:25px!important;line-height:1.22!important;}
+    .es-stack{display:block!important;width:100%!important;max-width:100%!important;}
+    .es-stack-gap{padding-bottom:14px!important;}
+    .es-btn{display:block!important;text-align:center!important;}
+    .es-btn-cell{display:block!important;width:100%!important;}
+    .es-hide-sm{display:none!important;}
+    /* Stacked feature row: the tile's own padding plus the copy's would leave a
+       gap between the icon and the title it belongs to. */
+    .es-stack-tile{padding:16px 18px 0 18px!important;}
+    .es-stack-text{padding:10px 18px 16px 18px!important;}
+    /* Stat cards lose their side-by-side gutters, or the lower one sits inset. */
+    .es-stat{padding:0 0 12px 0!important;}
+  }
+
+  /* ── dark mode ────────────────────────────────────────────────────────────
+     Explicit, so clients don't invent their own inversion.                    */
+  @media (prefers-color-scheme:dark){
+    body,#es-body,.es-page{background:#0b0d24!important;}
+    .es-card-bg{background:#15173a!important;}
+    .es-panel{background:#1b1e46!important;border-color:#2c2f66!important;}
+    .es-tile{background:#242767!important;}
+    .es-t-strong{color:#f4f3ff!important;}
+    .es-t-body{color:#c2c0e4!important;}
+    .es-t-muted{color:#8f8cb4!important;}
+    .es-rule{border-color:#2c2f66!important;}
+    .es-track{background:#2c2f66!important;}
+    .es-quote{background:#1b1e46!important;border-left-color:#00E5CC!important;}
+    .es-em{color:#f4f3ff!important;}
+    .es-link{color:#9f9cc4!important;}
+  }
+  [data-ogsc] body,[data-ogsc] .es-page{background:#0b0d24!important;}
+  [data-ogsc] .es-card-bg{background:#15173a!important;}
+  [data-ogsc] .es-panel{background:#1b1e46!important;border-color:#2c2f66!important;}
+  [data-ogsc] .es-tile{background:#242767!important;}
+  [data-ogsc] .es-t-strong{color:#f4f3ff!important;}
+  [data-ogsc] .es-t-body{color:#c2c0e4!important;}
+  [data-ogsc] .es-t-muted{color:#8f8cb4!important;}
+  [data-ogsc] .es-rule{border-color:#2c2f66!important;}
+  [data-ogsc] .es-track{background:#2c2f66!important;}
+  [data-ogsc] .es-quote{background:#1b1e46!important;border-left-color:#00E5CC!important;}
+  [data-ogsc] .es-em{color:#f4f3ff!important;}
+  [data-ogsc] .es-link{color:#9f9cc4!important;}
+</style>
+</head>
+
+<body id="es-body" style="margin:0;padding:0;background:#F0F4F8;">
+
+  <!-- Preheader: the inbox preview line. The zero-width run after it stops the
+       client from dragging the headline in behind it. -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;height:0;width:0;mso-hide:all;">
+    {{PREHEADER}}
+    &#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-page" bgcolor="#F0F4F8" style="background:#F0F4F8;">
+    <tr>
+      <td align="center" style="padding:28px 12px 40px;">
+
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="es-wrap es-card-bg" bgcolor="#ffffff" style="width:600px;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 2px 4px rgba(16,20,60,.04),0 12px 34px rgba(16,20,60,.07);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+
+          <!-- BLOCK: A. Header ─────────────────────────────────────────────
+               The gradient pans slowly left↔right where animation is supported;
+               bgcolor holds the flat indigo everywhere else. -->
+          <tr>
+            <td bgcolor="#2D3186" class="es-banner" style="background:#2D3186;background-image:linear-gradient(115deg,#1A1D6E 0%,#2D3186 38%,#4B50C8 68%,#00E5CC 130%);padding:22px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="38" valign="middle" style="width:38px;">
+                    <div class="es-mark" style="width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.26);text-align:center;">
+                      <span style="display:inline-block;line-height:38px;font-size:19px;font-weight:800;color:#ffffff;letter-spacing:-.02em;">E</span>
+                    </div>
+                  </td>
+                  <td valign="middle" style="padding-left:12px;">
+                    <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-.02em;">ExamSaver</span><span class="es-dot" style="color:#00E5CC;font-size:20px;font-weight:800;">.</span>
+                    <div style="color:rgba(255,255,255,.72);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding-top:2px;">Study smarter</div>
+                  </td>
+                  <td align="right" valign="middle" class="es-hide-sm">
+                    <a href="https://app.examsaverapp.com" style="color:rgba(255,255,255,.82);font-size:13px;text-decoration:none;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 13px;">Open app</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK A -->
+
+          <!-- BLOCK: B. Hero ────────────────────────────────────────────── -->
+          <tr>
+            <td class="es-pad" style="padding:36px 32px 0;">
+              <div class="es-anim-hero">
+                <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;color:#4B50C8;">{{EYEBROW}}</p>
+                <h1 class="es-h1 es-t-strong" style="margin:0 0 14px;font-size:29px;line-height:1.2;font-weight:800;letter-spacing:-.022em;color:#1A1D3D;">{{HEADLINE}}</h1>
+              </div>
+              <p class="es-anim-1 es-t-body" style="margin:0 0 26px;font-size:16px;line-height:1.62;color:#4B4868;">{{INTRO}}</p>
+            </td>
+          </tr>
+          <!-- /BLOCK B -->
+
+          <!-- BLOCK: C. Primary CTA ─────────────────────────────────────────
+               VML for Outlook, real anchor everywhere else. Keep both in sync. -->
+          <tr>
+            <td class="es-pad" style="padding:0 32px 34px;">
+              <div class="es-anim-2">
+                <!--[if mso]>
+                <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{CTA_URL}}" style="height:50px;v-text-anchor:middle;width:262px;" arcsize="24%" stroke="f" fillcolor="#2D3186">
+                  <w:anchorlock/>
+                  <center style="color:#ffffff;font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">{{CTA_LABEL}}</center>
+                </v:roundrect>
+                <![endif]-->
+                <!--[if !mso]><!-->
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td class="es-btn-cell" bgcolor="#2D3186" style="border-radius:12px;background:#2D3186;background-image:linear-gradient(120deg,#2D3186,#4B50C8);box-shadow:0 6px 16px rgba(26,29,110,.30);">
+                      <a href="{{CTA_URL}}" class="es-btn" style="display:inline-block;padding:15px 30px;color:#ffffff;font-size:16px;font-weight:700;letter-spacing:-.01em;text-decoration:none;border-radius:12px;">{{CTA_LABEL}}</a>
+                    </td>
+                  </tr>
+                </table>
+                <!--<![endif]-->
+              </div>
+            </td>
+          </tr>
+          <!-- /BLOCK C -->
+
+          <!-- BLOCK: D. Feature rows ───────────────────────────────────────
+               Emoji tile + copy. Each row below is one feature — duplicate or
+               delete whole rows. Keep the es-anim-* delays ascending so the
+               remaining ones still stagger in order. -->
+          <tr>
+            <td class="es-pad" style="padding:0 32px 8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+
+                <tr>
+                  <td class="es-anim-2" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#EEF0FB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">{{FEATURE_1_EMOJI}}</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">{{FEATURE_1_TITLE}}</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">{{FEATURE_1_COPY}}</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-3" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#E6FBF7;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">{{FEATURE_2_EMOJI}}</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">{{FEATURE_2_TITLE}}</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">{{FEATURE_2_COPY}}</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="es-anim-4" style="padding-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-card es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td width="46" valign="top" class="es-stack es-stack-tile" style="width:46px;padding:16px 0 16px 16px;">
+                          <div class="es-tile" style="width:44px;height:44px;border-radius:12px;background:#F3EEFB;text-align:center;">
+                            <span style="display:inline-block;line-height:44px;font-size:21px;">{{FEATURE_3_EMOJI}}</span>
+                          </div>
+                        </td>
+                        <td valign="top" class="es-stack es-stack-text" style="padding:16px 18px 16px 14px;">
+                          <p class="es-t-strong" style="margin:0 0 4px;font-size:16px;font-weight:700;color:#1A1D3D;letter-spacing:-.01em;">{{FEATURE_3_TITLE}}</p>
+                          <p class="es-t-body" style="margin:0;font-size:14.5px;line-height:1.58;color:#4B4868;">{{FEATURE_3_COPY}}</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK D -->
+
+          <!-- BLOCK: E. Steps panel ────────────────────────────────────────
+               For instructions ("here's how to finish setting up"). -->
+          <tr>
+            <td class="es-pad" style="padding:12px 32px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-anim-4">
+                <tr>
+                  <td class="es-panel" bgcolor="#F7F9FC" style="background:#F7F9FC;border:1px solid #E4E7F2;border-radius:14px;padding:20px 22px;">
+                    <p class="es-t-strong" style="margin:0 0 12px;font-size:15px;font-weight:700;color:#1A1D3D;">{{PANEL_TITLE}}</p>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;padding-bottom:9px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">1</span></td>
+                        <td valign="top" class="es-t-body" style="padding-bottom:9px;font-size:14.5px;line-height:1.55;color:#4B4868;">{{PANEL_STEP_1}}</td>
+                      </tr>
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;padding-bottom:9px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">2</span></td>
+                        <td valign="top" class="es-t-body" style="padding-bottom:9px;font-size:14.5px;line-height:1.55;color:#4B4868;">{{PANEL_STEP_2}}</td>
+                      </tr>
+                      <tr>
+                        <td width="26" valign="top" style="width:26px;"><span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;background:#2D3186;color:#ffffff;font-size:11px;font-weight:700;text-align:center;">3</span></td>
+                        <td valign="top" class="es-t-body" style="font-size:14.5px;line-height:1.55;color:#4B4868;">{{PANEL_STEP_3}}</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK E -->
+
+          <!-- BLOCK: F. Stat strip ─────────────────────────────────────────
+               Bars sweep out from the left. The inline width on .es-bar IS the
+               value shown — edit that percentage, not a token. -->
+          <tr>
+            <td class="es-pad" style="padding:26px 32px 0;">
+              <p class="es-anim-4 es-t-muted" style="margin:0 0 14px;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#7C7A93;">{{STAT_STRIP_TITLE}}</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-anim-5">
+                <tr>
+                  <td width="50%" valign="top" class="es-stack es-stat" style="padding-right:9px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td style="padding:16px 18px;">
+                          <p class="es-t-muted" style="margin:0 0 4px;font-size:13px;color:#7C7A93;">{{STAT_1_LABEL}}</p>
+                          <p class="es-t-strong" style="margin:0 0 10px;font-size:26px;font-weight:800;letter-spacing:-.02em;color:#1A1D3D;">{{STAT_1_VALUE}}</p>
+                          <div class="es-track" style="height:7px;border-radius:99px;background:#E9EDF6;font-size:0;line-height:0;">
+                            <div class="es-bar" style="width:72%;height:7px;border-radius:99px;background:#2D3186;background-image:linear-gradient(90deg,#2D3186,#4B50C8);"></div>
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td width="50%" valign="top" class="es-stack es-stat" style="padding-left:9px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-panel" style="border:1px solid #E4E7F2;border-radius:14px;background:#FBFCFE;">
+                      <tr>
+                        <td style="padding:16px 18px;">
+                          <p class="es-t-muted" style="margin:0 0 4px;font-size:13px;color:#7C7A93;">{{STAT_2_LABEL}}</p>
+                          <p class="es-t-strong" style="margin:0 0 10px;font-size:26px;font-weight:800;letter-spacing:-.02em;color:#1A1D3D;">{{STAT_2_VALUE}}</p>
+                          <div class="es-track" style="height:7px;border-radius:99px;background:#E9EDF6;font-size:0;line-height:0;">
+                            <div class="es-bar" style="width:45%;height:7px;border-radius:99px;background:#00E5CC;background-image:linear-gradient(90deg,#11A98A,#00E5CC);animation-delay:.45s;"></div>
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK F -->
+
+          <!-- BLOCK: G. Quote ──────────────────────────────────────────────
+               Real user words only. Never invent a testimonial. -->
+          <tr>
+            <td class="es-pad" style="padding:26px 32px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="es-anim-5">
+                <tr>
+                  <td class="es-quote" bgcolor="#F7FCFB" style="background:#F7FCFB;border-left:3px solid #00E5CC;border-radius:0 12px 12px 0;padding:18px 20px;">
+                    <p class="es-t-body" style="margin:0 0 8px;font-size:15.5px;line-height:1.6;font-style:italic;color:#4B4868;">&ldquo;{{QUOTE}}&rdquo;</p>
+                    <p class="es-t-muted" style="margin:0;font-size:13px;color:#7C7A93;">{{QUOTE_ATTRIB}}</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK G -->
+
+          <!-- BLOCK: H. Postscript ─────────────────────────────────────────
+               Smaller-print extras: fixes shipped, caveats, a second link. -->
+          <tr>
+            <td class="es-pad" style="padding:26px 32px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr><td class="es-rule" style="border-top:1px solid #E4E7F2;font-size:0;line-height:0;">&nbsp;</td></tr>
+              </table>
+              <p class="es-t-muted" style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#6B7280;">{{POSTSCRIPT}}</p>
+            </td>
+          </tr>
+          <!-- /BLOCK H -->
+
+          <!-- BLOCK: I. Signature ──────────────────────────────────────────
+               Reply-to is a real inbox — keep the invitation to reply honest. -->
+          <tr>
+            <td class="es-pad" style="padding:22px 32px 32px;">
+              <p class="es-t-body" style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#4B4868;">{{SIGNOFF}}</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td width="40" valign="middle" style="width:40px;">
+                    <div style="width:40px;height:40px;border-radius:50%;background:#2D3186;background-image:linear-gradient(135deg,#4B50C8,#11A98A);text-align:center;">
+                      <span style="display:inline-block;line-height:40px;color:#ffffff;font-size:15px;font-weight:800;">T</span>
+                    </div>
+                  </td>
+                  <td valign="middle" style="padding-left:12px;">
+                    <p class="es-t-strong" style="margin:0;font-size:15px;font-weight:700;color:#1A1D3D;">Tomi</p>
+                    <p class="es-t-muted" style="margin:0;font-size:13px;color:#7C7A93;">Founder, ExamSaver</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- /BLOCK I -->
+
+          <!-- BLOCK: J. Footer — REQUIRED, holds {{unsubscribe_url}} ──────── -->
+          <tr>
+            <td class="es-pad-sm es-panel" bgcolor="#F7F9FC" style="background:#F7F9FC;border-top:1px solid #E4E7F2;padding:22px 32px 26px;">
+              <p class="es-t-muted" style="margin:0 0 10px;font-size:12.5px;line-height:1.6;color:#7C7A93;">{{FOOTER_REASON}}</p>
+              <p style="margin:0;font-size:12.5px;line-height:1.6;">
+                <a href="https://examsaverapp.com" class="es-link" style="color:#7C7A93;text-decoration:underline;">examsaverapp.com</a>
+                <span class="es-t-muted" style="color:#C6C4D8;">&nbsp;·&nbsp;</span>
+                <a href="{{unsubscribe_url}}" class="es-link" style="color:#7C7A93;text-decoration:underline;">Unsubscribe</a>
+              </p>
+            </td>
+          </tr>
+          <!-- /BLOCK J -->
+
+        </table>
+
+        <p class="es-t-muted" style="margin:18px 0 0;font-size:11.5px;color:#9AA0B4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+          &copy; ExamSaver
+        </p>
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>

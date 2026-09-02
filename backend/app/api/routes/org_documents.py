@@ -206,5 +206,8 @@ async def generate_org_mcqs(
         material_id=material_id,
         difficulty=req.difficulty,
         user_id=current_user.id,
+        # Always reviewed: competition questions are the highest-stakes output
+        # in the product, and orgs are paying customers.
+        verify=True,
     )
     return {"questions": questions, "count": len(questions)}

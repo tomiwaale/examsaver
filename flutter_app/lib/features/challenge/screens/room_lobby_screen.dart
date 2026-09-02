@@ -125,11 +125,26 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     );
   }
 
-  void _copyCode(String code) {
-    Clipboard.setData(ClipboardData(text: code));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Room code copied!')),
-    );
+  Future<void> _copyCode(String code) async {
+    // The write has to be awaited: on web Clipboard.setData goes out to
+    // navigator.clipboard.writeText, which rejects when the page lacks
+    // clipboard permission or a secure context. Fire-and-forget swallowed
+    // that rejection and reported success onto an empty clipboard.
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Room code copied!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not copy the code — select it and copy manually.\nCode: $code'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override

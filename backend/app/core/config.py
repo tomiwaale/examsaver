@@ -53,19 +53,10 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
 
-    # Generation
     generation_model: str = "gemini-2.5-flash-lite"
-    # Comma-separated models to fall back to when the primary generation model
-    # is overloaded (503 UNAVAILABLE) or rate-limited. Tried in order after the
-    # first retry — a different model sits on a different capacity pool, so
-    # rotating recovers far more often than retrying the same one.
-    generation_fallback_models: str = "gemini-flash-latest,gemini-2.0-flash"
-    # Chat needs stronger reasoning over retrieved context than bulk generation,
-    # so it defaults to the full flash tier via Google's rolling alias rather
-    # than a pinned version — pinned versions (e.g. gemini-2.5-flash) can get
-    # cut off from new API keys/projects with a 404 while still listed as
-    # available. Override with CHAT_MODEL env var.
-    chat_model: str = "gemini-flash-latest"
+    generation_fallback_models: str = "gemini-3.6-flash,gemini-flash-lite-latest,gemini-flash-latest"
+    mcq_model: str = "gemini-2.5-flash-lite"
+    chat_model: str = "gemini-2.5-flash-lite"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20
@@ -146,8 +137,21 @@ class Settings(BaseSettings):
     @property
     def generation_model_chain(self) -> list[str]:
         """Primary generation model followed by its de-duplicated fallbacks."""
-        chain = [self.generation_model.strip()]
-        for model in self.generation_fallback_models.split(","):
+        return self._model_chain(self.generation_model)
+
+    @property
+    def mcq_model_chain(self) -> list[str]:
+        """MCQ model, then the general generation model, then its fallbacks."""
+        return self._model_chain(self.mcq_model, self.generation_model)
+
+    @property
+    def chat_model_chain(self) -> list[str]:
+        """Chat model, then general generation model, then its fallbacks."""
+        return self._model_chain(self.chat_model, self.generation_model)
+
+    def _model_chain(self, *primaries: str) -> list[str]:
+        chain: list[str] = []
+        for model in (*primaries, *self.generation_fallback_models.split(",")):
             model = model.strip()
             if model and model not in chain:
                 chain.append(model)

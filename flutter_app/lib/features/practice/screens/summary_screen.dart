@@ -21,7 +21,11 @@ class SummaryScreen extends ConsumerWidget {
 
     return summaryAsync.when(
       loading: () =>
-          const SessionLoadingScaffold(message: 'Generating summary…'),
+          SessionLoadingScaffold(
+            message: 'Generating summary…',
+            stages: kSummaryLoadingStages,
+            subtitle: params.materialTitle,
+          ),
       error: (e, _) => SessionErrorScaffold(
         message: e is UpgradeRequiredException
             ? e.message

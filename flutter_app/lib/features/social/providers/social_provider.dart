@@ -180,7 +180,7 @@ final followingUsersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
   if (me == null) return [];
   final response = await Supabase.instance.client
       .from('follows')
-      .select('following:following_id(id, display_name, streak, xp)')
+      .select('following:following_id(id, display_name, username, streak, xp)')
       .eq('follower_id', me.id);
   return (response as List)
       .map((e) =>
@@ -223,6 +223,7 @@ final followingPresenceProvider = StreamProvider<Map<String, bool>>((ref) {
 class LeaderboardEntry {
   final String id;
   final String displayName;
+  final String? username;
   final int streak;
   final int xp;
   final bool isMe;
@@ -230,6 +231,7 @@ class LeaderboardEntry {
   const LeaderboardEntry({
     required this.id,
     required this.displayName,
+    this.username,
     required this.streak,
     required this.xp,
     required this.isMe,
@@ -254,7 +256,7 @@ final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
 
   final profilesResp = await Supabase.instance.client
       .from('profiles')
-      .select('id, display_name, streak, xp')
+      .select('id, display_name, username, streak, xp')
       .inFilter('id', ids)
       .order('xp', ascending: false);
 
@@ -263,6 +265,7 @@ final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
     return LeaderboardEntry(
       id: m['id'] as String,
       displayName: m['display_name'] as String,
+      username: m['username'] as String?,
       streak: (m['streak'] as int?) ?? 0,
       xp: (m['xp'] as int?) ?? 0,
       isMe: m['id'] == me.id,

@@ -1002,11 +1002,13 @@ class _ExtractedTextSheet extends StatelessWidget {
               child: SingleChildScrollView(
                 controller: controller,
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                child: SelectableText(
-                  text,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                    height: 1.6,
+                child: SelectionArea(
+                  child: Text(
+                    text,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.6,
+                    ),
                   ),
                 ),
               ),

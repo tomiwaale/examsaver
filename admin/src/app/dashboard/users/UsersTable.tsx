@@ -36,6 +36,7 @@ export default function UsersTable({ initialUsers }: Props) {
   const [banModal, setBanModal] = useState<UserRow | null>(null);
   const [banReason, setBanReason] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<UserRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [planModal, setPlanModal] = useState<UserRow | null>(null);
 
   const supabase = createClient();
@@ -107,13 +108,20 @@ export default function UsersTable({ initialUsers }: Props) {
 
   async function deleteUser(user: UserRow) {
     setActionLoading(user.id);
-    const { error } = await supabase.from("profiles").delete().eq("id", user.id);
+    setDeleteError(null);
 
-    if (!error) {
+    // Must go through the server: RLS denies DELETE on profiles, and the auth
+    // account only goes away via the service-role Auth admin API.
+    const res = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
+
+    if (res.ok) {
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      setDeleteConfirm(null);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setDeleteError(data.error ?? "Failed to delete account. Please try again.");
     }
     setActionLoading(null);
-    setDeleteConfirm(null);
   }
 
   async function changePlan(
@@ -309,7 +317,10 @@ export default function UsersTable({ initialUsers }: Props) {
                         onBan={() => setBanModal(user)}
                         onUnban={() => unbanUser(user.id)}
                         onToggleAdmin={() => toggleAdmin(user)}
-                        onDelete={() => setDeleteConfirm(user)}
+                        onDelete={() => {
+                    setDeleteError(null);
+                    setDeleteConfirm(user);
+                  }}
                         onChangePlan={() => setPlanModal(user)}
                       />
                     </td>
@@ -378,7 +389,10 @@ export default function UsersTable({ initialUsers }: Props) {
                   onBan={() => setBanModal(user)}
                   onUnban={() => unbanUser(user.id)}
                   onToggleAdmin={() => toggleAdmin(user)}
-                  onDelete={() => setDeleteConfirm(user)}
+                  onDelete={() => {
+                    setDeleteError(null);
+                    setDeleteConfirm(user);
+                  }}
                   onChangePlan={() => setPlanModal(user)}
                 />
               </div>
@@ -427,8 +441,19 @@ export default function UsersTable({ initialUsers }: Props) {
             This will permanently delete the account and all their data — materials, study sets,
             and reviews. <span className="font-semibold text-red-600">This cannot be undone.</span>
           </p>
+          {deleteError && (
+            <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2 mb-4">
+              {deleteError}
+            </p>
+          )}
           <div className="flex gap-3">
-            <button onClick={() => setDeleteConfirm(null)} className="btn-ghost flex-1">
+            <button
+              onClick={() => {
+                setDeleteConfirm(null);
+                setDeleteError(null);
+              }}
+              className="btn-ghost flex-1"
+            >
               Cancel
             </button>
             <button

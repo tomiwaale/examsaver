@@ -24,6 +24,10 @@ from app.services.document_processor.extractor import extract_text
 from app.services.document_processor.chunker import chunk_text
 from app.services.document_processor.embedder import embed_chunks
 from app.services.document_processor.url_extractor import extract_from_url
+from app.services.notification_service import (
+    notify_material_failed,
+    notify_material_ready,
+)
 from app.services.plan_enforcement import (
     get_plan_limits,
     enforce_file_size,
@@ -220,6 +224,22 @@ async def _process_document(
             "status": "error",
             "error_message": error_message,
         }).eq("id", material_id).execute()
+        # A silent failure is worse than a slow success: the user may have left
+        # the upload screen on our own advice, so tell them it didn't work.
+        try:
+            await notify_material_failed(
+                supabase_client=sb,
+                user_id=user_id,
+                material_id=material_id,
+                title=title,
+                reason=error_message,
+            )
+        except Exception as notify_exc:
+            logger.warning(
+                "Could not send material-failed push [material_id=%s]: %s",
+                material_id,
+                notify_exc,
+            )
 
 
 async def _process_url_document(
@@ -246,6 +266,22 @@ async def _process_url_document(
             "status": "error",
             "error_message": error_message,
         }).eq("id", material_id).execute()
+        # A silent failure is worse than a slow success: the user may have left
+        # the upload screen on our own advice, so tell them it didn't work.
+        try:
+            await notify_material_failed(
+                supabase_client=sb,
+                user_id=user_id,
+                material_id=material_id,
+                title=title,
+                reason=error_message,
+            )
+        except Exception as notify_exc:
+            logger.warning(
+                "Could not send material-failed push [material_id=%s]: %s",
+                material_id,
+                notify_exc,
+            )
 
 
 async def _finish_processing(
@@ -336,6 +372,23 @@ async def _finish_processing(
             "p_type": "material_uploaded",
             "p_metadata": {"title": title},
         }).execute()
+
+    # Last, so it can only fire on a run that fully succeeded: everything above
+    # can still raise and flip the material to `error`, and a "ready" push
+    # followed by a failure notification would be worse than either alone.
+    # Processing runs for minutes and the upload screen tells the user they are
+    # free to leave, so this is what closes the loop for anyone who did.
+    try:
+        await notify_material_ready(
+            supabase_client=sb,
+            user_id=user_id,
+            material_id=material_id,
+            title=title,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Could not send material-ready push [material_id=%s]: %s", material_id, exc
+        )
 
 
 def _friendly_processing_error(exc: Exception) -> str:

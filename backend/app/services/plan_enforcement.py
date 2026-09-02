@@ -361,6 +361,16 @@ def enforce_topic_quiz_quota(limits: PlanLimits) -> None:
         )
 
 
+def can_verify_questions(limits: PlanLimits) -> bool:
+    """Whether this plan gets the LLM critic pass over generated MCQs.
+
+    The critic costs an extra model call per batch, so it's a paid-plan
+    benefit. Unlike the enforce_* helpers this never raises — free users still
+    get questions, just without the second opinion.
+    """
+    return limits.plan != "free"
+
+
 def enforce_difficulty(limits: PlanLimits) -> None:
     if not limits.can_set_difficulty:
         raise _upgrade_error(

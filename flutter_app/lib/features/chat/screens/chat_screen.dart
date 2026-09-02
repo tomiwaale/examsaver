@@ -627,12 +627,18 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ],
               ),
-              child: _FormattedMessageText(
-                text: message.text,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: isUser ? Colors.white : AppColors.textPrimary,
+              // One SelectionArea per bubble: the body is built from many
+              // separate Text widgets (paragraphs, headings, list items), and
+              // without this each one would be its own selection island, so a
+              // whole answer could never be copied in a single drag.
+              child: SelectionArea(
+                child: _FormattedMessageText(
+                  text: message.text,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: isUser ? Colors.white : AppColors.textPrimary,
+                  ),
+                  accentColor: isUser ? Colors.white : AppColors.primary,
                 ),
-                accentColor: isUser ? Colors.white : AppColors.primary,
               ),
             ),
           ),
@@ -670,7 +676,7 @@ class _FormattedMessageText extends StatelessWidget {
       widgets.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: SelectableText.rich(
+          child: Text.rich(
             TextSpan(
                 children: _parseInlineMarkdown(paragraphBuffer.join('\n'))),
           ),
@@ -699,7 +705,7 @@ class _FormattedMessageText extends StatelessWidget {
         widgets.add(
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 6),
-            child: SelectableText(
+            child: Text(
               headingMatch.group(2)!,
               style: style.copyWith(
                 fontSize: style.fontSize != null ? style.fontSize! + 1.5 : 15.5,
@@ -780,7 +786,7 @@ class _FormattedMessageText extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           Expanded(
-            child: SelectableText.rich(
+            child: Text.rich(
               TextSpan(children: _parseInlineMarkdown(content.trim())),
             ),
           ),

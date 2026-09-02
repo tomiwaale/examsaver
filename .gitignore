@@ -31,6 +31,7 @@ admin/node_modules/
 admin/.next/
 dist/
 build/
+*.tsbuildinfo
 
 # Flutter / Dart
 flutter_app/.dart_tool/
@@ -39,6 +40,10 @@ flutter_app/.packages
 flutter_app/.flutter-plugins
 flutter_app/.flutter-plugins-dependencies
 flutter_app/.metadata
+**/.gradle/
 
 # Misc logs
 *.log
+
+# Local installers / downloads
+miniconda.sh

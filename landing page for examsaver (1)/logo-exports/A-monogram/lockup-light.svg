@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="84" viewBox="0 0 360 84" font-family="Bricolage Grotesque, Arial, sans-serif">
+  <g transform="translate(2,10) scale(0.64)">
+    <rect x="0" y="0" width="100" height="100" rx="24" fill="#252071"></rect>
+
+      <rect x="28" y="27" width="12" height="46" rx="6" fill="#1fd6b0"></rect>
+      <rect x="39" y="27" width="32" height="12" rx="6" fill="#f6f5ef"></rect>
+      <rect x="39" y="44" width="23" height="12" rx="6" fill="#f6f5ef"></rect>
+      <rect x="39" y="61" width="32" height="12" rx="6" fill="#f6f5ef"></rect>
+  </g>
+  <text x="80" y="53" font-size="36" font-weight="800" letter-spacing="-0.8">
+    <tspan fill="#1c1857">Exam</tspan><tspan fill="#11a98a">Saver</tspan>
+  </text>
+</svg>

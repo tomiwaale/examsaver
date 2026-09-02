@@ -181,8 +181,10 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
 
       if (_cancelled) break;
       if (DateTime.now().isAfter(deadline)) {
-        _fail('Processing timed out. The file may still be processing — '
-            'check your materials list.');
+        // Not a failure — only the end of our willingness to watch. The
+        // server keeps going and pushes a notification when it lands.
+        _fail('Still processing. You can close this — we\'ll notify you when '
+            "it's ready, and it'll appear in your materials list.");
         return;
       }
 

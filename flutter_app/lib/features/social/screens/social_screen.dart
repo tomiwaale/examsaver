@@ -271,7 +271,7 @@ class _FollowingTab extends ConsumerWidget {
                             backgroundColor:
                                 AppColors.primaryLight.withValues(alpha: 0.2),
                             child: Text(
-                              u.displayName[0].toUpperCase(),
+                              (u.username ?? u.displayName)[0].toUpperCase(),
                               style: AppTextStyles.headingSmall
                                   .copyWith(color: AppColors.primary),
                             ),
@@ -295,8 +295,10 @@ class _FollowingTab extends ConsumerWidget {
                       ),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: Text(u.displayName,
-                            style: AppTextStyles.labelLarge),
+                        child: Text(
+                          u.username != null ? '@${u.username}' : u.displayName,
+                          style: AppTextStyles.labelLarge,
+                        ),
                       ),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -407,7 +409,7 @@ class _LeaderboardTab extends ConsumerWidget {
                       backgroundColor:
                           AppColors.primaryLight.withValues(alpha: 0.15),
                       child: Text(
-                        e.displayName[0].toUpperCase(),
+                        (e.username ?? e.displayName)[0].toUpperCase(),
                         style: AppTextStyles.labelLarge
                             .copyWith(color: AppColors.primary),
                       ),
@@ -418,7 +420,11 @@ class _LeaderboardTab extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            e.isMe ? 'You' : e.displayName,
+                            e.isMe
+                                ? 'You'
+                                : (e.username != null
+                                    ? '@${e.username}'
+                                    : e.displayName),
                             style: AppTextStyles.labelLarge.copyWith(
                               color: e.isMe
                                   ? AppColors.primary

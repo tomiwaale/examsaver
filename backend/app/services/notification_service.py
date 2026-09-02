@@ -210,6 +210,94 @@ async def notify_friend_activity(
             )
 
 
+async def notify_material_ready(
+    *,
+    supabase_client: Any,
+    user_id: str,
+    material_id: str,
+    title: str,
+) -> bool:
+    """Tell a user their upload finished processing and is ready to study.
+
+    Processing runs in a background task that can take minutes (OCR on a
+    scanned PDF, transcription of a lecture recording), so the user is told
+    up front they can leave the upload screen. This is the other half of that
+    promise — without it, leaving means never finding out it finished.
+
+    Transactional: it answers something the user started, so it is gated on
+    `push_enabled` alone rather than on a notification category.
+    """
+    if not user_id:
+        return False
+
+    prefs = await _get_user_prefs_async(supabase_client, user_id)
+    if not prefs.get("push_enabled", True):
+        return False
+
+    tokens = await _get_user_tokens_async(supabase_client, user_id)
+    if not tokens:
+        return False
+
+    label = (title or "Your material").strip()
+    sent, _ = await send_multicast(
+        tokens=tokens,
+        title="Ready to study 📚",
+        body=f'"{_ellipsis(label)}" is processed — tap to start practising.',
+        data={
+            "type": "material_ready",
+            "route": f"/materials/{material_id}",
+            "material_id": material_id,
+        },
+    )
+    return sent > 0
+
+
+async def notify_material_failed(
+    *,
+    supabase_client: Any,
+    user_id: str,
+    material_id: str,
+    title: str,
+    reason: str,
+) -> bool:
+    """Tell a user their upload failed, so a long wait can't end in silence.
+
+    [reason] is the same already-friendly copy written to
+    `materials.error_message`, so the notification says what the material
+    detail screen will say when they open it.
+    """
+    if not user_id:
+        return False
+
+    prefs = await _get_user_prefs_async(supabase_client, user_id)
+    if not prefs.get("push_enabled", True):
+        return False
+
+    tokens = await _get_user_tokens_async(supabase_client, user_id)
+    if not tokens:
+        return False
+
+    label = (title or "Your material").strip()
+    sent, _ = await send_multicast(
+        tokens=tokens,
+        title="Upload couldn't be processed",
+        body=f'"{_ellipsis(label)}" — {_ellipsis(reason, 90)}',
+        data={
+            "type": "material_failed",
+            "route": f"/materials/{material_id}",
+            "material_id": material_id,
+        },
+    )
+    return sent > 0
+
+
+def _ellipsis(text: str, limit: int = 40) -> str:
+    """Trim to [limit] characters so the notification body isn't cut mid-word
+    by the OS shade, which truncates without telling the user it did."""
+    clean = " ".join((text or "").split())
+    return clean if len(clean) <= limit else clean[: limit - 1].rstrip() + "…"
+
+
 # ── Supabase helpers ──────────────────────────────────────────────────────────
 
 def _get_user_tokens(supabase_client: Any, user_id: str) -> list[str]:
@@ -236,6 +324,42 @@ def _get_user_prefs(supabase_client: Any, user_id: str) -> dict:
             .execute()
         )
         return res.data.get("notification_preferences", {}) if res.data else {}
+    except Exception as exc:
+        logger.warning("Could not fetch prefs for user %s: %s", user_id, exc)
+        return {}
+
+
+# ── Async Supabase helpers ────────────────────────────────────────────────────
+# The sync helpers above are used by callers holding a create_client() client.
+# Background document processing uses acreate_client(), where every query has
+# to be awaited, so these are the awaiting twins rather than a shared branch.
+
+async def _get_user_tokens_async(supabase_client: Any, user_id: str) -> list[str]:
+    try:
+        res = await (
+            supabase_client.table("device_tokens")
+            .select("token")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        return [r["token"] for r in (res.data or [])]
+    except Exception as exc:
+        logger.warning("Could not fetch tokens for user %s: %s", user_id, exc)
+        return []
+
+
+async def _get_user_prefs_async(supabase_client: Any, user_id: str) -> dict:
+    try:
+        res = await (
+            supabase_client.table("profiles")
+            .select("notification_preferences")
+            .eq("id", user_id)
+            .maybe_single()
+            .execute()
+        )
+        if not res or not res.data:
+            return {}
+        return res.data.get("notification_preferences") or {}
     except Exception as exc:
         logger.warning("Could not fetch prefs for user %s: %s", user_id, exc)
         return {}

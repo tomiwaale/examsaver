@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ExamSaver — Turn any document into smart study tools</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ================= NAV ================= -->
+<header class="nav" id="nav">
+  <div class="wrap nav-inner">
+    <a href="#top" class="brand"><span class="logo">E</span> ExamSaver</a>
+    <nav class="nav-links">
+      <a href="#features" class="nav-link">Features</a>
+      <a href="#demo" class="nav-link">See it work</a>
+      <a href="#how" class="nav-link">How it works</a>
+      <a href="#cases" class="nav-link">Use cases</a>
+      <a href="#faq" class="nav-link">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a href="https://examsaverapp.netlify.app" target="_blank" rel="noopener" class="btn btn-mint">Open web app</a>
+    </div>
+  </div>
+</header>
+
+<!-- ================= HERO ================= -->
+<section class="hero" id="top" data-screen-label="Hero">
+  <div class="hero-bg">
+    <span class="glow g1"></span>
+    <span class="glow g2"></span>
+    <span class="grid"></span>
+  </div>
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <span class="badge reveal"><span class="dot"></span> AI-powered study companion</span>
+      <h1 class="reveal" data-delay="1">Turn any document into <span class="accent">smart study tools</span></h1>
+      <p class="hero-sub reveal" data-delay="2">Drop in your lecture notes, PDFs, textbook pages, or voice recordings — ExamSaver instantly builds <strong>flashcards, MCQ quizzes, and concise summaries</strong> so you revise smarter, not longer.</p>
+      <div class="hero-actions reveal" data-delay="3">
+        <a href="https://examsaverapp.netlify.app" target="_blank" rel="noopener" class="btn btn-mint">
+          <i data-lucide="rocket"></i> Open the web app
+        </a>
+        <a href="#demo" class="btn btn-outline"><i data-lucide="play"></i> See what it does</a>
+      </div>
+      <div class="store-row reveal" data-delay="4">
+        <a href="https://play.google.com/store" target="_blank" rel="noopener" class="store-badge">
+          <i data-lucide="play"></i>
+          <span><span class="sb-small">Get it on</span><span class="sb-big">Google Play</span></span>
+        </a>
+        <a href="https://apps.apple.com" target="_blank" rel="noopener" class="store-badge">
+          <i data-lucide="apple"></i>
+          <span><span class="sb-small">Download on the</span><span class="sb-big">App Store</span></span>
+        </a>
+      </div>
+      <div class="hero-meta reveal" data-delay="5">
+        <span class="avatars"><span></span><span></span><span></span><span></span></span>
+        <span class="stars"><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i></span>
+        <span>Loved by students worldwide</span>
+      </div>
+    </div>
+
+    <!-- hero visual -->
+    <div class="hero-visual reveal" data-delay="3">
+      <span class="orbit"></span>
+      <span class="orbit o2"></span>
+      <div class="phone">
+        <span class="phone-notch"></span>
+        <div class="phone-screen">
+          <div class="ps-top">
+            <div class="ps-title">Biology 201 — Notes</div>
+            <div class="ps-meta">12 flashcards · 8 MCQs · 1 summary</div>
+          </div>
+          <div class="ps-body">
+            <div class="mini-card">
+              <div class="mini-card-inner">
+                <div class="mini-face mini-front">
+                  <span class="q-tag">Flashcard</span>
+                  <span class="q-text">What is the powerhouse of the cell?</span>
+                </div>
+                <div class="mini-face mini-back">
+                  <span class="q-tag">Answer</span>
+                  <span class="q-text">The mitochondria — it generates ATP through respiration.</span>
+                </div>
+              </div>
+            </div>
+            <div class="mini-pills">
+              <span class="mini-pill fill"></span><span class="mini-pill fill"></span>
+              <span class="mini-pill fill"></span><span class="mini-pill"></span><span class="mini-pill"></span>
+            </div>
+            <div class="mini-mcq">
+              <div class="mini-row"><span class="mini-line w70"></span></div>
+              <div class="mini-opt">A · Nucleus</div>
+              <div class="mini-opt correct"><i data-lucide="check" class="tick"></i> B · Mitochondria</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="float-chip fc1">
+        <span class="fc-ico" style="background:rgba(31,214,176,.16);color:var(--mint-deep)"><i data-lucide="sparkles"></i></span>
+        <span>Generated<br /><span class="fc-sub">in 4 seconds</span></span>
+      </div>
+      <div class="float-chip fc2">
+        <span class="fc-ico" style="background:rgba(61,55,176,.12);color:var(--indigo-600)"><i data-lucide="trending-up"></i></span>
+        <span>Recall +38%<br /><span class="fc-sub">this week</span></span>
+      </div>
+      <div class="float-chip fc3">
+        <span class="fc-ico" style="background:rgba(31,214,176,.16);color:var(--mint-deep)"><i data-lucide="file-text"></i></span>
+        <span>PDF imported</span>
+      </div>
+    </div>
+  </div>
+  <div class="hero-divider" aria-hidden="true">
+    <svg viewBox="0 0 1440 90" preserveAspectRatio="none"><path d="M0,90 L0,40 Q720,-10 1440,40 L1440,90 Z" fill="#f6f5ef"></path></svg>
+  </div>
+</section>
+
+<!-- ================= STATS ================= -->
+<section class="stats" data-screen-label="Stats">
+  <div class="wrap stats-grid">
+    <div class="stat reveal"><div class="num"><span data-count="40">0</span><span class="suffix">k+</span></div><div class="label">Active students</div></div>
+    <div class="stat reveal" data-delay="1"><div class="num"><span data-count="1.2" data-decimals="1">0</span><span class="suffix">M</span></div><div class="label">Study sets generated</div></div>
+    <div class="stat reveal" data-delay="2"><div class="num"><span data-count="9">0</span><span class="suffix">M+</span></div><div class="label">Flashcards reviewed</div></div>
+    <div class="stat reveal" data-delay="3"><div class="num"><span data-count="4.8" data-decimals="1">0</span><span class="suffix">★</span></div><div class="label">Average store rating</div></div>
+  </div>
+</section>
+
+<!-- ================= DEMO ================= -->
+<section class="demo section" id="demo" data-screen-label="Interactive demo">
+  <div class="wrap">
+    <div class="demo-head reveal">
+      <span class="eyebrow">See it in action</span>
+      <h2>Try the study tools right here</h2>
+      <p>This is exactly what ExamSaver builds from a single set of notes. Flip a card, answer a question, read the summary.</p>
+    </div>
+    <div class="demo-stage reveal" data-delay="1">
+      <div class="demo-tabs" role="tablist">
+        <button class="demo-tab active" data-panel="flashcards">
+          <span class="dt-ico"><i data-lucide="layers"></i></span>
+          <span><h4>Flashcards</h4><p>Tap to flip. Spaced repetition surfaces the right card at the right time.</p></span>
+        </button>
+        <button class="demo-tab" data-panel="mcq">
+          <span class="dt-ico"><i data-lucide="circle-check-big"></i></span>
+          <span><h4>MCQ quiz</h4><p>Auto-generated questions with instant feedback and explanations.</p></span>
+        </button>
+        <button class="demo-tab" data-panel="summary">
+          <span class="dt-ico"><i data-lucide="align-left"></i></span>
+          <span><h4>Smart summary</h4><p>The whole chapter distilled into the points that actually matter.</p></span>
+        </button>
+      </div>
+
+      <div class="demo-panel-wrap">
+        <!-- flashcards -->
+        <div class="demo-panel active" data-panel="flashcards">
+          <div class="fc-demo">
+            <div class="flashcard" id="flashcard">
+              <div class="flashcard-inner">
+                <div class="fc-face fc-front">
+                  <span class="fc-tag">Question</span>
+                  <div class="fc-q" id="fc-q">What process do plants use to convert light into chemical energy?</div>
+                  <span class="fc-hint"><i data-lucide="mouse-pointer-click"></i> Click the card to reveal the answer</span>
+                </div>
+                <div class="fc-face fc-back">
+                  <span class="fc-tag">Answer</span>
+                  <div class="fc-q" id="fc-a">Photosynthesis — converting CO₂ and water into glucose and oxygen using sunlight.</div>
+                  <span class="fc-hint"><i data-lucide="rotate-ccw"></i> Click again to flip back</span>
+                </div>
+              </div>
+            </div>
+            <div class="fc-controls">
+              <button class="fc-nav" id="fc-prev" aria-label="Previous card"><i data-lucide="chevron-left"></i></button>
+              <span class="fc-count" id="fc-count">1 / 4</span>
+              <button class="fc-nav" id="fc-next" aria-label="Next card"><i data-lucide="chevron-right"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- mcq -->
+        <div class="demo-panel" data-panel="mcq">
+          <div class="mcq-demo" id="mcq">
+            <div class="mcq-q">Which organelle is responsible for protein synthesis in a cell?</div>
+            <div class="mcq-opts">
+              <button class="mcq-opt" data-correct="false"><span class="key">A</span> Golgi apparatus <i data-lucide="x" class="res"></i></button>
+              <button class="mcq-opt" data-correct="true"><span class="key">B</span> Ribosome <i data-lucide="check" class="res"></i></button>
+              <button class="mcq-opt" data-correct="false"><span class="key">C</span> Lysosome <i data-lucide="x" class="res"></i></button>
+              <button class="mcq-opt" data-correct="false"><span class="key">D</span> Vacuole <i data-lucide="x" class="res"></i></button>
+            </div>
+            <div class="mcq-feedback" id="mcq-feedback"></div>
+            <button class="mcq-reset" id="mcq-reset"><i data-lucide="refresh-cw"></i> Try another question</button>
+          </div>
+        </div>
+
+        <!-- summary -->
+        <div class="demo-panel" data-panel="summary">
+          <div class="sum-demo">
+            <span class="sum-src"><i data-lucide="file-text"></i> From: Cell Biology — Chapter 4.pdf</span>
+            <h4>Key takeaways</h4>
+            <div class="sum-point"><span class="sp-dot">1</span><p><b>Cells</b> are the basic structural and functional unit of all living organisms.</p></div>
+            <div class="sum-point"><span class="sp-dot">2</span><p><b>Mitochondria</b> produce ATP — the cell's main energy currency.</p></div>
+            <div class="sum-point"><span class="sp-dot">3</span><p><b>Ribosomes</b> assemble proteins from amino acids using mRNA instructions.</p></div>
+            <div class="sum-point"><span class="sp-dot">4</span><p>The <b>nucleus</b> stores DNA and directs the cell's activities.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FEATURES ================= -->
+<section class="features section" id="features" data-screen-label="Features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Everything in one app</span>
+      <h2>Everything you need to ace your exams</h2>
+      <p>From the moment you upload to the night before the exam — one app handles generating, practising, and competing.</p>
+    </div>
+    <div class="feat-grid">
+      <article class="feat-card reveal">
+        <div class="feat-ico"><i data-lucide="zap"></i></div>
+        <h3>Instant AI generation</h3>
+        <p>Upload a PDF, snap a photo, or paste text and get flashcards, MCQs, and a clean summary generated in seconds.</p>
+        <span class="feat-tag">PDF · Image · Text · Voice</span>
+      </article>
+      <article class="feat-card reveal" data-delay="1">
+        <div class="feat-ico"><i data-lucide="layers"></i></div>
+        <h3>Smart flashcards</h3>
+        <p>Spaced-repetition scheduling resurfaces each card at exactly the right moment, so the hard ones stick.</p>
+        <span class="feat-tag">Spaced repetition</span>
+      </article>
+      <article class="feat-card reveal" data-delay="2">
+        <div class="feat-ico"><i data-lucide="circle-check-big"></i></div>
+        <h3>MCQ practice</h3>
+        <p>Test yourself with auto-generated multiple-choice questions, track your scores, and spot weak areas fast.</p>
+        <span class="feat-tag">Instant scoring</span>
+      </article>
+      <article class="feat-card reveal">
+        <div class="feat-ico"><i data-lucide="swords"></i></div>
+        <h3>Live challenges</h3>
+        <p>Challenge friends to real-time quiz battles. Share a code, join a room, and compete head-to-head.</p>
+        <span class="feat-tag">Real-time multiplayer</span>
+      </article>
+      <article class="feat-card reveal" data-delay="1">
+        <div class="feat-ico"><i data-lucide="trophy"></i></div>
+        <h3>Competitions</h3>
+        <p>Clubs and organisations can run structured competitions with live leaderboards and custom question sets.</p>
+        <span class="feat-tag">Leaderboards</span>
+      </article>
+      <article class="feat-card reveal" data-delay="2">
+        <div class="feat-ico"><i data-lucide="mic"></i></div>
+        <h3>Voice notes</h3>
+        <p>Record a lecture or a quick thought — ExamSaver transcribes it and turns it straight into study material.</p>
+        <span class="feat-tag">Auto-transcribe</span>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= HOW IT WORKS ================= -->
+<section class="how section" id="how" data-screen-label="How it works">
+  <div class="hero-bg"><span class="glow g1"></span><span class="glow g2"></span><span class="grid"></span></div>
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Three simple steps</span>
+      <h2>From upload to exam-ready in minutes</h2>
+      <p>No setup, no manual card-making. Just bring your material and start revising.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><div class="step-num">1</div><h3>Upload your material</h3><p>PDFs, images, pasted text, or voice recordings — any format works.</p></div>
+      <div class="step reveal" data-delay="1"><div class="step-num">2</div><h3>AI builds your set</h3><p>ExamSaver analyses the content and generates flashcards, MCQs, and a concise summary.</p></div>
+      <div class="step reveal" data-delay="2"><div class="step-num">3</div><h3>Practise & track progress</h3><p>Study at your own pace, challenge friends, and watch your knowledge grow over time.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= USE CASES ================= -->
+<section class="cases section" id="cases" data-screen-label="Use cases">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Built for every subject</span>
+      <h2>Whatever you're studying, ExamSaver fits</h2>
+      <p>Dense reading, heavy memorisation, or pure vocabulary — the AI adapts to your material.</p>
+    </div>
+    <div class="case-tabs reveal" data-delay="1">
+      <button class="case-tab active" data-case="med">Medical students</button>
+      <button class="case-tab" data-case="law">Law students</button>
+      <button class="case-tab" data-case="lang">Language learners</button>
+      <button class="case-tab" data-case="eng">Engineering</button>
+    </div>
+    <div class="case-panels reveal" data-delay="2">
+      <!-- med -->
+      <div class="case-panel active" data-case="med">
+        <div class="case-copy">
+          <h3>Master anatomy without the burnout</h3>
+          <p>Turn hundreds of pages of lecture slides into focused flashcard decks and quiz banks — then drill the terms that won't stick.</p>
+          <ul class="case-list">
+            <li><i data-lucide="check"></i> Convert dense PDFs and diagrams into clean recall cards</li>
+            <li><i data-lucide="check"></i> Spaced repetition tuned for high-volume memorisation</li>
+            <li><i data-lucide="check"></i> Self-test with MCQs that mirror exam phrasing</li>
+          </ul>
+        </div>
+        <div class="case-visual">
+          <div class="case-doc">
+            <div class="cd-head"><span class="cd-ico"><i data-lucide="heart-pulse"></i></span><span><span class="cd-title">The Cardiac Cycle</span><br /><span class="cd-sub">Physiology · 24 cards</span></span></div>
+            <div class="cd-line w95"></div><div class="cd-line w80"></div><div class="cd-line w60"></div>
+          </div>
+          <span class="cd-chip"><i data-lucide="sparkles" style="width:14px;height:14px"></i> 24 flashcards · 12 MCQs created</span>
+        </div>
+      </div>
+      <!-- law -->
+      <div class="case-panel" data-case="law">
+        <div class="case-copy">
+          <h3>Remember every case and statute</h3>
+          <p>Drop in case briefs and statutes — ExamSaver pulls out holdings, principles, and key facts into reviewable cards.</p>
+          <ul class="case-list">
+            <li><i data-lucide="check"></i> Summarise long judgments into the ratio that matters</li>
+            <li><i data-lucide="check"></i> Build issue-spotting MCQs from your reading list</li>
+            <li><i data-lucide="check"></i> Quiz friends on case names before the exam</li>
+          </ul>
+        </div>
+        <div class="case-visual">
+          <div class="case-doc">
+            <div class="cd-head"><span class="cd-ico"><i data-lucide="scale"></i></span><span><span class="cd-title">Contract Law — Offer & Acceptance</span><br /><span class="cd-sub">Case briefs · 18 cards</span></span></div>
+            <div class="cd-line w80"></div><div class="cd-line w95"></div><div class="cd-line w60"></div>
+          </div>
+          <span class="cd-chip"><i data-lucide="sparkles" style="width:14px;height:14px"></i> Holdings extracted automatically</span>
+        </div>
+      </div>
+      <!-- lang -->
+      <div class="case-panel" data-case="lang">
+        <div class="case-copy">
+          <h3>Build vocabulary that actually sticks</h3>
+          <p>Paste a word list or record yourself speaking — get two-sided flashcards and quizzes tuned for fast recall.</p>
+          <ul class="case-list">
+            <li><i data-lucide="check"></i> Auto-create term/definition cards from any list</li>
+            <li><i data-lucide="check"></i> Voice notes transcribed into practice material</li>
+            <li><i data-lucide="check"></i> Daily review keeps new words from fading</li>
+          </ul>
+        </div>
+        <div class="case-visual">
+          <div class="case-doc">
+            <div class="cd-head"><span class="cd-ico"><i data-lucide="languages"></i></span><span><span class="cd-title">Spanish — Unit 3 Vocabulary</span><br /><span class="cd-sub">Vocabulary · 60 cards</span></span></div>
+            <div class="cd-line w60"></div><div class="cd-line w95"></div><div class="cd-line w80"></div>
+          </div>
+          <span class="cd-chip"><i data-lucide="sparkles" style="width:14px;height:14px"></i> 60 word pairs ready to review</span>
+        </div>
+      </div>
+      <!-- eng -->
+      <div class="case-panel" data-case="eng">
+        <div class="case-copy">
+          <h3>Lock in formulas and concepts</h3>
+          <p>Feed it problem sheets and lecture notes — get concept cards, worked-definition summaries, and concept-check MCQs.</p>
+          <ul class="case-list">
+            <li><i data-lucide="check"></i> Turn formula sheets into quick-recall cards</li>
+            <li><i data-lucide="check"></i> Summaries that connect concepts, not just list them</li>
+            <li><i data-lucide="check"></i> Track which topics still trip you up</li>
+          </ul>
+        </div>
+        <div class="case-visual">
+          <div class="case-doc">
+            <div class="cd-head"><span class="cd-ico"><i data-lucide="cpu"></i></span><span><span class="cd-title">Thermodynamics — Laws & Cycles</span><br /><span class="cd-sub">Lecture notes · 32 cards</span></span></div>
+            <div class="cd-line w95"></div><div class="cd-line w60"></div><div class="cd-line w80"></div>
+          </div>
+          <span class="cd-chip"><i data-lucide="sparkles" style="width:14px;height:14px"></i> Concept map + 32 cards built</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TESTIMONIALS ================= -->
+<section class="testi section" data-screen-label="Testimonials">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Loved by students</span>
+      <h2>Revision that finally clicks</h2>
+      <p>Real students using ExamSaver to turn their materials into results.</p>
+    </div>
+    <div class="testi-grid">
+      <article class="testi-card reveal">
+        <div class="t-stars"><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i></div>
+        <blockquote>"I uploaded three weeks of lecture PDFs the night before my midterm and had a full deck in minutes. Genuinely saved me."</blockquote>
+        <div class="t-who"><span class="t-avatar">A</span><span><span class="t-name">Amara O.</span><br /><span class="t-role">Med student, 2nd year</span></span></div>
+      </article>
+      <article class="testi-card reveal" data-delay="1">
+        <div class="t-stars"><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i></div>
+        <blockquote>"The live challenges turned revision into something my study group actually looks forward to. We quiz each other every week now."</blockquote>
+        <div class="t-who"><span class="t-avatar">J</span><span><span class="t-name">Jordan M.</span><br /><span class="t-role">Law student</span></span></div>
+      </article>
+      <article class="testi-card reveal" data-delay="2">
+        <div class="t-stars"><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i><i data-lucide="star"></i></div>
+        <blockquote>"Recording lectures and getting them back as flashcards is the feature I didn't know I needed. My recall has jumped massively."</blockquote>
+        <div class="t-who"><span class="t-avatar">L</span><span><span class="t-name">Leïla B.</span><br /><span class="t-role">Engineering, final year</span></span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FAQ ================= -->
+<section class="faq section" id="faq" data-screen-label="FAQ">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Questions answered</span>
+      <h2>Frequently asked</h2>
+    </div>
+    <div class="faq-list reveal" data-delay="1">
+      <div class="faq-item">
+        <button class="faq-q">What kinds of files can I upload?<span class="faq-icon"><i data-lucide="plus"></i></span></button>
+        <div class="faq-a"><p>PDFs, images and photos of pages, plain or pasted text, and audio/voice recordings. ExamSaver reads them all and turns the content into study material.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Is ExamSaver free to use?<span class="faq-icon"><i data-lucide="plus"></i></span></button>
+        <div class="faq-a"><p>Yes — you can download and start generating study sets for free on both Android and iOS, or jump straight into the web app. Generous limits keep everyday revision free.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Can I use it on the web and on my phone?<span class="faq-icon"><i data-lucide="plus"></i></span></button>
+        <div class="faq-a"><p>Absolutely. Use the web app in your browser on a laptop, and the Google Play or App Store apps on the go. Your study sets stay in sync across devices.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">How accurate is the AI-generated content?<span class="faq-icon"><i data-lucide="plus"></i></span></button>
+        <div class="faq-a"><p>The AI is tuned for study material and works directly from what you upload, so cards and summaries stay grounded in your own notes. You can always edit any card before reviewing.</p></div>
+      </div>
+      <div class="faq-item">
+        <button class="faq-q">Can I study and compete with friends?<span class="faq-icon"><i data-lucide="plus"></i></span></button>
+        <div class="faq-a"><p>Yes. Share a room code for real-time quiz battles, or run structured competitions with leaderboards for a whole class or club.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FINAL CTA ================= -->
+<section class="cta section" data-screen-label="Final CTA">
+  <div class="hero-bg"><span class="glow g1"></span><span class="glow g2"></span><span class="grid"></span></div>
+  <div class="wrap">
+    <div class="cta-card reveal">
+      <h2>Ready to study smarter?</h2>
+      <p>Join thousands of students turning their lecture notes into results. Open it in your browser or grab the app — it's free to start.</p>
+      <div class="cta-actions">
+        <a href="https://examsaverapp.netlify.app" target="_blank" rel="noopener" class="btn btn-mint"><i data-lucide="rocket"></i> Open the web app</a>
+      </div>
+      <div class="cta-stores">
+        <a href="https://play.google.com/store" target="_blank" rel="noopener" class="store-badge">
+          <i data-lucide="play"></i>
+          <span><span class="sb-small">Get it on</span><span class="sb-big">Google Play</span></span>
+        </a>
+        <a href="https://apps.apple.com" target="_blank" rel="noopener" class="store-badge">
+          <i data-lucide="apple"></i>
+          <span><span class="sb-small">Download on the</span><span class="sb-big">App Store</span></span>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FOOTER ================= -->
+<footer class="footer" data-screen-label="Footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-about">
+        <a href="#top" class="brand"><span class="logo">E</span> ExamSaver</a>
+        <p>Turn any document into smart study tools. Flashcards, quizzes, and summaries — generated by AI in seconds.</p>
+      </div>
+      <div class="footer-col">
+        <h5>Product</h5>
+        <a href="#features">Features</a>
+        <a href="#demo">See it work</a>
+        <a href="#how">How it works</a>
+        <a href="#cases">Use cases</a>
+      </div>
+      <div class="footer-col">
+        <h5>Get the app</h5>
+        <a href="https://examsaverapp.netlify.app" target="_blank" rel="noopener">Web app</a>
+        <a href="https://play.google.com/store" target="_blank" rel="noopener">Google Play</a>
+        <a href="https://apps.apple.com" target="_blank" rel="noopener">App Store</a>
+      </div>
+      <div class="footer-col">
+        <h5>Company</h5>
+        <a href="#">Privacy Policy</a>
+        <a href="#">Terms of Service</a>
+        <a href="#">Contact</a>
+        <a href="https://examsaverapp.netlify.app" target="_blank" rel="noopener">Admin login</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 ExamSaver. All rights reserved.</span>
+      <span>Made for students who'd rather understand than cram.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

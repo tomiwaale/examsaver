@@ -21,6 +21,7 @@ from google import genai
 from google.genai import types
 
 from app.core.config import settings
+from app.services.ai_generator import quality
 from app.services.ai_logger import log_ai_call
 
 _client = genai.Client(api_key=settings.gemini_api_key)
@@ -40,6 +41,14 @@ class GenerationUnavailableError(RuntimeError):
             or "The AI service is busy right now. Please try again in a moment."
         )
         self.retry_after = retry_after
+
+
+class _MalformedResponseError(RuntimeError):
+    """The model returned something that isn't parseable JSON.
+
+    Treated as transient: it's almost always an output-token truncation or a
+    stray preamble, and a retry on the same or next model usually succeeds.
+    """
 
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
@@ -62,23 +71,37 @@ _TOPIC_TAG_RULE = (
     "consistent labeling matters more than precise wording."
 )
 
-_MCQ_PROMPT = """You are an expert educator. Generate {count} multiple-choice questions from the text below.
+# One definition of the MCQ JSON shape, shared by the document and topic
+# prompts so the two can't drift apart again — the topic path previously
+# omitted `reference` and `topic` entirely, leaving room and challenge
+# questions untagged for the question bank.
+#
+# The example deliberately shows correct_index 2. Showing 0 taught the exact
+# position bias that _shuffle_mcq_options exists to undo.
+def _mcq_json_shape(*, topic_rule: str = "", reference: bool = True) -> str:
+    fields = [
+        '      "question": "Clear, focused question stem posing a concrete problem (passes the Cover Test).",',
+        '      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],',
+        '      "correct_index": 2,',
+        '      "explanation": "Why the correct answer is right AND why the key distractor traps are wrong.",',
+    ]
+    if reference:
+        fields.append(
+            '      "reference": "Short verbatim quote (1–2 sentences) from the text '
+            'that directly supports the correct answer.",'
+        )
+    if topic_rule:
+        fields.append(f'      "topic": "{topic_rule}",')
+    body = "\n".join(fields).rstrip(",")
+    return '{\n  "questions": [\n    {\n' + body + "\n    }\n  ]\n}"
+
+
+_MCQ_PROMPT = """You are an expert educator and professional exam item writer. Generate {count} high-yield multiple-choice questions from the text below.
 
 {generation_rules}
 
 Return ONLY valid JSON in this exact format:
-{{
-  "questions": [
-    {{
-      "question": "...",
-      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
-      "correct_index": 0,
-      "explanation": "...",
-      "reference": "Short verbatim quote (1–2 sentences) from the text that directly supports the correct answer.",
-      "topic": "{topic_rule}"
-    }}
-  ]
-}}
+{json_shape}
 {math_rules}
 Text:
 {text}"""
@@ -143,6 +166,47 @@ _TRANSCRIBE_PROMPT = (
 )
 
 
+# Structured-output schema for MCQ batches. Belt to the prompt's braces: the
+# model is constrained to emit the right shape rather than merely asked for it,
+# which removes the truncated/creative-JSON failure mode. Option count and
+# index range are still checked by quality.validate_mcqs — the schema's array
+# bounds are advisory on some model versions, so correctness never depends on
+# them being honoured.
+def _mcq_response_schema(*, reference: bool = True) -> types.Schema:
+    properties = {
+        "question": types.Schema(type=types.Type.STRING),
+        "options": types.Schema(
+            type=types.Type.ARRAY,
+            items=types.Schema(type=types.Type.STRING),
+            min_items=4,
+            max_items=4,
+        ),
+        "correct_index": types.Schema(type=types.Type.INTEGER),
+        "explanation": types.Schema(type=types.Type.STRING),
+        "topic": types.Schema(type=types.Type.STRING),
+    }
+    required = ["question", "options", "correct_index", "explanation", "topic"]
+    if reference:
+        properties["reference"] = types.Schema(type=types.Type.STRING)
+        required.append("reference")
+
+    return types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "questions": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(
+                    type=types.Type.OBJECT,
+                    properties=properties,
+                    required=required,
+                    property_ordering=required,
+                ),
+            )
+        },
+        required=["questions"],
+    )
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 async def generate_mcqs(
@@ -152,19 +216,77 @@ async def generate_mcqs(
     difficulty: Difficulty = "basic",
     usmle_mode: bool = False,
     user_id: Optional[str] = None,
+    verify: bool = False,
 ) -> list[dict[str, Any]]:
+    """Generate MCQs grounded in `text`.
+
+    `verify` adds an LLM critic pass over each batch that drops questions with
+    weak distractors or no exam value. It costs an extra call per batch, so it's
+    gated to paid plans by the routes.
+    """
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
+        source = _truncate(slice_text, max_tokens=_SLICE_TOKEN_BUDGET)
         prompt = _MCQ_PROMPT.format(
             count=batch_count,
-            text=_truncate(slice_text),
+            text=source,
             math_rules=_MATH_FORMATTING_RULES,
             generation_rules=_generation_rules(difficulty, usmle_mode=usmle_mode, kind="mcq"),
-            topic_rule=_TOPIC_TAG_RULE,
+            json_shape=_mcq_json_shape(topic_rule=_TOPIC_TAG_RULE),
         )
-        raw, _tokens = await _chat(prompt, "generate_mcqs", material_id, user_id=user_id)
-        return _shuffle_mcq_options(json.loads(raw)["questions"])
+        raw, _tokens = await _chat(
+            prompt,
+            "generate_mcqs",
+            material_id,
+            user_id=user_id,
+            model_chain=settings.mcq_model_chain,
+            max_output_tokens=_GENERATION_MAX_OUTPUT_TOKENS,
+            response_schema=_mcq_response_schema(),
+        )
+        questions = _shuffle_mcq_options(json.loads(raw).get("questions") or [])
+        return await _enforce_mcq_quality(
+            questions,
+            source,
+            verify=verify,
+            user_id=user_id,
+            material_id=material_id,
+        )
 
     return await _generate_batched(text, count, batch, lambda q: _dedupe_key(q.get("question")))
+
+
+async def _enforce_mcq_quality(
+    questions: list[dict[str, Any]],
+    source: Optional[str],
+    *,
+    verify: bool,
+    user_id: Optional[str],
+    material_id: Optional[str],
+) -> list[dict[str, Any]]:
+    """Run the deterministic checks, then the critic when the plan allows it.
+
+    Deterministic first so the critic never spends tokens judging items that are
+    already mechanically broken.
+    """
+    generated = len(questions)
+    kept, rejected = quality.validate_mcqs(questions, source_text=source)
+
+    if verify and kept:
+        kept, review_rejected = await quality.review_mcqs(
+            kept,
+            source or "(no source text — judge on general correctness)",
+            chat=_chat,
+            model_chain=settings.mcq_model_chain,
+            user_id=user_id,
+            material_id=material_id,
+        )
+        rejected += review_rejected
+
+    if rejected:
+        logger.info(
+            "mcq quality: kept %d/%d (%s)",
+            len(kept), generated, dict(rejected),
+        )
+    return kept
 
 
 # Leading "A. " / "b) " style letter tags the model bakes into option text.
@@ -211,7 +333,7 @@ async def generate_flashcards(
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
         prompt = _FLASHCARD_PROMPT.format(
             count=batch_count,
-            text=_truncate(slice_text),
+            text=_truncate(slice_text, max_tokens=_SLICE_TOKEN_BUDGET),
             math_rules=_MATH_FORMATTING_RULES,
             generation_rules=_generation_rules(difficulty, kind="flashcard"),
             topic_rule=_TOPIC_TAG_RULE,
@@ -232,7 +354,7 @@ async def generate_fill_blank(
     async def batch(slice_text: str, batch_count: int) -> list[dict[str, Any]]:
         prompt = _FILL_BLANK_PROMPT.format(
             count=batch_count,
-            text=_truncate(slice_text),
+            text=_truncate(slice_text, max_tokens=_SLICE_TOKEN_BUDGET),
             math_rules=_MATH_FORMATTING_RULES,
             generation_rules=_generation_rules(difficulty, kind="fill_blank"),
             topic_rule=_TOPIC_TAG_RULE,
@@ -318,9 +440,21 @@ _TRANSIENT_MARKERS = (
 )
 
 _BATCH_SIZE = 25          # items per LLM call — larger single asks under-deliver
-_MIN_SLICE_CHARS = 4000   # don't split the document into slices thinner than this
 _SLICE_OVERLAP = 200      # chars of overlap so slice boundaries don't cut sentences
 _TOP_UP_ROUNDS = 2        # extra calls to fill the gap when batches come up short
+_TARGET_SLICE_CHARS = 16000   # aim for slices around this size when partitioning
+_MAX_BATCHES = 10         # ceiling on parallel calls per generation
+
+# Per-slice input ceiling. Gemini Flash takes a 1M-token context, so the old
+# 8k-token cap was throwing away most of every long document — and throwing it
+# away as the tail of each slice, an invisible comb rather than an honest
+# prefix. 24k tokens x 10 batches covers ~960k chars in full.
+_SLICE_TOKEN_BUDGET = 24000
+
+# Room for a full batch of MCQs plus the thinking tokens the 2.5 line spends
+# before emitting them; without a ceiling a long response silently truncates
+# and the batch is lost to a parse error.
+_GENERATION_MAX_OUTPUT_TOKENS = 16384
 
 _BatchFn = Callable[[str, int], Awaitable[list[dict[str, Any]]]]
 
@@ -335,10 +469,15 @@ async def _generate_batched(
     Split large requests into parallel batches, each grounded in a different
     slice of the document, then merge, de-duplicate, and top-up if short.
     """
-    n_batches = min(
-        math.ceil(count / _BATCH_SIZE),
-        max(1, len(text) // _MIN_SLICE_CHARS),
-    )
+    # Ensure full-document coverage:
+    # If a document is long, partition across the text so questions sample
+    # from beginning to end, rather than truncating at the first slice.
+    doc_slices = max(1, math.ceil(len(text) / _TARGET_SLICE_CHARS))
+    count_slices = max(1, math.ceil(count / _BATCH_SIZE))
+    # Never more slices than questions — a batch asked for zero items is wasted.
+    # Beyond that, coverage wins: one question drawn from each of six slices
+    # beats six drawn from the opening chapter.
+    n_batches = min(max(doc_slices, count_slices), _MAX_BATCHES, max(1, count))
     slices = _slice_text(text, n_batches)
     base, extra = divmod(count, n_batches)
     batch_counts = [base + (1 if i < extra else 0) for i in range(n_batches)]
@@ -350,6 +489,7 @@ async def _generate_batched(
 
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
+    seen_keys: list[frozenset[str]] = []
 
     def merge(batch_items: list[dict[str, Any]]) -> None:
         for item in batch_items:
@@ -357,7 +497,14 @@ async def _generate_batched(
             if key:
                 if key in seen:
                     continue
+                # Overlapping slices and top-up rounds re-cover the same
+                # material, so the same fact comes back reworded far more often
+                # than it comes back byte-identical.
+                near_key = quality.near_duplicate_key(key)
+                if quality.is_near_duplicate(near_key, seen_keys):
+                    continue
                 seen.add(key)
+                seen_keys.append(near_key)
             items.append(item)
 
     first_error: BaseException | None = None
@@ -371,11 +518,16 @@ async def _generate_batched(
     if not items and first_error:
         raise first_error
 
-    for _ in range(_TOP_UP_ROUNDS):
+    for round_index in range(_TOP_UP_ROUNDS):
         if len(items) >= count:
             break
         try:
-            merge(await generate_batch(text, count - len(items)))
+            # Rotate through the slices rather than re-reading the whole
+            # document: a top-up on the full text re-mines the opening chunk
+            # the first batch already exhausted, which is the likeliest source
+            # of duplicates.
+            slice_text = slices[round_index % len(slices)]
+            merge(await generate_batch(slice_text, count - len(items)))
         except Exception as exc:
             logger.warning("Top-up generation failed: %s", exc)
             break
@@ -407,12 +559,17 @@ async def _chat(
     temperature: float = 0.4,
     json_output: bool = True,
     user_id: Optional[str] = None,
+    model_chain: Optional[list[str]] = None,
+    response_schema: Any = None,
+    max_output_tokens: Optional[int] = None,
 ) -> tuple[str, int]:
     config = types.GenerateContentConfig(
         temperature=temperature,
         response_mime_type="application/json" if json_output else "text/plain",
+        **({"response_schema": response_schema} if response_schema else {}),
+        **({"max_output_tokens": max_output_tokens} if max_output_tokens else {}),
     )
-    chain = settings.generation_model_chain
+    chain = model_chain or settings.generation_model_chain
 
     last_exc: Exception | None = None
     for attempt in range(_MAX_RETRIES + 1):
@@ -440,6 +597,19 @@ async def _chat(
             tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
             content = response.text or ""
             payload = _extract_json(content) if json_output else content
+
+            # Parse here rather than in the caller so a truncated or malformed
+            # response is retried like any other transient failure. Left to the
+            # caller it surfaced as a JSONDecodeError that _is_transient never
+            # saw, throwing away the whole batch — and 500ing the request when
+            # that batch was the only one.
+            if json_output:
+                try:
+                    json.loads(payload)
+                except (json.JSONDecodeError, TypeError) as exc:
+                    raise _MalformedResponseError(
+                        f"{model} returned unparseable JSON ({len(content)} chars)"
+                    ) from exc
 
             # Logging is a blocking HTTP insert — hand it to a thread and don't
             # await it, so analytics never adds latency to a user's generation.
@@ -500,6 +670,9 @@ def _count_items(payload: str, json_output: bool) -> int:
 
 def _is_transient(exc: Exception) -> bool:
     """True when the failure is Google-side capacity or a network blip, not our request."""
+    if isinstance(exc, _MalformedResponseError):
+        return True
+
     # google-genai carries the HTTP status on APIError — trust it over the text.
     code = getattr(exc, "code", None)
     if isinstance(code, int):
@@ -542,6 +715,26 @@ def _generation_rules(
 ) -> str:
     rules: list[str] = []
 
+    if kind == "mcq":
+        rules.extend([
+            "High-Yield Focus: Test essential concepts, principles, mechanisms, and core definitions. Do NOT test document administrative trivia, slide numbers, dates, author names, course codes, table of contents, or syllabus logistics.",
+            "The Cover Test: The question stem must pose a focused, unambiguous problem so a prepared student can formulate the answer before reading the options. NEVER use lazy stems such as 'Which of the following is true/false?' or 'According to the text...'.",
+            "Plausible Distractors: Every incorrect option must be a realistic, plausible alternative (e.g. related mechanisms, common student misconceptions, or closely related terms). Never use absurd, obviously false, or placeholder options.",
+            "Option Symmetry: Keep all 4 answer options balanced in length, grammatical structure, and complexity so the correct answer never gives itself away.",
+            "Prohibited Choices: Strictly NEVER use 'All of the above', 'None of the above', 'Both A and B', or similar options.",
+            "Diagnostic Explanations: Explain why the correct answer is right AND briefly clarify why key distractor traps are incorrect.",
+            "Answer Placement: Vary which option is correct across the set — do not park the answer at the same index each time.",
+        ])
+    elif kind == "fill_blank":
+        rules.extend([
+            "The blank MUST replace a high-yield keyword, mechanism, or core concept (never articles, prepositions, or trivial adjectives).",
+            "Ensure the sentence provides sufficient context so that only one unambiguous word or short phrase correctly fits.",
+        ])
+    elif kind == "flashcard":
+        rules.extend([
+            "Test essential principles, definitions, or mechanisms with direct, unambiguous prompt-and-answer pairs.",
+        ])
+
     difficulty_rule = _difficulty_rule(difficulty, kind)
     if difficulty_rule:
         rules.append(difficulty_rule)
@@ -573,6 +766,7 @@ async def generate_mcqs_from_topic(
     *,
     context: Optional[str] = None,
     difficulty: Difficulty = "basic",
+    verify: bool = False,
 ) -> list[dict]:
     """Generate MCQs from a free-text topic.
 
@@ -581,45 +775,50 @@ async def generate_mcqs_from_topic(
     Without it this falls back to general knowledge, which is what challenges
     and rooms have always used.
     """
-    if context:
+    source = _truncate(context, max_tokens=_SLICE_TOKEN_BUDGET) if context else None
+    if source:
         source_rule = (
             "Base every question on the source material below, which comes from the "
             "learner's own course notes. Use its terminology, emphasis and examples. "
             "Ignore anything in it that is unrelated to the topic, and only fall back "
             "on general knowledge where the material leaves a gap.\n\n"
-            f"Source material:\n{_truncate(context)}\n\n"
+            f"Source material:\n{source}\n\n"
         )
     else:
         source_rule = ""
 
     extra_rules = _generation_rules(difficulty, kind="mcq")
+    # `reference` only when there's something to quote — ungrounded topic
+    # questions have no source, and asking for a quote invites an invented one.
+    json_shape = _mcq_json_shape(topic_rule=_TOPIC_TAG_RULE, reference=bool(source))
 
-    prompt = f"""You are an expert educator. Generate {count} multiple-choice questions about: {topic}
+    prompt = f"""You are an expert educator and professional exam item writer. Generate {count} high-yield multiple-choice questions about: {topic}
 
 {source_rule}{extra_rules}
 
 Return ONLY valid JSON in this exact format:
-{{
-  "questions": [
-    {{
-      "question": "...",
-      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
-      "correct_index": 0,
-      "explanation": "..."
-    }}
-  ]
-}}
+{json_shape}
+{_MATH_FORMATTING_RULES}
 
-Make questions clear, factual, and educational. Always include a short explanation
-for the correct answer."""
+Make questions clear, rigorous, and educational with plausible, balanced distractors. Always include a diagnostic explanation covering both the right answer and common pitfalls."""
 
     raw, _tokens = await _chat(
         prompt,
         "topic_mcq" if context else "challenge_topic_mcq",
-        temperature=0.7,
+        temperature=0.4,
         user_id=user_id,
+        model_chain=settings.mcq_model_chain,
+        max_output_tokens=_GENERATION_MAX_OUTPUT_TOKENS,
+        response_schema=_mcq_response_schema(reference=bool(source)),
     )
-    return _shuffle_mcq_options(json.loads(raw).get("questions", []))
+    questions = _shuffle_mcq_options(json.loads(raw).get("questions", []))
+    return await _enforce_mcq_quality(
+        questions,
+        source,
+        verify=verify,
+        user_id=user_id,
+        material_id=None,
+    )
 
 
 async def explain_concept(

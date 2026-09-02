@@ -72,6 +72,23 @@ async function unsubscribeUrlFor(contactId: string): Promise<string> {
   return `${getUnsubscribeBaseUrl()}?token=${encodeURIComponent(token)}`;
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'",
+  copy: "\u00a9", reg: "\u00ae", trade: "\u2122", mdash: "\u2014", ndash: "\u2013",
+  hellip: "\u2026", ldquo: "\u201c", rdquo: "\u201d", lsquo: "\u2018", rsquo: "\u2019",
+  zwnj: "\u200c", middot: "\u00b7", bull: "\u2022", times: "\u00d7", deg: "\u00b0",
+};
+
+/** Decodes a numeric character reference, leaving it as-is if it isn't valid. */
+function codePointOr(original: string, code: number): string {
+  if (!Number.isFinite(code) || code < 1 || code > 0x10ffff) return original;
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return original;
+  }
+}
+
 /**
  * Best-effort HTML → plain text for the multipart `text` alternative. A text
  * part meaningfully improves spam scoring (HTML-only mail is penalised) and is
@@ -80,6 +97,11 @@ async function unsubscribeUrlFor(contactId: string): Promise<string> {
  */
 function htmlToText(html: string): string {
   return html
+    // <style>/<script> bodies and HTML comments survive naive tag-stripping —
+    // their *contents* are text, not markup. Drop them first or a template's
+    // CSS and authoring notes end up in the plain-text alternative.
+    .replace(/<\s*(style|script)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<\s*(br)\s*\/?\s*>/gi, "\n")
     .replace(/<\s*li[^>]*>/gi, "\n• ")
     .replace(/<\s*\/\s*(p|div|tr|h[1-6]|li|ul|table)\s*>/gi, "\n")
@@ -89,12 +111,17 @@ function htmlToText(html: string): string {
       return text && text !== href ? `${text} (${href})` : href;
     })
     .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    // One left-to-right pass, so "&amp;lt;" decodes to "&lt;" and stops there —
+    // a chain of per-entity replaces would go on to turn it into "<".
+    .replace(
+      /&(nbsp|amp|lt|gt|quot|apos|copy|reg|trade|mdash|ndash|hellip|ldquo|rdquo|lsquo|rsquo|zwnj|middot|bull|times|deg);/g,
+      (_m, name) => HTML_ENTITIES[name] ?? _m,
+    )
+    .replace(/&#(\d+);/g, (_m, code) => codePointOr(_m, Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => codePointOr(_m, parseInt(hex, 16)))
+    // Preheader spacers are runs of zero-width characters. Invisible in HTML,
+    // but they would leave a stray line of junk in the text part.
+    .replace(/[\u200b-\u200d\u034f\ufeff]/g, "")
     .replace(/[ \t]+/g, " ")
     .split("\n")
     .map((line) => line.trim())

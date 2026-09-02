@@ -35,6 +35,7 @@ from app.services.document_processor.embedder import (
     similarity_search,
 )
 from app.services.plan_enforcement import (
+    can_verify_questions,
     enforce_chat_quota,
     enforce_difficulty,
     enforce_fill_blank_count,
@@ -142,6 +143,7 @@ async def create_mcqs(
         difficulty=req.difficulty,
         usmle_mode=req.usmle_mode,
         user_id=current_user.id,
+        verify=can_verify_questions(limits),
     )
 
     set_id = await _insert_quiz_set(
@@ -718,6 +720,7 @@ async def create_topic_quiz(
         user_id=current_user.id,
         context=context or None,
         difficulty=req.difficulty,
+        verify=can_verify_questions(limits),
     )
     if not questions:
         raise HTTPException(502, "Couldn't generate questions for that topic. Try rephrasing it.")

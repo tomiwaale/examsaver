@@ -15,6 +15,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../theme/app_colors.dart';
 import 'haptic_service.dart';
+import 'home_widget_bridge.dart';
 import 'invite_dialog.dart';
 import 'notification_copy.dart';
 import 'push_permission.dart';
@@ -431,6 +432,10 @@ class NotificationService {
     required int oldStreak,
     required int newStreak,
   }) async {
+    // A session just completed (regardless of whether the streak itself
+    // incremented) — the widget's practice question may now be stale too.
+    unawaited(HomeWidgetBridge.syncNow(streak: newStreak, studiedToday: true));
+
     if (newStreak <= oldStreak) return; // no increment, nothing to do
 
     // Cancel the "at risk" warning — user already studied today

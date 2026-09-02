@@ -1,8 +1,9 @@
+import 'dart:convert';
 import 'dart:io'
     if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, Uint8List;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -204,10 +205,20 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
     if (!mounted) return;
     final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
     if (!allowed) return;
+
+    final notifier = ref.read(materialUploadProvider.notifier);
+
+    // See the note in AddMaterialScreen._uploadPastedText: no temp directory
+    // and no real File on web, so the text goes up as bytes instead.
+    if (kIsWeb) {
+      notifier.uploadBytes(Uint8List.fromList(utf8.encode(text)), '$title.txt');
+      return;
+    }
+
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$title.txt');
     await file.writeAsString(text);
-    ref.read(materialUploadProvider.notifier).uploadFile(file, '$title.txt');
+    notifier.uploadFile(file, '$title.txt');
   }
 
   Future<void> _openStudySet(String? materialId) async {
