@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertOrgEditor, getAccessToken } from "@/lib/org-auth";
+import { backendUrl, readJson } from "@/lib/backend";
 
 // POST /api/org/[orgId]/competitions/[compId]/questions/generate/upload
 // Forwards an uploaded document to the backend for text extraction. The
@@ -17,8 +18,7 @@ export async function POST(
   const accessToken = await getAccessToken();
   if (!accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const backendUrl = process.env.BACKEND_URL;
-  if (!backendUrl) return NextResponse.json({ error: "Backend is not configured" }, { status: 500 });
+  const base = backendUrl();
 
   const incoming = await req.formData();
   const file = incoming.get("file");
@@ -28,13 +28,13 @@ export async function POST(
   forward.set("file", file, file.name);
   forward.set("title", (incoming.get("title") as string) || file.name);
 
-  const res = await fetch(`${backendUrl}/api/v1/org/${orgId}/documents/upload`, {
+  const res = await fetch(`${base}/api/v1/org/${orgId}/documents/upload`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     body: forward,
   });
 
-  const data = await res.json();
+  const data = await readJson(res);
   if (!res.ok) return NextResponse.json({ error: data.detail || "Upload failed" }, { status: res.status });
   return NextResponse.json(data);
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertOrgEditor, getAccessToken } from "@/lib/org-auth";
+import { backendUrl, readJson } from "@/lib/backend";
 import type { QuestionDifficulty, QuestionDraft } from "@/types/database";
 
 type GeneratedMcq = {
@@ -32,19 +33,18 @@ export async function POST(
   const accessToken = await getAccessToken();
   if (!accessToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const backendUrl = process.env.BACKEND_URL;
-  if (!backendUrl) return NextResponse.json({ error: "Backend is not configured" }, { status: 500 });
+  const base = backendUrl();
 
   const { materialId, count, difficulty } = await req.json();
   if (!materialId) return NextResponse.json({ error: "materialId is required" }, { status: 400 });
 
-  const res = await fetch(`${backendUrl}/api/v1/org/${orgId}/documents/${materialId}/generate-mcqs`, {
+  const res = await fetch(`${base}/api/v1/org/${orgId}/documents/${materialId}/generate-mcqs`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify({ count: count ?? 10, difficulty: difficulty ?? "basic" }),
   });
 
-  const data = await res.json();
+  const data = await readJson(res);
   if (!res.ok) return NextResponse.json({ error: data.detail || "Generation failed" }, { status: res.status });
 
   const mappedDifficulty = DIFFICULTY_MAP[difficulty as string] ?? "medium";
