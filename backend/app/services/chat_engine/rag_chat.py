@@ -33,13 +33,22 @@ _BASE_BACKOFF = 0.8
 _MAX_BACKOFF = 5.0
 
 
-async def chat_with_document(
+async def chat_with_document_stream(
     question: str,
     material_id: str,
     chat_history: list[dict],
     supabase: AClient,
-) -> str:
-    """Answer a question grounded in the document's content with robust model fallback."""
+):
+    """Answer a question grounded in the document's content, yielding text
+    deltas as Gemini generates them instead of waiting for the full answer.
+
+    Retries only cover *starting* the stream (transient failure before any
+    text reached the caller) and walk the same model fallback chain as
+    before. Once real answer text has been yielded, a mid-stream failure
+    just ends the stream rather than silently retrying — restarting on a
+    different model at that point would duplicate or contradict what the
+    user has already seen.
+    """
 
     # 1. Retrieve relevant chunks with safe fallback to raw document text.
     #    Follow-ups like "explain that more" embed poorly on their own, so fold
@@ -70,7 +79,6 @@ async def chat_with_document(
         contents.append(types.Content(role=role, parts=[types.Part(text=turn.get("content") or "")]))
     contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
 
-    # 3. Generate answer with model fallback chain and exponential backoff
     config = types.GenerateContentConfig(
         system_instruction=f"{_SYSTEM_PROMPT}\n\nDocument context:\n\n{context}",
         temperature=0.3,
@@ -78,46 +86,57 @@ async def chat_with_document(
     )
     chain = settings.chat_model_chain
 
-    last_exc: Exception | None = None
+    # 3. Start the stream, retrying across the fallback chain on a transient
+    #    failure before any content has gone out.
+    last_exc: Optional[Exception] = None
+    model_used = chain[0]
+    stream = None
     for attempt in range(_MAX_RETRIES + 1):
-        model = chain[min(max(attempt - 1, 0), len(chain) - 1)]
+        model_used = chain[min(max(attempt - 1, 0), len(chain) - 1)]
 
         if attempt:
             wait = min(_BASE_BACKOFF * (2 ** (attempt - 1)), _MAX_BACKOFF)
             wait += random.uniform(0, wait / 2)
             logger.warning(
-                "Chat call failed (%s) - retrying on %s in %.1fs (attempt %d/%d)",
-                last_exc, model, wait, attempt, _MAX_RETRIES,
+                "Chat stream start failed (%s) - retrying on %s in %.1fs (attempt %d/%d)",
+                last_exc, model_used, wait, attempt, _MAX_RETRIES,
             )
             await asyncio.sleep(wait)
 
         try:
-            start = time.monotonic()
-            response = await _client.aio.models.generate_content(
-                model=model,
+            stream = await _client.aio.models.generate_content_stream(
+                model=model_used,
                 contents=contents,
                 config=config,
             )
-            duration_ms = int((time.monotonic() - start) * 1000)
-            tokens = response.usage_metadata.total_token_count if response.usage_metadata else 0
-
-            # Fire and forget logging in thread
-            asyncio.create_task(asyncio.to_thread(
-                log_ai_call,
-                action_type="chat",
-                model=model,
-                tokens_used=tokens,
-                duration_ms=duration_ms,
-                material_id=material_id,
-            ))
-            return response.text or "Sorry, I couldn't generate a response."
-
+            break
         except Exception as exc:
             if not _is_transient(exc):
                 raise
             last_exc = exc
+    else:
+        raise GenerationUnavailableError(
+            "The AI chat service is busy right now. Please try again in a moment."
+        ) from last_exc
 
-    raise GenerationUnavailableError("The AI chat service is busy right now. Please try again in a moment.") from last_exc
+    # 4. Yield deltas as they arrive.
+    start = time.monotonic()
+    total_tokens = 0
+    async for chunk in stream:
+        if chunk.text:
+            yield chunk.text
+        if chunk.usage_metadata and chunk.usage_metadata.total_token_count:
+            total_tokens = chunk.usage_metadata.total_token_count
+
+    duration_ms = int((time.monotonic() - start) * 1000)
+    asyncio.create_task(asyncio.to_thread(
+        log_ai_call,
+        action_type="chat",
+        model=model_used,
+        tokens_used=total_tokens,
+        duration_ms=duration_ms,
+        material_id=material_id,
+    ))
 
 
 async def _raw_text_fallback(material_id: str, supabase: AClient) -> str:

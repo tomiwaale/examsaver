@@ -37,6 +37,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _limitReached = false;
   bool _loadingHistory = true;
 
+  // Accumulates the assistant's answer as SSE chunks arrive. Null while no
+  // delta has landed yet — the typing bubble shows instead of an empty one.
+  String? _streamingText;
+
   // Baseline usage when this screen was opened; incremented locally on each send.
   late int _usedAtOpen;
   int _sentThisSession = 0;
@@ -146,49 +150,77 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     setState(() {
       _messages.add(_Message(text, true));
       _loading = true;
+      _streamingText = null;
     });
     _scrollToBottom();
 
+    final client = http.Client();
     try {
       final session = Supabase.instance.client.auth.currentSession;
       final uri = Uri.parse(
           '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/chat/${widget.materialId}');
 
-      final response = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
-        },
-        body: jsonEncode({'question': text, 'history': history}),
-      );
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers.addAll(
+            session != null ? {'Authorization': 'Bearer ${session.accessToken}'} : {})
+        ..body = jsonEncode({'question': text, 'history': history});
+
+      final streamed = await client.send(request);
 
       if (!mounted) return;
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        setState(() {
-          _messages.add(_Message(data['answer'] as String, false));
-          _sentThisSession++;
-          _loading = false;
-        });
-
-        // Update remaining from server response if provided
-        final serverRemaining = data['remaining'] as int?;
-        if (serverRemaining != null && serverRemaining <= 0) {
-          setState(() => _limitReached = true);
-        }
-      } else if (response.statusCode == 402) {
-        // Plan limit hit on backend
+      // Anything that isn't a 200 is a normal (non-streamed) JSON error body —
+      // the backend only starts streaming once auth/ownership/quota all pass.
+      if (streamed.statusCode == 402) {
+        final body = await streamed.stream.bytesToString();
         setState(() => _loading = false);
-        _handleUpgradeError(response.body, limits);
-      } else {
+        _handleUpgradeError(body, limits);
+        return;
+      }
+      if (streamed.statusCode != 200) {
+        await streamed.stream.bytesToString(); // drain so the connection closes cleanly
         setState(() {
           _messages.add(_Message(
-              'Sorry, something went wrong (${response.statusCode}). Please try again.',
+              'Sorry, something went wrong (${streamed.statusCode}). Please try again.',
               false));
           _loading = false;
         });
+        return;
+      }
+
+      final lines = streamed.stream.transform(utf8.decoder).transform(const LineSplitter());
+      await for (final line in lines) {
+        if (!mounted) return;
+        if (!line.startsWith('data: ')) continue;
+        final payload = line.substring('data: '.length);
+        if (payload.isEmpty) continue;
+
+        final event = jsonDecode(payload) as Map<String, dynamic>;
+
+        if (event['delta'] != null) {
+          setState(() => _streamingText = (_streamingText ?? '') + (event['delta'] as String));
+          _scrollToBottom();
+        } else if (event['error'] != null) {
+          setState(() {
+            _messages.add(_Message(event['error'] as String, false));
+            _loading = false;
+            _streamingText = null;
+          });
+        } else if (event['done'] == true) {
+          setState(() {
+            _messages.add(_Message(
+                _streamingText ?? "Sorry, I couldn't generate a response.", false));
+            _sentThisSession++;
+            _loading = false;
+            _streamingText = null;
+          });
+
+          final serverRemaining = event['remaining'] as int?;
+          if (serverRemaining != null && serverRemaining <= 0) {
+            setState(() => _limitReached = true);
+          }
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -197,7 +229,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             'Could not reach the server. Make sure the backend is running.',
             false));
         _loading = false;
+        _streamingText = null;
       });
+    } finally {
+      client.close();
     }
 
     _scrollToBottom();
@@ -373,7 +408,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     itemCount: _messages.length + (_loading ? 1 : 0),
                     itemBuilder: (ctx, i) {
                       if (i == _messages.length) {
-                        return const _TypingBubble();
+                        // Typing bubble until the first chunk lands, then the
+                        // answer grows in place as more chunks stream in.
+                        return _streamingText == null
+                            ? const _TypingBubble()
+                            : _MessageBubble(message: _Message(_streamingText!, false));
                       }
                       return _MessageBubble(message: _messages[i]);
                     },
