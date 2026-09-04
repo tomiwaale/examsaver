@@ -87,6 +87,11 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 24),
           const _SectionHeader('About'),
           _ActionTile(
+            label: 'Send Feedback',
+            icon: Icons.chat_bubble_outline_rounded,
+            onTap: () => context.push(AppRoutes.feedback),
+          ),
+          _ActionTile(
             label: 'Privacy Policy',
             icon: Icons.privacy_tip_outlined,
             onTap: () => launchUrl(
@@ -102,7 +107,7 @@ class SettingsScreen extends ConsumerWidget {
               mode: LaunchMode.externalApplication,
             ),
           ),
-          _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: '1.0.0'),
+          _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: AppConstants.appVersion),
           const SizedBox(height: 24),
           const _SectionHeader('Danger Zone'),
           _DeleteAccountTile(),

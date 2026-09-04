@@ -47,6 +47,10 @@ String friendlyError(Object error, {String? context, String? action}) {
   // ── Supabase Postgrest (database) errors ────────────────────────────────
   if (error is PostgrestException) {
     final msg = error.message.toLowerCase();
+    // SQLSTATE X0001 is our own convention for a database function raising copy
+    // that is written for the user — "This competition is full", "That invite
+    // code is not valid". Those are safe, and useful, to show verbatim.
+    if (error.code == 'X0001') return error.message;
     if (error.code == '23505' || msg.contains('duplicate')) {
       return 'That already exists — try a different one.';
     }

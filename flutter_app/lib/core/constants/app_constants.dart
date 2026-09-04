@@ -4,6 +4,10 @@ class AppConstants {
   static const String appName = 'ExamSaver';
   static const String appTagline = 'Study smarter, not harder.';
 
+  /// Shown in Settings and attached to every feedback submission so a bug
+  /// report says which build it came from. Bump on release.
+  static const String appVersion = '1.0.0';
+
   // Supabase — replace with your actual project URL and anon key
   // Format: https://your-project-ref.supabase.co
   static const String supabaseUrl = 'https://creddpmsvklrcpoyflqy.supabase.co';

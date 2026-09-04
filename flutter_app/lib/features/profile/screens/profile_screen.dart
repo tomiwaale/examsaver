@@ -433,6 +433,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         context.push(AppRoutes.analytics);
                       }),
                   _MenuItem(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: 'Send Feedback',
+                      onTap: () => context.push(AppRoutes.feedback)),
+                  _MenuItem(
                       icon: Icons.help_outline_rounded,
                       label: 'Help & Support',
                       onTap: () => launchUrl(

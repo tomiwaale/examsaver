@@ -135,6 +135,41 @@ export interface AiLog {
   profiles?: Pick<Profile, "display_name"> | null;
 }
 
+export type FeedbackCategory = "bug" | "annoying" | "love" | "wish" | "general";
+export type FeedbackStatus = "new" | "in_progress" | "resolved" | "wont_fix";
+
+export interface Feedback {
+  id: string;
+  /** NULL once the submitter deletes their account — the snapshots below stay. */
+  user_id: string | null;
+  user_email: string | null;
+  user_display_name: string | null;
+  category: FeedbackCategory;
+  message: string;
+  contact_email: string | null;
+  app_version: string | null;
+  platform: string | null;
+  screen: string | null;
+  plan_at_submit: string | null;
+  status: FeedbackStatus;
+  admin_note: string | null;
+  handled_by: string | null;
+  handled_at: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackStats {
+  total: number;
+  new_count: number;
+  in_progress: number;
+  resolved: number;
+  wont_fix: number;
+  last_7_days: number;
+  bugs_open: number;
+}
+
 export interface Database {
   public: {
     Tables: {
@@ -172,6 +207,11 @@ export interface Database {
         Row: CompetitionQuestion;
         Insert: Partial<CompetitionQuestion>;
         Update: Partial<CompetitionQuestion>;
+      };
+      feedback: {
+        Row: Feedback;
+        Insert: Partial<Feedback>;
+        Update: Partial<Feedback>;
       };
     };
     Views: Record<string, never>;

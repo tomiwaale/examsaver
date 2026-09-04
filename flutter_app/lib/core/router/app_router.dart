@@ -42,6 +42,7 @@ import '../../features/achievements/screens/achievements_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/settings_screen.dart';
 import '../../features/analytics/screens/analytics_screen.dart';
+import '../../features/feedback/screens/feedback_screen.dart';
 import '../../features/export/screens/export_screen.dart';
 import '../../features/competitions/models/competition_models.dart';
 import '../../features/competitions/screens/competition_detail_screen.dart';
@@ -264,6 +265,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: 'achievements',
                 builder: (context, state) => const AchievementsScreen(),
               ),
+              GoRoute(
+                path: 'feedback',
+                builder: (context, state) => const FeedbackScreen(),
+              ),
             ],
           ),
         ],
@@ -413,6 +418,7 @@ class AppRoutes {
   static const analytics = '/profile/analytics';
   static const export = '/profile/export';
   static const achievements = '/profile/achievements';
+  static const feedback = '/profile/feedback';
   static const chat = '/chat/:materialId';
   static const challengeSetup = '/challenge/setup';
   static const challengeInvite = '/challenge/invite/:sessionId';
