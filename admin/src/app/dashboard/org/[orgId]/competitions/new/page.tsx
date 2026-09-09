@@ -3,16 +3,8 @@
 import { useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Clock, Calendar, Globe, Lock } from "lucide-react";
-
-const DURATION_OPTIONS = [
-  { label: "15 minutes", value: 900 },
-  { label: "20 minutes", value: 1200 },
-  { label: "30 minutes", value: 1800 },
-  { label: "45 minutes", value: 2700 },
-  { label: "1 hour",     value: 3600 },
-  { label: "2 hours",    value: 7200 },
-];
+import { ArrowLeft, Loader2, Calendar, Globe, Lock } from "lucide-react";
+import TimingControl from "@/components/competitions/TimingControl";
 
 export default function NewCompetitionPage() {
   const router = useRouter();
@@ -28,6 +20,7 @@ export default function NewCompetitionPage() {
     starts_at: "",
     ends_at: "",
     duration_seconds: 1800,
+    seconds_per_question: null as number | null,
     visibility: "invite_only" as "public" | "invite_only",
     eligibility_email_domain: "",
     max_participants: "",
@@ -56,6 +49,7 @@ export default function NewCompetitionPage() {
           starts_at: form.starts_at || null,
           ends_at: form.ends_at || null,
           duration_seconds: form.duration_seconds,
+          seconds_per_question: form.seconds_per_question,
           visibility: form.visibility,
           eligibility_email_domain: form.eligibility_email_domain || null,
           max_participants: form.max_participants ? parseInt(form.max_participants) : null,
@@ -163,27 +157,18 @@ export default function NewCompetitionPage() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-gray-400" /> Time per attempt
-            </label>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {DURATION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => set("duration_seconds", opt.value)}
-                  className={`px-3 py-2 rounded-xl text-sm font-medium border transition-all ${
-                    form.duration_seconds === opt.value
-                      ? "bg-primary text-white border-primary"
-                      : "border-gray-200 text-gray-600 hover:border-primary/40"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <TimingControl
+            secondsPerQuestion={form.seconds_per_question}
+            durationSeconds={form.duration_seconds}
+            questionCount={0}
+            onChange={(next) =>
+              setForm((f) => ({
+                ...f,
+                seconds_per_question: next.seconds_per_question,
+                duration_seconds: next.duration_seconds,
+              }))
+            }
+          />
         </div>
 
         {/* Access card */}

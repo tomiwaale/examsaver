@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -16,6 +17,10 @@ import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
 import '../providers/social_provider.dart';
 import '../../competitions/screens/competitions_screen.dart';
+import '../../messages/models/message_models.dart';
+import '../../messages/providers/messages_provider.dart';
+import '../../messages/utils/open_chat.dart';
+import '../../referrals/providers/referral_provider.dart';
 
 class SocialScreen extends ConsumerStatefulWidget {
   const SocialScreen({super.key});
@@ -27,11 +32,13 @@ class SocialScreen extends ConsumerStatefulWidget {
 class _SocialScreenState extends ConsumerState<SocialScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
+  int _index = SocialTabs.friends;
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
+    _tabs.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final tab = ref.read(socialOpenTabProvider);
@@ -42,17 +49,31 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     });
   }
 
+  /// The rank strip only describes the friends list, so rebuild on tab change
+  /// to collapse it away on the other tabs.
+  void _onTabChanged() {
+    if (_tabs.index != _index) setState(() => _index = _tabs.index);
+  }
+
   @override
   void dispose() {
+    _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     super.dispose();
   }
 
+  /// Shares the user's referral code when we have it, so the invite is
+  /// attributed and can earn them premium days. Falls back to the plain link
+  /// while the code is still loading or failed to load — an invite that earns
+  /// nothing still beats a share sheet that doesn't open.
   void _shareInvite(BuildContext context) {
+    final summary = ref.read(referralSummaryProvider).valueOrNull;
+
     SharePlus.instance.share(
       ShareParams(
-        text:
-            'Study smarter with ExamSaver! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://examsaverapp.com',
+        text: summary != null && summary.code.isNotEmpty
+            ? summary.shareMessage
+            : 'Study smarter with ExamSaver! Turn any document into flashcards, quizzes, and summaries powered by AI. Download it here: https://examsaverapp.com',
         subject: 'Join me on ExamSaver',
       ),
     );
@@ -72,33 +93,43 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('Social', style: AppTextStyles.headingLarge),
-                  IconButton(
-                    icon: const Icon(Icons.person_add_rounded,
-                        color: AppColors.primary),
-                    onPressed: () => _shareInvite(context),
+                  Row(
+                    children: [
+                      const _MessagesButton(),
+                      IconButton(
+                        icon: const Icon(Icons.person_add_rounded,
+                            color: AppColors.primary),
+                        tooltip: 'Invite friends',
+                        onPressed: () => _shareInvite(context),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            // Rank card
-            _RankCard(),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              alignment: Alignment.topCenter,
+              child: _index == SocialTabs.friends
+                  ? const _RankStrip()
+                  : const SizedBox(width: double.infinity),
+            ),
             TabBar(
               controller: _tabs,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
               labelColor: AppColors.primary,
               unselectedLabelColor: AppColors.textMuted,
               indicatorColor: AppColors.primary,
               indicatorSize: TabBarIndicatorSize.tab,
               labelStyle: AppTextStyles.labelLarge,
+              labelPadding: EdgeInsets.zero,
               tabs: [
-                const Tab(text: 'Following'),
-                const Tab(text: 'Leaderboard'),
+                const Tab(text: 'Friends'),
                 const Tab(text: 'Discover'),
                 Tab(
                   child: Consumer(builder: (ctx, ref, _) {
@@ -121,8 +152,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
               child: TabBarView(
                 controller: _tabs,
                 children: [
-                  _FollowingTab(),
-                  _LeaderboardTab(),
+                  _FriendsTab(),
                   _DiscoverTab(),
                   _SharedTab(),
                   const CompetitionsScreen(),
@@ -136,323 +166,339 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
   }
 }
 
-// ── Rank header card ─────────────────────────────────────────────────────────
+/// Opens the chat list, with a badge for unread messages.
+class _MessagesButton extends ConsumerWidget {
+  const _MessagesButton();
 
-class _RankCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final leaderboardAsync = ref.watch(leaderboardProvider);
+    final unread = ref.watch(unreadMessageCountProvider).valueOrNull ?? 0;
+
+    return IconButton(
+      tooltip: 'Messages',
+      onPressed: () => context.push(AppRoutes.messages),
+      icon: unread == 0
+          ? const Icon(Icons.chat_bubble_outline_rounded,
+              color: AppColors.primary)
+          : Badge.count(
+              count: unread,
+              child: const Icon(Icons.chat_bubble_outline_rounded,
+                  color: AppColors.primary),
+            ),
+    );
+  }
+}
+
+// ── Rank strip ───────────────────────────────────────────────────────────────
+
+/// Compact three-stat header for the friends list. Deliberately one row tall so
+/// the list itself gets the screen instead of the header.
+class _RankStrip extends ConsumerWidget {
+  const _RankStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(leaderboardProvider).valueOrNull;
+    final myIndex = entries?.indexWhere((e) => e.isMe) ?? -1;
+    final me = myIndex == -1 ? null : entries![myIndex];
+    final following =
+        entries == null || entries.isEmpty ? 0 : entries.length - 1;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
       child: Container(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
           gradient: AppColors.primaryGradient,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: leaderboardAsync.when(
-          loading: () => const SizedBox(
-            height: 60,
-            child: Center(
-              child: CircularProgressIndicator(
-                  color: Colors.white54, strokeWidth: 2),
-            ),
-          ),
-          error: (_, __) => Text('Could not load rank',
-              style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
-          data: (entries) {
-            final myIndex = entries.indexWhere((e) => e.isMe);
-            final rank = myIndex == -1 ? '--' : '#${myIndex + 1}';
-            return Row(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Your Rank',
-                        style: AppTextStyles.overline
-                            .copyWith(color: Colors.white70)),
-                    const SizedBox(height: 4),
-                    Text(rank,
-                        style: AppTextStyles.displayMedium
-                            .copyWith(color: Colors.white)),
-                    Text('Among friends',
-                        style: AppTextStyles.bodySmall
-                            .copyWith(color: Colors.white70)),
-                  ],
-                ),
-                const Spacer(),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('Following',
-                        style: AppTextStyles.overline
-                            .copyWith(color: Colors.white70)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${entries.length - 1}',
-                      style: AppTextStyles.headingSmall
-                          .copyWith(color: Colors.white),
-                    ),
-                    Text('people',
-                        style: AppTextStyles.bodySmall
-                            .copyWith(color: Colors.white70)),
-                  ],
-                ),
-              ],
-            );
-          },
+        child: Row(
+          children: [
+            _RankStat(
+                value: myIndex == -1 ? '—' : '#${myIndex + 1}',
+                label: 'Your rank'),
+            const _StripDivider(),
+            _RankStat(value: '${me?.xp ?? 0}', label: 'Total XP'),
+            const _StripDivider(),
+            _RankStat(value: '$following', label: 'Following'),
+          ],
         ),
       ),
     );
   }
 }
 
-// ── Following tab ─────────────────────────────────────────────────────────────
+class _RankStat extends StatelessWidget {
+  final String value;
+  final String label;
+  const _RankStat({required this.value, required this.label});
 
-class _FollowingTab extends ConsumerWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(followingUsersProvider);
-    final presence = ref.watch(followingPresenceProvider).valueOrNull ?? const {};
-
-    return RefreshIndicator(
-      color: AppColors.primary,
-      onRefresh: () => ref.refresh(followingUsersProvider.future),
-      child: async.when(
-        loading: () => ListView(children: const [SkeletonList(count: 8)]),
-        error: (e, _) => Center(
-          child: Text(friendlyError(e, context: 'social'),
-              style: AppTextStyles.bodySmall
-                  .copyWith(color: AppColors.textSecondary)),
-        ),
-        data: (users) {
-          if (users.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.people_outline_rounded,
-                      color: AppColors.textMuted, size: 48),
-                  SizedBox(height: 12),
-                  Text('Not following anyone yet.',
-                      style: TextStyle(color: AppColors.textSecondary)),
-                  SizedBox(height: 6),
-                  Text('Find friends in the Discover tab.',
-                      style:
-                          TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                ],
-              ),
-            );
-          }
-
-          return ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: users.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (ctx, i) {
-              final u = users[i];
-              return GestureDetector(
-                onTap: () => context.push('/social/user/${u.id}'),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor:
-                                AppColors.primaryLight.withValues(alpha: 0.2),
-                            child: Text(
-                              (u.username ?? u.displayName)[0].toUpperCase(),
-                              style: AppTextStyles.headingSmall
-                                  .copyWith(color: AppColors.primary),
-                            ),
-                          ),
-                          if (presence[u.id] == true)
-                            Positioned(
-                              bottom: -1,
-                              right: -1,
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: AppColors.success,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                      color: AppColors.surface, width: 2),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          u.username != null ? '@${u.username}' : u.displayName,
-                          style: AppTextStyles.labelLarge,
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.local_fire_department_rounded,
-                                  color: AppColors.streakFire, size: 16),
-                              const SizedBox(width: 3),
-                              Text('${u.streak} days',
-                                  style: AppTextStyles.labelMedium
-                                      .copyWith(color: AppColors.streakFire)),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text('${u.xp} XP',
-                              style: AppTextStyles.caption
-                                  .copyWith(color: AppColors.primary)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value,
+              style: AppTextStyles.headingSmall.copyWith(color: Colors.white)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: AppTextStyles.overline.copyWith(color: Colors.white70)),
+        ],
       ),
     );
   }
 }
 
-// ── Leaderboard tab ───────────────────────────────────────────────────────────
+class _StripDivider extends StatelessWidget {
+  const _StripDivider();
 
-class _LeaderboardTab extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 1,
+        height: 30,
+        color: Colors.white.withValues(alpha: 0.22),
+      );
+}
+
+// ── Friends tab ──────────────────────────────────────────────────────────────
+
+/// The people you follow, ranked by XP with your own row in place — this used
+/// to be two tabs ("Following" and "Leaderboard") over the same data.
+class _FriendsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(leaderboardProvider);
+    final presence =
+        ref.watch(followingPresenceProvider).valueOrNull ?? const {};
 
     return RefreshIndicator(
       color: AppColors.primary,
       onRefresh: () => ref.refresh(leaderboardProvider.future),
       child: async.when(
         loading: () => ListView(children: const [SkeletonList(count: 8)]),
-        error: (e, _) => Center(
-          child: Text(friendlyError(e, context: 'social'),
-              style: AppTextStyles.bodySmall
-                  .copyWith(color: AppColors.textSecondary)),
+        error: (e, _) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
+          children: [
+            Text(friendlyError(e, context: 'social'),
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary)),
+          ],
         ),
         data: (entries) {
-          if (entries.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.emoji_events_outlined,
-                      color: AppColors.textMuted, size: 48),
-                  SizedBox(height: 12),
-                  Text('Follow people to see the leaderboard.',
-                      style: TextStyle(color: AppColors.textSecondary)),
-                ],
-              ),
+          if (entries.where((e) => !e.isMe).isEmpty) {
+            return _EmptyState(
+              icon: Icons.people_outline_rounded,
+              title: 'No friends yet',
+              subtitle: 'Follow people to compare streaks and XP with them.',
+              actionLabel: 'Find friends',
+              onAction: () => ref.read(socialOpenTabProvider.notifier).state =
+                  SocialTabs.discover,
             );
           }
 
-          final medalColors = [
-            AppColors.gold,
-            Colors.grey[400]!,
-            AppColors.streakFire,
-          ];
-
-          return ListView.builder(
+          return ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             itemCount: entries.length,
-            itemBuilder: (ctx, i) {
-              final e = entries[i];
-              final rank = i + 1;
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: e.isMe
-                      ? AppColors.primary.withValues(alpha: 0.06)
-                      : AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: e.isMe
-                      ? Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.3))
-                      : null,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 32,
-                      child: rank <= 3
-                          ? Icon(Icons.emoji_events_rounded,
-                              color: medalColors[rank - 1], size: 24)
-                          : Text('#$rank',
-                              style: AppTextStyles.labelLarge
-                                  .copyWith(color: AppColors.textSecondary),
-                              textAlign: TextAlign.center),
-                    ),
-                    const SizedBox(width: 12),
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor:
-                          AppColors.primaryLight.withValues(alpha: 0.15),
-                      child: Text(
-                        (e.username ?? e.displayName)[0].toUpperCase(),
-                        style: AppTextStyles.labelLarge
-                            .copyWith(color: AppColors.primary),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            e.isMe
-                                ? 'You'
-                                : (e.username != null
-                                    ? '@${e.username}'
-                                    : e.displayName),
-                            style: AppTextStyles.labelLarge.copyWith(
-                              color: e.isMe
-                                  ? AppColors.primary
-                                  : AppColors.textPrimary,
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              const Icon(Icons.local_fire_department_rounded,
-                                  color: AppColors.streakFire, size: 13),
-                              const SizedBox(width: 3),
-                              Text('${e.streak} day streak',
-                                  style: AppTextStyles.caption),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text('${e.xp} XP',
-                        style: AppTextStyles.labelLarge
-                            .copyWith(color: AppColors.primary)),
-                  ],
-                ),
-              );
-            },
+            separatorBuilder: (_, __) => Container(
+              color: AppColors.surface,
+              child: const Padding(
+                padding: EdgeInsets.only(left: 60),
+                child:
+                    Divider(height: 1, thickness: 1, color: AppColors.divider),
+              ),
+            ),
+            itemBuilder: (ctx, i) => _FriendRow(
+              entry: entries[i],
+              rank: i + 1,
+              isOnline: presence[entries[i].id] == true,
+              isFirst: i == 0,
+              isLast: i == entries.length - 1,
+            ),
           );
         },
       ),
+    );
+  }
+}
+
+/// One row of the friends list. Rows sit flush against each other inside a
+/// single rounded group instead of each being its own floating card.
+class _FriendRow extends StatelessWidget {
+  final LeaderboardEntry entry;
+  final int rank;
+  final bool isOnline;
+  final bool isFirst;
+  final bool isLast;
+
+  const _FriendRow({
+    required this.entry,
+    required this.rank,
+    required this.isOnline,
+    required this.isFirst,
+    required this.isLast,
+  });
+
+  static const _medalColors = [
+    AppColors.gold,
+    Color(0xFFB0BEC5),
+    AppColors.streakFire,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.vertical(
+      top: Radius.circular(isFirst ? 16 : 0),
+      bottom: Radius.circular(isLast ? 16 : 0),
+    );
+    final name = entry.isMe
+        ? 'You'
+        : (entry.username != null ? '@${entry.username}' : entry.displayName);
+
+    return Material(
+      color: entry.isMe
+          ? AppColors.primary.withValues(alpha: 0.06)
+          : AppColors.surface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap:
+            entry.isMe ? null : () => context.push('/social/user/${entry.id}'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 24,
+                child: rank <= 3
+                    ? Icon(Icons.emoji_events_rounded,
+                        color: _medalColors[rank - 1], size: 20)
+                    : Text('$rank',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.labelMedium
+                            .copyWith(color: AppColors.textMuted)),
+              ),
+              const SizedBox(width: 8),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _Avatar(
+                    radius: 18,
+                    url: entry.avatarUrl,
+                    name: entry.username ?? entry.displayName,
+                  ),
+                  if (isOnline)
+                    Positioned(
+                      bottom: -1,
+                      right: -1,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: AppColors.success,
+                          shape: BoxShape.circle,
+                          border:
+                              Border.all(color: AppColors.surface, width: 2),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.labelLarge.copyWith(
+                        color: entry.isMe
+                            ? AppColors.primary
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                    // Zero-streak rows stay quiet — repeating "0 days" on every
+                    // row is noise, not information.
+                    if (entry.streak > 0) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.local_fire_department_rounded,
+                              color: AppColors.streakFire, size: 13),
+                          const SizedBox(width: 3),
+                          Text(formatStreak(entry.streak),
+                              style: AppTextStyles.caption
+                                  .copyWith(color: AppColors.streakFire)),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('${entry.xp} XP',
+                  style:
+                      AppTextStyles.labelLarge.copyWith(color: AppColors.primary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Scrollable empty state — keeps pull-to-refresh alive and can offer a way out.
+class _EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(32, 72, 32, 32),
+      children: [
+        Icon(icon, color: AppColors.textMuted, size: 44),
+        const SizedBox(height: 14),
+        Text(title,
+            textAlign: TextAlign.center, style: AppTextStyles.headingSmall),
+        const SizedBox(height: 6),
+        Text(subtitle,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodySmall
+                .copyWith(color: AppColors.textSecondary)),
+        if (actionLabel != null) ...[
+          const SizedBox(height: 20),
+          Center(
+            child: ElevatedButton(
+              onPressed: onAction,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+              child: Text(actionLabel!),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -478,7 +524,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
     final searchAsync = ref.watch(usernameSearchProvider(_searchQuery));
 
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         // ── Username search ──────────────────────────────────────────────
         TextField(
@@ -544,6 +590,8 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
           const Divider(),
           const SizedBox(height: 8),
         ],
+
+        const SizedBox(height: 16),
 
         // ── Find from contacts banner ────────────────────────────────────
         Container(
@@ -700,23 +748,15 @@ class _SuggestedUserCard extends ConsumerWidget {
     final isFollowing = followingIds.contains(user.id);
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: AppColors.primary.withValues(alpha: 0.12),
-            child: Text(
-              user.displayName[0].toUpperCase(),
-              style:
-                  AppTextStyles.headingSmall.copyWith(color: AppColors.primary),
-            ),
-          ),
-          const SizedBox(width: 14),
+          _Avatar(radius: 20, url: user.avatarUrl, name: user.displayName),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -731,12 +771,15 @@ class _SuggestedUserCard extends ConsumerWidget {
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    const Icon(Icons.local_fire_department_rounded,
-                        color: AppColors.streakFire, size: 14),
-                    const SizedBox(width: 3),
-                    Text('${user.streak} day streak',
-                        style: AppTextStyles.caption),
-                    const SizedBox(width: 10),
+                    if (user.streak > 0) ...[
+                      const Icon(Icons.local_fire_department_rounded,
+                          color: AppColors.streakFire, size: 13),
+                      const SizedBox(width: 3),
+                      Text(formatStreak(user.streak),
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.streakFire)),
+                      const SizedBox(width: 10),
+                    ],
                     Text('${user.xp} XP',
                         style: AppTextStyles.caption
                             .copyWith(color: AppColors.primary)),
@@ -786,9 +829,24 @@ class _SuggestedUserCard extends ConsumerWidget {
 
 // ── Shared tab ────────────────────────────────────────────────────────────────
 
-class _SharedTab extends ConsumerWidget {
+class _SharedTab extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SharedTab> createState() => _SharedTabState();
+}
+
+class _SharedTabState extends ConsumerState<_SharedTab> {
+  @override
+  void initState() {
+    super.initState();
+    // Opening the inbox acknowledges pending followers: the cards stay, but
+    // they stop counting toward the badge.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) markFollowersSeen(ref);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final inboxAsync = ref.watch(inboxProvider);
     final challengesAsync = ref.watch(pendingChallengesProvider);
     final roomInvitesAsync = ref.watch(pendingRoomInvitesProvider);
@@ -827,30 +885,19 @@ class _SharedTab extends ConsumerWidget {
                         .copyWith(color: AppColors.textSecondary)),
               ),
               data: (roomInvites) {
+                final followers =
+                    ref.watch(newFollowersProvider).valueOrNull ?? const [];
+
                 if (items.isEmpty &&
                     challenges.isEmpty &&
                     roomInvites.isEmpty &&
-                    activeRooms.isEmpty) {
-                  return const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.share_outlined,
-                            color: AppColors.textMuted, size: 48),
-                        SizedBox(height: 12),
-                        Text('No invites yet.',
-                            style: TextStyle(color: AppColors.textSecondary)),
-                        SizedBox(height: 6),
-                        Text(
-                          'Quiz room invites, live challenges, and shared study sets from friends will appear here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
+                    activeRooms.isEmpty &&
+                    followers.isEmpty) {
+                  return const _EmptyState(
+                    icon: Icons.inbox_rounded,
+                    title: 'No invites yet',
+                    subtitle:
+                        'Quiz room invites, live challenges, and study sets shared by friends land here.',
                   );
                 }
 
@@ -858,6 +905,18 @@ class _SharedTab extends ConsumerWidget {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
+                    if (followers.isNotEmpty) ...[
+                      const Text('New Followers',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 12),
+                      ...followers.map(
+                        (f) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _FollowerCard(follower: f),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (activeRooms.isNotEmpty) ...[
                       const Text('Continue where you left off',
                           style: AppTextStyles.headingSmall),
@@ -911,6 +970,99 @@ class _SharedTab extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// "X started following you", with a one-tap follow back. Once you follow
+/// back, the pair is mutual and a Message action replaces the button.
+class _FollowerCard extends ConsumerWidget {
+  final FollowerNotification follower;
+  const _FollowerCard({required this.follower});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final followingIds = ref.watch(followingIdsProvider).valueOrNull ?? {};
+    final iFollowBack = followingIds.contains(follower.userId);
+    final inProgress = isFollowingInProgress(follower.userId, ref);
+
+    return GestureDetector(
+      onTap: () => context.push('/social/user/${follower.userId}'),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: follower.seen
+              ? AppColors.surface
+              : AppColors.primary.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: follower.seen
+                ? AppColors.border
+                : AppColors.primary.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Row(
+          children: [
+            _Avatar(
+                radius: 20,
+                url: follower.avatarUrl,
+                name: follower.handle.replaceFirst('@', '')),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(follower.handle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.labelLarge),
+                  const SizedBox(height: 2),
+                  Text(
+                    'started following you · ${formatMessageTime(follower.createdAt)}',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (iFollowBack)
+              // Mutual now, so messaging is unlocked.
+              IconButton(
+                tooltip: 'Message',
+                icon: const Icon(Icons.chat_bubble_outline_rounded,
+                    color: AppColors.primary),
+                onPressed: () => openChatWithUser(context, ref, follower.userId,
+                    title: follower.handle),
+              )
+            else
+              SizedBox(
+                width: 104,
+                child: ElevatedButton(
+                  onPressed: inProgress
+                      ? null
+                      : () => followUser(follower.userId, ref),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    textStyle: AppTextStyles.labelMedium,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: inProgress
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Follow back'),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1210,6 +1362,33 @@ class _SharedItemCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Profile photo with a letter fallback, so rows aren't a column of identical
+/// initials when people have set a picture.
+class _Avatar extends StatelessWidget {
+  final double radius;
+  final String? url;
+  final String name;
+
+  const _Avatar({required this.radius, required this.url, required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPhoto = url != null && url!.isNotEmpty;
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: AppColors.primaryLight.withValues(alpha: 0.18),
+      backgroundImage: hasPhoto ? NetworkImage(url!) : null,
+      child: hasPhoto
+          ? null
+          : Text(
+              name.isEmpty ? '?' : name[0].toUpperCase(),
+              style:
+                  AppTextStyles.labelLarge.copyWith(color: AppColors.primary),
+            ),
     );
   }
 }

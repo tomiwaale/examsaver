@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Referral invite links: https://examsaverapp.com/join/<CODE>.
+	     Requires /.well-known/apple-app-site-association on examsaverapp.com,
+	     served as application/json with no file extension, listing
+	     <TeamID>.com.examsaverapp.app with a /join/* path. Until that file is
+	     live the link opens Safari, which still forwards to signup. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:examsaverapp.com</string>
+	</array>
+</dict>
+</plist>

@@ -22,6 +22,9 @@ class _CompetitionLiveScreenState
     extends ConsumerState<CompetitionLiveScreen> {
   Timer? _ticker;
   bool _submitting = false;
+  /// Guards the forfeit RPC so a tick every second can't fire it repeatedly
+  /// while the first call is still in flight.
+  bool _timingOut = false;
 
   @override
   void initState() {
@@ -34,10 +37,28 @@ class _CompetitionLiveScreenState
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
-      // Auto-submit when time is up
       final s = ref.read(activeAttemptProvider);
-      if (s.isTimeUp && !s.submitting && s.attempt != null && !s.attempt!.isComplete) {
+      if (s.attempt == null || s.attempt!.isComplete || s.submitting) return;
+
+      // Whole attempt over: submit whatever has been recorded.
+      if (s.isTimeUp) {
         _doSubmit();
+        return;
+      }
+
+      // This question's own clock ran out. The server verifies the deadline
+      // before forfeiting anything, so this is a request, not a decision.
+      if (s.isQuestionTimeUp && !_timingOut) {
+        final question = s.currentQuestion;
+        if (question == null) return;
+        if (s.reveals.containsKey(question.id)) return;
+        if (s.selectedAnswers.containsKey(question.id)) return;
+
+        _timingOut = true;
+        ref
+            .read(activeAttemptProvider.notifier)
+            .timeOutCurrentQuestion(question.id)
+            .whenComplete(() => _timingOut = false);
       }
     });
   }
@@ -84,6 +105,17 @@ class _CompetitionLiveScreenState
 
   @override
   Widget build(BuildContext context) {
+    // An answer that didn't reach the server isn't recorded — say so rather
+    // than letting the student move on thinking it counted.
+    ref.listen(activeAttemptProvider, (prev, next) {
+      final message = next.error;
+      if (message == null || message == prev?.error) return;
+      if (next.questions.isEmpty) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.error),
+      );
+    });
+
     final s = ref.watch(activeAttemptProvider);
 
     if (s.loading) {
@@ -102,7 +134,7 @@ class _CompetitionLiveScreenState
       );
     }
 
-    if (s.error != null) {
+    if (s.error != null && s.questions.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Quiz')),
         body: Center(
@@ -149,9 +181,11 @@ class _CompetitionLiveScreenState
     final totalQ = s.questions.length;
     final qIndex = s.currentIndex;
     final secondsLeft = s.secondsRemaining;
+    final questionSecondsLeft = s.questionSecondsRemaining;
     final progress = (qIndex + 1) / totalQ;
     final selectedAnswer = s.selectedAnswers[question.id];
     final isAnswered = selectedAnswer != null;
+    final reveal = s.reveals[question.id];
 
     final timerColor = secondsLeft < 60
         ? AppColors.error
@@ -214,8 +248,15 @@ class _CompetitionLiveScreenState
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Timer
-                    _TimerBadge(seconds: secondsLeft, color: timerColor),
+                    // Timer. With a per-question limit the question's own
+                    // clock leads and the overall one sits underneath it.
+                    if (questionSecondsLeft != null)
+                      _QuestionTimerBadge(
+                        seconds: questionSecondsLeft,
+                        totalSeconds: secondsLeft,
+                      )
+                    else
+                      _TimerBadge(seconds: secondsLeft, color: timerColor),
                   ],
                 ),
               ),
@@ -272,12 +313,14 @@ class _CompetitionLiveScreenState
                         final label =
                             const ['A', 'B', 'C', 'D'][i];
 
+                        // Nothing is marked right or wrong until the server
+                        // has graded the answer and told us which is which.
                         OptionState state;
-                        if (!isAnswered) {
+                        if (reveal == null) {
                           state = OptionState.idle;
-                        } else if (i == question.correctOption) {
+                        } else if (i == reveal.correctOption) {
                           state = OptionState.correct;
-                        } else if (i == selectedAnswer) {
+                        } else if (i == reveal.selectedOption) {
                           state = OptionState.wrong;
                         } else {
                           state = OptionState.idle;
@@ -298,11 +341,36 @@ class _CompetitionLiveScreenState
                         );
                       }),
 
-                      // Explanation (shown after answering)
-                      if (isAnswered &&
-                          question.explanation != null &&
-                          question.explanation!.isNotEmpty)
-                        _ExplanationCard(text: question.explanation!),
+                      // Explanation (sent down with the grade, after answering)
+                      if (reveal?.timedOut ?? false) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.timer_off_outlined,
+                                  size: 16, color: AppColors.error),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  "Time's up on this one — no answer recorded. "
+                                  'The next question starts fresh.',
+                                  style: AppTextStyles.caption
+                                      .copyWith(color: AppColors.error),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (reveal?.explanation != null &&
+                          reveal!.explanation!.isNotEmpty)
+                        _ExplanationCard(text: reveal.explanation!),
                     ],
                   ),
                 ),
@@ -344,9 +412,8 @@ class _CompetitionLiveScreenState
                       )
                     else if (!s.isLastQuestion && isAnswered)
                       ElevatedButton(
-                        onPressed: () => ref
-                            .read(activeAttemptProvider.notifier)
-                            .answer(question.id, selectedAnswer),
+                        onPressed: () =>
+                            ref.read(activeAttemptProvider.notifier).next(),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
@@ -463,6 +530,59 @@ class _OptionTile extends StatelessWidget {
       ),
     );
   }
+}
+
+// ── Per-question timer badge ─────────────────────────────────────────────────
+
+/// Shown only when the organisation set a timer on each question. The big
+/// number is the current question's; the overall attempt time stays visible
+/// underneath so a student can still pace the rest of the paper.
+class _QuestionTimerBadge extends StatelessWidget {
+  final int seconds;
+  final int totalSeconds;
+  const _QuestionTimerBadge({required this.seconds, required this.totalSeconds});
+
+  Color get _color => seconds <= 5
+      ? AppColors.error
+      : seconds <= 10
+          ? AppColors.warning
+          : AppColors.success;
+
+  String get _total {
+    final m = totalSeconds ~/ 60;
+    final s = totalSeconds.remainder(60);
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: _color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.timer_outlined, size: 14, color: _color),
+                const SizedBox(width: 4),
+                Text(
+                  '${seconds}s',
+                  style: AppTextStyles.labelLarge
+                      .copyWith(color: _color, fontSize: 15),
+                ),
+              ],
+            ),
+            Text(
+              '$_total left',
+              style: AppTextStyles.caption.copyWith(fontSize: 10),
+            ),
+          ],
+        ),
+      );
 }
 
 // ── Timer badge ───────────────────────────────────────────────────────────────

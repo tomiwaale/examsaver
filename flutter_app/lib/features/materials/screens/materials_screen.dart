@@ -6,6 +6,8 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/skeleton.dart';
 import '../models/material_model.dart';
+import '../utils/material_visuals.dart';
+import '../../../shared/widgets/fade_slide_in.dart';
 import '../models/subject_model.dart';
 import '../providers/mastery_provider.dart';
 import '../providers/material_delete_provider.dart';
@@ -197,27 +199,33 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
 
                   return SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (ctx, i) {
-                          final m = filtered[i];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _MaterialListItem(
-                              material: m,
-                              subject: m.subjectId != null
-                                  ? subjectMap[m.subjectId]
-                                  : null,
-                              mastery: masteryMap[m.id] ?? 0,
-                              onTap: () => context.push('/materials/${m.id}'),
-                              isDeleting: deletingMaterialId == m.id,
-                              onDelete: () => _deleteMaterial(m),
-                              onMoveToSubject: () =>
-                                  _showMoveToSubjectSheet(context, m),
-                            ),
-                          );
-                        },
-                        childCount: filtered.length,
+                    sliver: EntranceScope(
+                      child: SliverList(
+                        delegate: SliverChildBuilderDelegate(
+                          (ctx, i) {
+                            final m = filtered[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: FadeSlideIn.listItem(
+                                index: i,
+                                child: _MaterialListItem(
+                                  material: m,
+                                  subject: m.subjectId != null
+                                      ? subjectMap[m.subjectId]
+                                      : null,
+                                  mastery: masteryMap[m.id] ?? 0,
+                                  onTap: () =>
+                                      context.push('/materials/${m.id}'),
+                                  isDeleting: deletingMaterialId == m.id,
+                                  onDelete: () => _deleteMaterial(m),
+                                  onMoveToSubject: () =>
+                                      _showMoveToSubjectSheet(context, m),
+                                ),
+                              ),
+                            );
+                          },
+                          childCount: filtered.length,
+                        ),
                       ),
                     ),
                   );
@@ -478,23 +486,9 @@ class _MaterialListItem extends StatelessWidget {
     required this.onMoveToSubject,
   });
 
-  static const _colors = [
-    AppColors.primaryLight,
-    AppColors.accent,
-    AppColors.info,
-    AppColors.success,
-    AppColors.warning,
-    AppColors.error,
-  ];
-
-  Color get _color {
-    final index = material.id.codeUnits.fold(0, (a, b) => a + b);
-    return _colors[index % _colors.length];
-  }
-
   @override
   Widget build(BuildContext context) {
-    final color = _color;
+    final color = materialAccentColor(material);
 
     return GestureDetector(
       onTap: onTap,
@@ -506,23 +500,16 @@ class _MaterialListItem extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                material.isTopic
-                    ? Icons.bolt_rounded
-                    : material.isPdf
-                        ? Icons.picture_as_pdf_rounded
-                        : material.isImage
-                            ? Icons.image_rounded
-                            : Icons.sticky_note_2_rounded,
-                color: color,
-                size: 24,
+            Hero(
+              tag: materialHeroTag(material),
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(materialIcon(material), color: color, size: 24),
               ),
             ),
             const SizedBox(width: 14),

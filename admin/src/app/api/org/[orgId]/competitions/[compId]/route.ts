@@ -51,7 +51,7 @@ export async function PATCH(
   const body = await req.json();
   const allowed = [
     "title", "description", "banner_url", "starts_at", "ends_at",
-    "duration_seconds", "visibility", "eligibility_email_domain",
+    "duration_seconds", "seconds_per_question", "visibility", "eligibility_email_domain",
     "max_participants", "randomize_questions", "randomize_options", "show_explanations",
   ];
   const updates: Record<string, unknown> = {};

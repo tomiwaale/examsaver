@@ -12,7 +12,16 @@ import '../providers/competition_provider.dart';
 
 class CompetitionDetailScreen extends ConsumerStatefulWidget {
   final String competitionId;
-  const CompetitionDetailScreen({super.key, required this.competitionId});
+  /// Set when the student arrived via an invite link or code. An invite-only
+  /// competition isn't visible to them until they join, so the code is what
+  /// lets this page load at all — and it is what `join_competition` checks.
+  final String? inviteCode;
+
+  const CompetitionDetailScreen({
+    super.key,
+    required this.competitionId,
+    this.inviteCode,
+  });
 
   @override
   ConsumerState<CompetitionDetailScreen> createState() =>
@@ -40,13 +49,23 @@ class _CompetitionDetailScreenState
     super.dispose();
   }
 
+  CompetitionRef get _ref =>
+      (id: widget.competitionId, inviteCode: widget.inviteCode);
+
   Future<void> _join(CompetitionModel comp) async {
     setState(() { _joining = true; _joinError = null; });
     try {
-      await ref.read(activeAttemptProvider.notifier).join(comp.id);
+      await ref
+          .read(activeAttemptProvider.notifier)
+          .join(comp.id, inviteCode: widget.inviteCode);
       ref.invalidate(hasJoinedProvider(comp.id));
+      ref.invalidate(competitionDetailProvider(_ref));
+      ref.invalidate(competitionsListProvider(null));
     } catch (e) {
-      setState(() => _joinError = e.toString());
+      // The seat cap, invite code and eligibility rules are all enforced in the
+      // database, and they explain themselves — show what came back.
+      setState(() => _joinError = friendlyError(e,
+          context: 'competition-join', action: 'join this competition'));
     } finally {
       if (mounted) setState(() => _joining = false);
     }
@@ -56,10 +75,11 @@ class _CompetitionDetailScreenState
   Widget build(BuildContext context) {
     // Auto-refresh when an admin changes the competition status remotely.
     ref.listen(competitionStatusChangesProvider, (_, __) {
+      ref.invalidate(competitionDetailProvider(_ref));
       ref.invalidate(competitionsListProvider(null));
     });
 
-    final compAsync = ref.watch(competitionsListProvider(null));
+    final compAsync = ref.watch(competitionDetailProvider(_ref));
 
     return compAsync.when(
       loading: () => const Scaffold(
@@ -72,11 +92,7 @@ class _CompetitionDetailScreenState
                 context: 'competition-detail',
                 action: 'load this competition'))),
       ),
-      data: (all) {
-        final comp = all.cast<CompetitionModel?>().firstWhere(
-          (c) => c?.id == widget.competitionId,
-          orElse: () => null,
-        );
+      data: (comp) {
         if (comp == null) {
           return Scaffold(
             appBar: AppBar(title: const Text('Competition')),

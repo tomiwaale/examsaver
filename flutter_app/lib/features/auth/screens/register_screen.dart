@@ -8,6 +8,7 @@ import '../../../core/utils/error_messages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
+import '../../referrals/services/pending_referral.dart';
 import '../providers/auth_provider.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  // Prefilled when the user arrived from an invite link (/join/:code), so the
+  // common path is "confirm, don't type".
+  final _referralCtrl = TextEditingController(text: PendingReferral.code ?? '');
   /// Holds the complete E.164 number produced by IntlPhoneField (e.g. +2348012345678).
   /// Updated on every keystroke via onChanged.
   String _phoneE164 = '+234';
@@ -35,6 +39,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _usernameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _referralCtrl.dispose();
     super.dispose();
   }
 
@@ -60,6 +65,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     try {
       final username = _usernameCtrl.text.trim();
       final email = _emailCtrl.text.trim();
+      final referralCode = _referralCtrl.text.trim().toUpperCase();
       final needsEmailVerification =
           await ref.read(authProvider.notifier).signUp(
                 email: email,
@@ -67,6 +73,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 displayName: _nameCtrl.text.trim(),
                 phone: _phoneE164,
                 username: username.isNotEmpty ? username : null,
+                referralCode: referralCode.isNotEmpty ? referralCode : null,
               );
       await OnboardingService.markCompleted();
       if (mounted) {
@@ -224,6 +231,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     }
                     return null;
                   },
+                ),
+                const SizedBox(height: 16),
+                // Referral code — optional, and never blocking. An unknown code
+                // is ignored server-side (attach_referral), so validating it
+                // here would only invent a way to fail signup over a typo.
+                TextFormField(
+                  controller: _referralCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Referral code (optional)',
+                    prefixIcon: Icon(Icons.card_giftcard_rounded),
+                    helperText: "Got a code from a friend? Add it here.",
+                  ),
                 ),
                 const SizedBox(height: 32),
                 ExamSaverButton(

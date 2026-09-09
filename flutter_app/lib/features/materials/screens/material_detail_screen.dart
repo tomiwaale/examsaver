@@ -13,10 +13,13 @@ import '../../practice/widgets/saved_quiz_card.dart';
 import '../../practice/widgets/process_material_sheet.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
+import '../../exam/providers/exam_readiness_provider.dart';
+import '../../exam/widgets/readiness_widgets.dart';
 import '../models/material_model.dart';
 import '../providers/mastery_provider.dart';
 import '../providers/material_delete_provider.dart';
 import '../providers/materials_provider.dart';
+import '../utils/material_visuals.dart';
 
 class MaterialDetailScreen extends ConsumerWidget {
   final String materialId;
@@ -131,21 +134,22 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              height: 180,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Center(
-                child: Icon(
-                  material.isPdf
-                      ? Icons.picture_as_pdf_rounded
-                      : material.isImage
-                          ? Icons.image_rounded
-                          : Icons.sticky_note_2_rounded,
-                  color: Colors.white,
-                  size: 64,
+            // Was a fixed primaryGradient, which made every material's detail
+            // screen look identical and threw away the per-material colour the
+            // lists already establish. Matching the tile's accent is also what
+            // makes the Hero flight read as one object growing.
+            Hero(
+              tag: materialHeroTag(material),
+              child: Container(
+                height: 180,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  gradient: materialBannerGradient(material),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Center(
+                  child: Icon(materialIcon(material),
+                      color: Colors.white, size: 64),
                 ),
               ),
             ),
@@ -258,6 +262,10 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (material.examDate != null) ...[
+                _ExamReadinessSection(material: material),
+                const SizedBox(height: 10),
+              ],
               _MasteryCard(masteryAsync: masteryAsync),
               if (weakTopics.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -564,8 +572,7 @@ class _SavedQuizzesSection extends ConsumerWidget {
         Row(
           children: [
             const Expanded(
-              child: Text('Saved Quizzes',
-                  style: AppTextStyles.headingMedium),
+              child: Text('Saved Quizzes', style: AppTextStyles.headingMedium),
             ),
             if (quizzes.length > maxShown)
               TextButton(
@@ -604,8 +611,7 @@ class _ExamDateRow extends ConsumerWidget {
     if (examDate != null) {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      final examDay =
-          DateTime(examDate.year, examDate.month, examDate.day);
+      final examDay = DateTime(examDate.year, examDate.month, examDate.day);
       final daysLeft = examDay.difference(today).inDays;
 
       final Color chipColor;
@@ -632,13 +638,11 @@ class _ExamDateRow extends ConsumerWidget {
           GestureDetector(
             onTap: () => _pickDate(context, ref, examDate),
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: chipColor.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(20),
-                border:
-                    Border.all(color: chipColor.withValues(alpha: 0.25)),
+                border: Border.all(color: chipColor.withValues(alpha: 0.25)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -647,8 +651,7 @@ class _ExamDateRow extends ConsumerWidget {
                   const SizedBox(width: 5),
                   Text(
                     label,
-                    style: AppTextStyles.labelSmall
-                        .copyWith(color: chipColor),
+                    style: AppTextStyles.labelSmall.copyWith(color: chipColor),
                   ),
                 ],
               ),
@@ -674,8 +677,8 @@ class _ExamDateRow extends ConsumerWidget {
           const SizedBox(width: 5),
           Text(
             'Set exam date',
-            style: AppTextStyles.labelSmall
-                .copyWith(color: AppColors.textMuted),
+            style:
+                AppTextStyles.labelSmall.copyWith(color: AppColors.textMuted),
           ),
         ],
       ),
@@ -693,19 +696,19 @@ class _ExamDateRow extends ConsumerWidget {
       helpText: 'Select exam date',
     );
     if (picked == null) return;
-    await ref
-        .read(materialsProvider.notifier)
-        .setExamDate(material.id, picked);
+    await ref.read(materialsProvider.notifier).setExamDate(material.id, picked);
     ref.invalidate(materialDetailProvider(material.id));
     ref.invalidate(examCountdownsProvider);
+    ref.invalidate(allExamReadinessProvider);
+    ref.invalidate(examReadinessProvider(material.id));
   }
 
   Future<void> _clearDate(WidgetRef ref) async {
-    await ref
-        .read(materialsProvider.notifier)
-        .clearExamDate(material.id);
+    await ref.read(materialsProvider.notifier).clearExamDate(material.id);
     ref.invalidate(materialDetailProvider(material.id));
     ref.invalidate(examCountdownsProvider);
+    ref.invalidate(allExamReadinessProvider);
+    ref.invalidate(examReadinessProvider(material.id));
   }
 }
 
@@ -783,6 +786,41 @@ class _StudyTool extends StatelessWidget {
   }
 }
 
+/// Readiness only appears once an exam date exists — without one there is no
+/// deadline to be ready *for*, and the number would just be mastery again.
+class _ExamReadinessSection extends ConsumerWidget {
+  final MaterialModel material;
+  const _ExamReadinessSection({required this.material});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(examReadinessProvider(material.id));
+    final readiness = async.valueOrNull;
+    if (readiness == null) {
+      return const SizedBox(
+        height: 90,
+        child: Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final examDay = DateTime(material.examDate!.year, material.examDate!.month,
+        material.examDate!.day);
+
+    return ExamReadinessCard(
+      readiness: readiness,
+      daysLeft: examDay.difference(today).inDays,
+    );
+  }
+}
+
 class _MasteryCard extends StatelessWidget {
   final AsyncValue<int> masteryAsync;
   const _MasteryCard({required this.masteryAsync});
@@ -822,8 +860,8 @@ class _MasteryCard extends StatelessWidget {
               else
                 Text(
                   pct > 0 ? '$pct%' : 'Not started',
-                  style: AppTextStyles.labelLarge
-                      .copyWith(color: pct > 0 ? _color(pct) : AppColors.textMuted),
+                  style: AppTextStyles.labelLarge.copyWith(
+                      color: pct > 0 ? _color(pct) : AppColors.textMuted),
                 ),
             ],
           ),

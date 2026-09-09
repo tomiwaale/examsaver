@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,9 +5,12 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
+import '../../profile/widgets/profile_ui.dart';
 import '../providers/social_provider.dart';
 import '../providers/user_profile_provider.dart';
 import '../../challenge/widgets/challenge_entry_sheet.dart';
+import '../../messages/providers/messages_provider.dart';
+import '../../messages/utils/open_chat.dart';
 
 class UserProfileScreen extends ConsumerWidget {
   final String userId;
@@ -19,29 +21,54 @@ class UserProfileScreen extends ConsumerWidget {
     final profileAsync = ref.watch(userProfileDataProvider(userId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: profileAsync.maybeWhen(
-          data: (p) => Text(p?.displayName ?? ''),
-          orElse: () => const SizedBox.shrink(),
-        ),
-        actions: [
-          IconButton(
-              icon: const Icon(Icons.more_vert_rounded), onPressed: () {}),
-        ],
-      ),
+      backgroundColor: AppColors.background,
       body: profileAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
+        loading: () => const _CenteredOnGradient(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+        error: (e, _) => _CenteredOnGradient(
           child: Text('Could not load profile.',
-              style: AppTextStyles.bodyMedium
-                  .copyWith(color: AppColors.textSecondary)),
+              style: AppTextStyles.bodyMedium.copyWith(color: Colors.white)),
         ),
         data: (profile) {
           if (profile == null) {
-            return const Center(child: Text('User not found.'));
+            return _CenteredOnGradient(
+              child: Text('User not found.',
+                  style:
+                      AppTextStyles.bodyMedium.copyWith(color: Colors.white)),
+            );
           }
           return _ProfileBody(profile: profile, userId: userId);
         },
+      ),
+    );
+  }
+}
+
+/// Loading and error states keep the gradient behind them so the screen does
+/// not flash white before the hero arrives.
+class _CenteredOnGradient extends StatelessWidget {
+  final Widget child;
+  const _CenteredOnGradient({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
+      child: SafeArea(
+        child: Stack(
+          children: [
+            Positioned(
+              top: 4,
+              left: 12,
+              child: HeroIconButton(
+                icon: Icons.arrow_back_rounded,
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+            Center(child: child),
+          ],
+        ),
       ),
     );
   }
@@ -147,6 +174,8 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
       }
       // Invalidate so counts refresh on next visit
       ref.invalidate(userProfileDataProvider(widget.userId));
+      // Following back can unlock messaging.
+      ref.invalidate(canMessageProvider(widget.userId));
       if (mounted) setState(() => _isFollowing = !_isFollowing);
     } finally {
       if (mounted) setState(() => _inProgress = false);
@@ -156,97 +185,71 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
   @override
   Widget build(BuildContext context) {
     final p = widget.profile;
+    final canMessage =
+        ref.watch(canMessageProvider(widget.userId)).valueOrNull == true;
+
+    final school = [
+      if (p.courseOfStudy != null) p.courseOfStudy!,
+      if (p.school != null) p.school!,
+    ].join(' · ');
 
     return SingleChildScrollView(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Header ──────────────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.all(24),
-            color: AppColors.surface,
-            child: Column(
+          ProfileHero(
+            name: p.displayName,
+            avatarUrl: p.avatarUrl,
+            subtitle: school.isEmpty ? null : school,
+            bio: p.bio,
+            leading: HeroIconButton(
+              icon: Icons.arrow_back_rounded,
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+            stats: [
+              ProfileStat(
+                  value: '${p.followerCount}',
+                  label: 'Followers',
+                  icon: Icons.group_rounded),
+              ProfileStat(
+                  value: '${p.followingCount}',
+                  label: 'Following',
+                  icon: Icons.person_add_alt_1_rounded),
+              ProfileStat(
+                  value: '${p.streak}',
+                  label: 'Day streak',
+                  icon: Icons.local_fire_department_rounded),
+              ProfileStat(
+                  value: p.xpFormatted,
+                  label: 'XP',
+                  icon: Icons.emoji_events_rounded),
+            ],
+            footer: Column(
               children: [
-                CircleAvatar(
-                  radius: 44,
-                  backgroundColor:
-                      AppColors.primaryLight.withValues(alpha: 0.2),
-                  backgroundImage: p.avatarUrl != null
-                      ? CachedNetworkImageProvider(p.avatarUrl!)
-                      : null,
-                  child: p.avatarUrl == null
-                      ? Text(
-                          p.displayName[0].toUpperCase(),
-                          style: AppTextStyles.displayMedium
-                              .copyWith(color: AppColors.primary),
-                        )
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                Text(p.displayName, style: AppTextStyles.headingMedium),
-                if (p.bio != null && p.bio!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    p.bio!,
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.bodySmall
-                        .copyWith(color: AppColors.textSecondary),
-                  ),
-                ],
-                if (p.school != null || p.courseOfStudy != null) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.school_rounded,
-                          size: 13, color: AppColors.textMuted),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          [
-                            if (p.courseOfStudy != null) p.courseOfStudy!,
-                            if (p.school != null) p.school!,
-                          ].join(' · '),
-                          style: AppTextStyles.caption
-                              .copyWith(color: AppColors.textMuted),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 16),
-
-                // Stats
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _StatItem(value: '${p.followingCount}', label: 'Following'),
-                    _StatItem(value: '${p.followerCount}', label: 'Followers'),
-                    _StatItem(value: '${p.streak}', label: 'Day Streak'),
-                    _StatItem(value: p.xpFormatted, label: 'XP'),
-                  ],
-                ),
-                const SizedBox(height: 20),
-
-                // Follow / Challenge buttons
                 Row(
                   children: [
+                    // Following is the done state, so it steps back to the
+                    // translucent treatment and lets Follow own the accent.
                     Expanded(
-                      child: ExamSaverButton(
-                        label: _isFollowing ? 'Following' : 'Follow',
-                        variant: _isFollowing
-                            ? ExamSaverButtonVariant.ghost
-                            : ExamSaverButtonVariant.primary,
-                        loading: _inProgress,
-                        onTap: _inProgress ? null : _toggleFollow,
-                      ),
+                      child: _isFollowing
+                          ? _HeroActionButton(
+                              label: 'Following',
+                              icon: Icons.check_rounded,
+                              loading: _inProgress,
+                              onTap: _inProgress ? null : _toggleFollow,
+                            )
+                          : ExamSaverButton(
+                              label: 'Follow',
+                              variant: ExamSaverButtonVariant.accent,
+                              icon: Icons.person_add_alt_1_rounded,
+                              loading: _inProgress,
+                              onTap: _inProgress ? null : _toggleFollow,
+                            ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: ExamSaverButton(
+                      child: _HeroActionButton(
                         label: 'Challenge',
-                        variant: ExamSaverButtonVariant.outline,
                         icon: Icons.sports_esports_rounded,
                         onTap: () => _showChallengeModeSheet(
                           context,
@@ -257,29 +260,38 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                     ),
                   ],
                 ),
+                // Messaging is mutual-follow only, so this appears once they
+                // follow back.
+                if (canMessage) ...[
+                  const SizedBox(height: 10),
+                  _HeroActionButton(
+                    label: 'Message',
+                    icon: Icons.chat_bubble_outline_rounded,
+                    onTap: () => openChatWithUser(
+                      context,
+                      ref,
+                      widget.userId,
+                      title: p.displayName,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-
-          const SizedBox(height: 20),
-
-          // ── Recent Activity ──────────────────────────────────────────────
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Recent Activity',
-                    style: AppTextStyles.headingSmall),
-                const SizedBox(height: 12),
-                _ActivitySection(userId: widget.userId),
-              ],
-            ),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+            child: _ActivitySection(
+                userId: widget.userId, firstName: _firstName(p.displayName)),
           ),
-          const SizedBox(height: 80),
         ],
       ),
     );
+  }
+
+  static String _firstName(String displayName) {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) return 'They';
+    return trimmed.split(RegExp(r'\s+')).first;
   }
 }
 
@@ -287,46 +299,82 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
 
 class _ActivitySection extends ConsumerWidget {
   final String userId;
-  const _ActivitySection({required this.userId});
+  final String firstName;
+  const _ActivitySection({required this.userId, required this.firstName});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activityAsync = ref.watch(userActivityProvider(userId));
 
-    return activityAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, __) => const SizedBox.shrink(),
-      data: (items) {
-        if (items.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('No recent activity.',
-                style: TextStyle(color: AppColors.textSecondary)),
+    return ProfileCard(
+      title: 'Recent activity',
+      child: activityAsync.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.symmetric(vertical: 20),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+        error: (_, __) => Text(
+          'Could not load activity.',
+          style:
+              AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
+        ),
+        data: (items) {
+          if (items.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text('No recent activity.',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.textSecondary)),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < items.length; i++)
+                _ActivityRow(item: items[i], isLast: i == items.length - 1),
+              const SizedBox(height: 6),
+              // Says out loud what the missing titles mean, so the sparse rows
+              // read as a deliberate boundary rather than a broken feed.
+              Row(
+                children: [
+                  const Icon(Icons.lock_outline_rounded,
+                      size: 12, color: AppColors.textMuted),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      "What $firstName studies stays private — you only see "
+                      'that they showed up.',
+                      style: AppTextStyles.caption,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           );
-        }
-        return Column(
-          children: items.map((item) => _ActivityRow(item: item)).toList(),
-        );
-      },
+        },
+      ),
     );
   }
 }
 
 class _ActivityRow extends StatelessWidget {
   final UserActivityItem item;
-  const _ActivityRow({required this.item});
+  final bool isLast;
+  const _ActivityRow({required this.item, required this.isLast});
 
+  /// Every label is deliberately generic: the activity row knows which material
+  /// or study set it came from, and that never reaches another user's screen.
   static _ActivityMeta _meta(String type) {
     switch (type) {
       case 'flashcard_completed':
         return const _ActivityMeta(Icons.style_rounded, AppColors.primary,
-            'Completed a flashcard set');
+            'Reviewed a flashcard set');
       case 'quiz_completed':
         return const _ActivityMeta(
             Icons.quiz_rounded, AppColors.info, 'Completed an MCQ quiz');
       case 'material_uploaded':
-        return const _ActivityMeta(Icons.upload_file_rounded, AppColors.success,
-            'Added a new material');
+        return const _ActivityMeta(
+            Icons.upload_file_rounded, AppColors.success, 'Added a material');
       case 'streak_milestone':
         return const _ActivityMeta(Icons.local_fire_department_rounded,
             AppColors.streakFire, 'Hit a streak milestone');
@@ -339,31 +387,28 @@ class _ActivityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = _meta(item.type);
-    final title = (item.metadata['title'] as String?)?.isNotEmpty == true
-        ? item.metadata['title'] as String
-        : m.label;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: isLast ? 4 : 12),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: m.color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(m.icon, color: m.color, size: 18),
+            child: Icon(m.icon, color: m.color, size: 17),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(title,
-                style: AppTextStyles.bodySmall
+            child: Text(m.label,
+                style: AppTextStyles.bodyMedium
                     .copyWith(color: AppColors.textPrimary)),
           ),
           Text(
-            timeago.format(item.createdAt),
+            timeago.format(item.createdAt, locale: 'en_short'),
             style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
           ),
         ],
@@ -379,23 +424,64 @@ class _ActivityMeta {
   const _ActivityMeta(this.icon, this.color, this.label);
 }
 
-// ── Stat item ─────────────────────────────────────────────────────────────────
+// ── Hero action button ────────────────────────────────────────────────────────
 
-class _StatItem extends StatelessWidget {
-  final String value;
+/// Translucent button sized to match [ExamSaverButton], for use on the hero's
+/// gradient where the light-grey ghost variant would read as a second CTA.
+class _HeroActionButton extends StatelessWidget {
   final String label;
-  const _StatItem({required this.value, required this.label});
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool loading;
+
+  const _HeroActionButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.loading = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(value,
-            style:
-                AppTextStyles.headingSmall.copyWith(color: AppColors.primary)),
-        const SizedBox(height: 2),
-        Text(label, style: AppTextStyles.caption),
-      ],
+    return Material(
+      color: Colors.white.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: loading ? null : onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+          ),
+          child: Center(
+            child: loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.5, color: Colors.white),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.buttonText
+                              .copyWith(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
     );
   }
 }

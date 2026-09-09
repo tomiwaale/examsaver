@@ -5,6 +5,7 @@ import 'dart:io'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../materials/utils/link_kind.dart';
 import '../providers/subscription_provider.dart';
 import '../screens/paywall_screen.dart';
 
@@ -151,6 +152,23 @@ class UpgradeGuard {
     return ref.read(planLimitsProvider).canUsmleMode;
   }
 
+  /// Gate YouTube links — called before submitting an Add-a-Link URL.
+  ///
+  /// Non-YouTube links (webpages, Google Docs/Slides, direct audio/video) are
+  /// free, so this only gates when [url] actually points at YouTube.
+  static Future<bool> checkYoutubeImport(
+    BuildContext context,
+    WidgetRef ref,
+    String url,
+  ) async {
+    if (!isYoutubeUrl(url)) return true;
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
+    if (ref.read(planLimitsProvider).canYoutubeImport) return true;
+    await _showPaywall(context, ref, UpgradeReason.youtubeLocked);
+    return ref.read(planLimitsProvider).canYoutubeImport;
+  }
+
   /// Gate export — called when user taps export PDF/CSV.
   static Future<bool> checkExport(
     BuildContext context,
@@ -224,6 +242,7 @@ class UpgradeGuard {
         'topic_quiz_limit' => UpgradeReason.topicQuizLimit,
         'difficulty_locked' => UpgradeReason.difficultyLocked,
         'usmle_locked' => UpgradeReason.usmleMode,
+        'youtube_locked' => UpgradeReason.youtubeLocked,
         'export_locked' => UpgradeReason.exportLocked,
         'share_locked' => UpgradeReason.shareLocked,
         'analytics_locked' => UpgradeReason.analyticsLocked,

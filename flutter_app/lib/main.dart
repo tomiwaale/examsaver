@@ -17,6 +17,10 @@ import 'core/theme/app_theme.dart';
 import 'features/billing/providers/subscription_provider.dart';
 import 'features/challenge/providers/challenge_provider.dart';
 import 'features/challenge/providers/room_invites_provider.dart';
+import 'features/social/providers/social_provider.dart';
+import 'features/messages/providers/messages_provider.dart';
+import 'features/referrals/services/deep_link_service.dart';
+import 'features/referrals/services/pending_referral.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -66,6 +70,11 @@ Future<void> main() async {
   // ── Home screen widget bridge (no-op on web) ───────────────────────────────
   await HomeWidgetBridge.init();
 
+  // ── Referral code from a /join/:code invite ────────────────────────────────
+  // Restored before the first frame so a cold start from an invite link has
+  // the code ready when the register screen builds its field.
+  await PendingReferral.restore();
+
   runApp(
     const ProviderScope(
       child: ExamSaverApp(),
@@ -82,6 +91,8 @@ class ExamSaverApp extends ConsumerWidget {
     ref.watch(challengeInviteSyncProvider);
     ref.watch(challengeOutcomeSyncProvider);
     ref.watch(roomInviteSyncProvider);
+    ref.watch(followSyncProvider);
+    ref.watch(messageSyncProvider);
     NotificationService.bindRouteHandler((route) => router.go(route));
 
     return _AppWithLifecycle(router: router);
@@ -114,6 +125,9 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     // touches it until the subscription screen, so the plan appears unloaded
     // everywhere else until then.
     ref.read(subscriptionProvider);
+    // Referral invite links. Handled here rather than in build() so the
+    // cold-start link is consumed exactly once.
+    DeepLinkService.init((route) => widget.router.go(route));
   }
 
   @override

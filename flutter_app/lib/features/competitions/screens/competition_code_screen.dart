@@ -84,9 +84,13 @@ class CompetitionCodeScreen extends ConsumerWidget {
           );
         }
 
-        // Found — redirect immediately to the detail screen.
+        // Found — redirect to the detail screen, carrying the code: an
+        // invite-only competition is invisible until you've joined, and the
+        // code is both what makes it readable and what the join checks.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          context.pushReplacement('/competitions/${competition.id}');
+          context.pushReplacement(
+            '/competitions/${competition.id}?code=${Uri.encodeComponent(code)}',
+          );
         });
 
         return const Scaffold(

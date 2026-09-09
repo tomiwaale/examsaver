@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +17,7 @@ class SuggestedUser {
   final String? username;
   final int streak;
   final int xp;
+  final String? avatarUrl;
 
   const SuggestedUser({
     required this.id,
@@ -22,6 +25,7 @@ class SuggestedUser {
     this.username,
     required this.streak,
     required this.xp,
+    this.avatarUrl,
   });
 
   factory SuggestedUser.fromJson(Map<String, dynamic> j) => SuggestedUser(
@@ -30,6 +34,7 @@ class SuggestedUser {
         username: j['username'] as String?,
         streak: (j['streak'] as int?) ?? 0,
         xp: (j['xp'] as int?) ?? 0,
+        avatarUrl: j['avatar_url'] as String?,
       );
 }
 
@@ -180,7 +185,7 @@ final followingUsersProvider = FutureProvider<List<SuggestedUser>>((ref) async {
   if (me == null) return [];
   final response = await Supabase.instance.client
       .from('follows')
-      .select('following:following_id(id, display_name, username, streak, xp)')
+      .select('following:following_id(id, display_name, username, streak, xp, avatar_url)')
       .eq('follower_id', me.id);
   return (response as List)
       .map((e) =>
@@ -227,6 +232,7 @@ class LeaderboardEntry {
   final int streak;
   final int xp;
   final bool isMe;
+  final String? avatarUrl;
 
   const LeaderboardEntry({
     required this.id,
@@ -235,6 +241,7 @@ class LeaderboardEntry {
     required this.streak,
     required this.xp,
     required this.isMe,
+    this.avatarUrl,
   });
 }
 
@@ -256,7 +263,7 @@ final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
 
   final profilesResp = await Supabase.instance.client
       .from('profiles')
-      .select('id, display_name, username, streak, xp')
+      .select('id, display_name, username, streak, xp, avatar_url')
       .inFilter('id', ids)
       .order('xp', ascending: false);
 
@@ -269,6 +276,7 @@ final leaderboardProvider = FutureProvider<List<LeaderboardEntry>>((ref) async {
       streak: (m['streak'] as int?) ?? 0,
       xp: (m['xp'] as int?) ?? 0,
       isMe: m['id'] == me.id,
+      avatarUrl: m['avatar_url'] as String?,
     );
   }).toList();
 });
@@ -381,6 +389,143 @@ Future<void> unfollowUser(String targetId, WidgetRef ref) async {
   }
 }
 
-/// Set to a tab index (0-3) before navigating to social screen to auto-jump
-/// to that tab. The SocialScreen resets it to null after consuming.
+/// Tab positions inside the social screen, for use with
+/// [socialOpenTabProvider].
+class SocialTabs {
+  SocialTabs._();
+
+  static const int friends = 0;
+  static const int discover = 1;
+  static const int inbox = 2;
+  static const int compete = 3;
+}
+
+/// Set to a [SocialTabs] index before navigating to the social screen to
+/// auto-jump to that tab. The SocialScreen resets it to null after consuming.
 final socialOpenTabProvider = StateProvider<int?>((ref) => null);
+
+/// "1 day streak" / "4 day streak" — pluralised so rows don't read "1 days".
+String formatStreak(int days) =>
+    '$days day${days == 1 ? '' : 's'} streak';
+
+// ── New followers ────────────────────────────────────────────────────────────
+
+/// Someone who followed the current user, for the "New followers" section of
+/// the inbox. [seen] is false until the inbox has been opened.
+class FollowerNotification {
+  final String userId;
+  final String displayName;
+  final String? username;
+  final String? avatarUrl;
+  final DateTime createdAt;
+  final bool seen;
+
+  const FollowerNotification({
+    required this.userId,
+    required this.displayName,
+    this.username,
+    this.avatarUrl,
+    required this.createdAt,
+    required this.seen,
+  });
+
+  String get handle => username != null ? '@$username' : displayName;
+}
+
+/// People who followed the current user, newest first.
+final newFollowersProvider =
+    FutureProvider<List<FollowerNotification>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final rows = await Supabase.instance.client
+      .from('follows')
+      .select(
+          'created_at, seen_at, follower:follower_id(id, display_name, username, avatar_url)')
+      .eq('following_id', me.id)
+      .order('created_at', ascending: false)
+      .limit(50);
+
+  return (rows as List).map((e) {
+    final m = Map<String, dynamic>.from(e as Map);
+    final f = Map<String, dynamic>.from(m['follower'] as Map);
+    return FollowerNotification(
+      userId: f['id'] as String,
+      displayName: (f['display_name'] as String?) ?? 'Someone',
+      username: f['username'] as String?,
+      avatarUrl: f['avatar_url'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+      seen: m['seen_at'] != null,
+    );
+  }).toList();
+});
+
+/// Followers the user hasn't acknowledged yet — feeds the Inbox badge.
+final unseenFollowerCountProvider = FutureProvider<int>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return 0;
+
+  final rows = await Supabase.instance.client
+      .from('follows')
+      .select('follower_id')
+      .eq('following_id', me.id)
+      .isFilter('seen_at', null);
+  return (rows as List).length;
+});
+
+/// Marks every pending "new follower" as seen. Called when the inbox opens —
+/// the cards stay visible, they just stop counting toward the badge.
+Future<void> markFollowersSeen(WidgetRef ref) async {
+  final me = ref.read(currentUserProvider);
+  if (me == null) return;
+  try {
+    await Supabase.instance.client
+        .from('follows')
+        .update({'seen_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('following_id', me.id)
+        .isFilter('seen_at', null);
+    ref.invalidate(unseenFollowerCountProvider);
+  } catch (_) {
+    // Non-critical: the badge will clear on the next successful attempt.
+  }
+}
+
+/// Live "someone followed you" updates, so the inbox badge moves while the app
+/// is open rather than only on the next cold start.
+final followSyncProvider = Provider<void>((ref) {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return;
+
+  final channel = Supabase.instance.client
+      .channel('follows:${me.id}')
+    ..onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'follows',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'following_id',
+        value: me.id,
+      ),
+      callback: (_) {
+        ref.invalidate(newFollowersProvider);
+        ref.invalidate(unseenFollowerCountProvider);
+        ref.invalidate(followerIdsProvider);
+      },
+    )
+    ..subscribe();
+
+  ref.onDispose(() => unawaited(channel.unsubscribe()));
+});
+
+/// IDs of everyone who follows the current user. Combined with
+/// [followingIdsProvider] this identifies mutuals, who can be messaged.
+final followerIdsProvider = FutureProvider<Set<String>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return {};
+  final rows = await Supabase.instance.client
+      .from('follows')
+      .select('follower_id')
+      .eq('following_id', me.id);
+  return {for (final e in rows as List) e['follower_id'] as String};
+});

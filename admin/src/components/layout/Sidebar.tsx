@@ -17,7 +17,9 @@ import {
   Tag,
   Mail,
   Sparkles,
+  Gift,
   MessageSquare,
+  Trophy,
 } from "lucide-react";
 import { AppIcon } from "@/components/AppIcon";
 import { createClient } from "@/lib/supabase/client";
@@ -31,6 +33,8 @@ const navItems = [
   { label: "Analytics",      href: "/dashboard/analytics",        icon: BarChart3 },
   { label: "Generation",     href: "/dashboard/generation",       icon: Sparkles },
   { label: "Engagement",     href: "/dashboard/engagement",       icon: Activity },
+  { label: "Campaign",       href: "/dashboard/campaign",         icon: Trophy },
+  { label: "Referrals",      href: "/dashboard/referrals",        icon: Gift },
   { label: "Feedback",       href: "/dashboard/feedback",         icon: MessageSquare },
   { label: "AI Logs",        href: "/dashboard/ai-logs",          icon: Zap },
   { label: "Notifications",  href: "/dashboard/notifications",    icon: BellRing },

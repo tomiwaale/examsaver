@@ -55,26 +55,85 @@ def is_period_expired(
     return end < ref
 
 
+# Tier unlocked by referral bonus days (migration 091). Bonus time is stored in
+# referral_accounts.bonus_pro_until, deliberately NOT in current_period_end —
+# the Flutterwave renewal webhook overwrites that column on every charge and
+# would erase the bonus.
+BONUS_PLAN = "premium"
+
+
+def is_bonus_active(
+    bonus_pro_until: Optional[str],
+    *,
+    now: Optional[datetime] = None,
+) -> bool:
+    """True while the user has referral bonus days left to burn."""
+    if not bonus_pro_until:
+        return False
+    try:
+        until = datetime.fromisoformat(bonus_pro_until.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        # Unparseable timestamp — fail closed. Unlike is_period_expired, which
+        # fails open to avoid revoking access someone paid for, a bad value
+        # here would hand out paid access nobody paid for.
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > (now or datetime.now(timezone.utc))
+
+
 def effective_plan(
     plan: str,
     plan_status: str,
     current_period_end: Optional[str],
     *,
+    bonus_pro_until: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> tuple[str, str]:
     """
-    Collapse a lapsed paid plan to free at read time.
+    Collapse a lapsed paid plan to free at read time, then layer referral days
+    on top.
 
     The hourly expire_lapsed_subscriptions() cron writes the same downgrade to
     the DB, but this guard makes enforcement correct the moment the grace window
     passes — closing the gap where a missed or late webhook would otherwise keep
-    paid access alive. Returns (effective_plan, effective_status).
+    paid access alive.
+
+    Referral bonus days (091) are a fallback, never an override: a live paid
+    plan always wins, so a subscriber is never silently moved onto the bonus
+    tier. The bonus only speaks when there is no valid paid period — which is
+    also why grant_bonus_pro_days() stacks days from current_period_end
+    onwards, so a subscriber's days aren't burning while they're already paid.
+
+    Returns (effective_plan, effective_status).
     """
+    if plan != "free" and not is_period_expired(current_period_end, now=now):
+        return plan, plan_status
+    if is_bonus_active(bonus_pro_until, now=now):
+        return BONUS_PLAN, "active"
     if plan == "free":
         return plan, plan_status
-    if is_period_expired(current_period_end, now=now):
-        return "free", "expired"
-    return plan, plan_status
+    return "free", "expired"
+
+
+async def fetch_bonus_pro_until(user_id: str, sb: AClient) -> Optional[str]:
+    """
+    Read the user's referral bonus expiry, or None.
+
+    Swallows every error on purpose: this runs on the quota path, and the
+    Railway backend can deploy before migration 091 lands. A missing table must
+    degrade to "no bonus", never take down uploads and generation — the same
+    reasoning as the select("*") note in fetch_usage below.
+    """
+    try:
+        res = await sb.table("referral_accounts") \
+            .select("bonus_pro_until") \
+            .eq("user_id", user_id) \
+            .maybe_single() \
+            .execute()
+        return (getattr(res, "data", None) or {}).get("bonus_pro_until")
+    except Exception:
+        return None
 
 # ─────────────────────────────────────────────
 # Types
@@ -90,6 +149,7 @@ UpgradeReason = Literal[
     "topic_quiz_limit",
     "difficulty_locked",
     "usmle_locked",
+    "youtube_locked",
     "export_locked",
     "share_locked",
     "analytics_locked",
@@ -111,6 +171,7 @@ class PlanLimits:
     topic_quizzes_per_month: int
     can_set_difficulty: bool
     can_usmle_mode: bool
+    can_youtube_import: bool
     can_export: bool
     can_send_shared_sets: bool
     streak_freezes_per_month: int
@@ -135,6 +196,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "topic_quizzes_per_month": -1,
             "can_set_difficulty": True,
             "can_usmle_mode": True,
+            "can_youtube_import": True,
             "can_export": True,
             "can_send_shared_sets": True,
             "streak_freezes_per_month": 5,
@@ -153,6 +215,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "topic_quizzes_per_month": 30,
             "can_set_difficulty": True,
             "can_usmle_mode": False,
+            "can_youtube_import": True,
             "can_export": True,
             "can_send_shared_sets": True,
             "streak_freezes_per_month": 2,
@@ -170,6 +233,7 @@ def _default_plan_row(plan_id: str) -> dict:
         "topic_quizzes_per_month": 5,
         "can_set_difficulty": False,
         "can_usmle_mode": False,
+        "can_youtube_import": False,
         "can_export": False,
         "can_send_shared_sets": False,
         "streak_freezes_per_month": 0,
@@ -235,18 +299,25 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
             .maybe_single() \
             .execute()
 
-    profile_res = await fetch_profile()
+    # Both feed effective_plan(), so they have to resolve before the plan row
+    # can be fetched — hence a separate gather from the one below.
+    profile_res, bonus_until = await asyncio.gather(
+        fetch_profile(),
+        fetch_bonus_pro_until(user_id, sb),
+    )
     profile = profile_res.data
 
     if not profile:
         # New user — default to free
         profile = {"plan": "free", "plan_status": "active"}
 
-    # Treat a lapsed paid plan as free immediately, before enforcing any quota.
+    # Treat a lapsed paid plan as free immediately, before enforcing any quota,
+    # then let any referral bonus days (091) stand in for a paid plan.
     plan_id, plan_status = effective_plan(
         profile.get("plan", "free"),
         profile.get("plan_status", "active"),
         profile.get("current_period_end"),
+        bonus_pro_until=bonus_until,
     )
 
     # Fetch plan details and usage in parallel
@@ -275,6 +346,12 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         ),
         can_set_difficulty=p["can_set_difficulty"],
         can_usmle_mode=p["can_usmle_mode"],
+        # .get(): same pre-migration guard as topic_quizzes_per_month above —
+        # the backend can deploy before migration 084 lands.
+        can_youtube_import=p.get(
+            "can_youtube_import",
+            _default_plan_row(plan_id)["can_youtube_import"],
+        ),
         can_export=p["can_export"],
         can_send_shared_sets=p["can_send_shared_sets"],
         streak_freezes_per_month=p["streak_freezes_per_month"],
@@ -387,6 +464,22 @@ def enforce_usmle_mode(limits: PlanLimits) -> None:
             "USMLE clinical case questions are a Premium feature. "
             "Turn your lecture notes into board-style questions.",
             required_plan="premium",
+        )
+
+
+def enforce_youtube_import(limits: PlanLimits) -> None:
+    """Gate materials created from a YouTube link.
+
+    Transcribing a video is the most expensive import we run, so questions and
+    summaries from YouTube are paid-only. Other link kinds (webpage, Google
+    Docs/Slides, direct audio/video) stay open on Free.
+    """
+    if not limits.can_youtube_import:
+        raise _upgrade_error(
+            "youtube_locked",
+            "Turning YouTube videos into questions and summaries is available "
+            "on Standard and Premium plans.",
+            required_plan="standard",
         )
 
 

@@ -22,6 +22,10 @@ class FlashcardReviewRequest(BaseModel):
     card_id: str
     card_index: Optional[int] = Field(default=None, ge=0)
     rating: Literal["again", "hard", "good", "easy"]
+    # The device's local calendar date (YYYY-MM-DD). Streak days are local
+    # days, not UTC ones; update_streak() falls back to CURRENT_DATE and
+    # clamps anything more than a day off the server date.
+    local_date: Optional[str] = None
 
 
 class FlashcardReviewResponse(BaseModel):
@@ -88,7 +92,10 @@ async def review_flashcard(
         on_conflict="user_id,study_set_id,card_id",
     ).execute()
     await sb.table("card_review_events").insert(state_payload).execute()
-    await sb.rpc("update_streak", {"p_user_id": current_user.id}).execute()
+    await sb.rpc(
+        "update_streak",
+        {"p_user_id": current_user.id, "p_today": req.local_date},
+    ).execute()
     await sb.rpc("award_xp", {"p_user_id": current_user.id, "p_amount": 1}).execute()
     await sb.rpc("log_activity", {
         "p_user_id": current_user.id,

@@ -9,6 +9,7 @@ class PlanLimits {
   final int chatMessagesPerDay; // -1 = unlimited
   final bool canSetDifficulty;
   final bool canUsmleMode;
+  final bool canYoutubeImport;
   final bool canExport;
   final bool canSendSharedSets;
   final int streakFreezesPerMonth; // -1 = unlimited
@@ -25,6 +26,7 @@ class PlanLimits {
     required this.chatMessagesPerDay,
     required this.canSetDifficulty,
     required this.canUsmleMode,
+    required this.canYoutubeImport,
     required this.canExport,
     required this.canSendSharedSets,
     required this.streakFreezesPerMonth,
@@ -42,6 +44,8 @@ class PlanLimits {
         chatMessagesPerDay: j['chat_messages_per_day'] as int,
         canSetDifficulty: j['can_set_difficulty'] as bool,
         canUsmleMode: j['can_usmle_mode'] as bool,
+        // Nullable: a backend deployed before migration 084 omits this key.
+        canYoutubeImport: j['can_youtube_import'] as bool? ?? false,
         canExport: j['can_export'] as bool,
         canSendSharedSets: j['can_send_shared_sets'] as bool,
         streakFreezesPerMonth: j['streak_freezes_per_month'] as int,
@@ -59,6 +63,7 @@ class PlanLimits {
     chatMessagesPerDay: 3,
     canSetDifficulty: false,
     canUsmleMode: false,
+    canYoutubeImport: false,
     canExport: false,
     canSendSharedSets: false,
     streakFreezesPerMonth: 0,
@@ -115,6 +120,12 @@ class SubscriptionState {
   final String? billingProvider;
   final DateTime? currentPeriodEnd;
   final DateTime? trialEndsAt;
+  // When referral bonus days run out (migration 091), or null if none were
+  // ever earned. Separate from currentPeriodEnd: the renewal webhook rewrites
+  // that column on every charge and would wipe the bonus.
+  final DateTime? bonusProUntil;
+  // Why the user is on [plan]: 'paid' | 'referral_bonus' | 'none'.
+  final String planSource;
   final PlanLimits limits;
   final UsageStats usage;
   final bool isLoading;
@@ -128,6 +139,8 @@ class SubscriptionState {
     this.billingProvider,
     this.currentPeriodEnd,
     this.trialEndsAt,
+    this.bonusProUntil,
+    this.planSource = 'none',
     this.limits = PlanLimits.free,
     this.usage = const UsageStats(),
     this.isLoading = false,
@@ -137,6 +150,11 @@ class SubscriptionState {
   bool get isPaid => plan != PlanTier.free;
   bool get isPremium => plan == PlanTier.premium;
   bool get isStandard => plan == PlanTier.standard;
+
+  /// True when the user's access comes from referral days rather than money.
+  /// The paywall shows these users what they have instead of an upgrade CTA —
+  /// there is nothing for them to buy right now.
+  bool get isOnReferralBonus => planSource == 'referral_bonus';
 
   bool get isGooglePlayManaged => billingProvider == 'google_play';
   bool get isFlutterwaveManaged => billingProvider == 'flutterwave';
@@ -167,6 +185,8 @@ class SubscriptionState {
     String? billingProvider,
     DateTime? currentPeriodEnd,
     DateTime? trialEndsAt,
+    DateTime? bonusProUntil,
+    String? planSource,
     PlanLimits? limits,
     UsageStats? usage,
     bool? isLoading,
@@ -180,6 +200,8 @@ class SubscriptionState {
         billingProvider: billingProvider ?? this.billingProvider,
         currentPeriodEnd: currentPeriodEnd ?? this.currentPeriodEnd,
         trialEndsAt: trialEndsAt ?? this.trialEndsAt,
+        bonusProUntil: bonusProUntil ?? this.bonusProUntil,
+        planSource: planSource ?? this.planSource,
         limits: limits ?? this.limits,
         usage: usage ?? this.usage,
         isLoading: isLoading ?? this.isLoading,

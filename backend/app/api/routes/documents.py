@@ -23,7 +23,7 @@ from app.core.config import settings
 from app.services.document_processor.extractor import extract_text
 from app.services.document_processor.chunker import chunk_text
 from app.services.document_processor.embedder import embed_chunks
-from app.services.document_processor.url_extractor import extract_from_url
+from app.services.document_processor.url_extractor import classify_url, extract_from_url
 from app.services.notification_service import (
     notify_material_failed,
     notify_material_ready,
@@ -32,6 +32,7 @@ from app.services.plan_enforcement import (
     get_plan_limits,
     enforce_file_size,
     enforce_upload_quota,
+    enforce_youtube_import,
 )
 
 router = APIRouter()
@@ -84,6 +85,7 @@ async def upload_document(
 
     # Increment upload count (fire-and-forget — non-blocking)
     background_tasks.add_task(_increment_upload_count, current_user.id, sb)
+    background_tasks.add_task(_qualify_referral, current_user.id, sb)
 
     # Process in background
     background_tasks.add_task(
@@ -116,10 +118,15 @@ async def upload_document_from_url(
     There's nothing to size upfront, so this only enforces the upload-count
     quota, not enforce_file_size(); everything else (chunk/embed/status
     machine) is identical to a file upload once extraction hands back text.
+
+    YouTube is the one link kind that is paid-only — gate it before the
+    material row exists, so a free user never sees a stuck "processing" card.
     """
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
     limits = await get_plan_limits(current_user.id, sb)
+    if classify_url(req.url) == "youtube":
+        enforce_youtube_import(limits)
     enforce_upload_quota(limits)
 
     material_id = str(uuid.uuid4())
@@ -133,6 +140,7 @@ async def upload_document_from_url(
     }).execute()
 
     background_tasks.add_task(_increment_upload_count, current_user.id, sb)
+    background_tasks.add_task(_qualify_referral, current_user.id, sb)
     background_tasks.add_task(
         _process_url_document,
         url=req.url,
@@ -187,6 +195,22 @@ async def _increment_upload_count(user_id: str, sb) -> None:
         await sb.rpc("increment_upload_count", {"p_user_id": user_id}).execute()
     except Exception:
         pass  # Never block an upload over a counter failure
+
+
+async def _qualify_referral(user_id: str, sb) -> None:
+    """
+    A first upload is what turns a referral into a paid reward (migration 091):
+    signup alone is farmable with throwaway accounts, real work is not.
+
+    Safe to call on every upload — qualify_referral() is idempotent and exits on
+    an indexed miss for users who were never referred. Failures are swallowed
+    for the same reason as the upload counter above: a referral bug must never
+    cost someone their document.
+    """
+    try:
+        await sb.rpc("qualify_referral", {"p_referee": user_id}).execute()
+    except Exception:
+        pass
 
 
 async def _process_document(

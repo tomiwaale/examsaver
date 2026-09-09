@@ -38,6 +38,21 @@
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.LAUNCH" />
             </intent-filter>
+            <!-- Referral invite links: https://examsaverapp.com/join/<CODE>.
+                 autoVerify makes Android check
+                 https://examsaverapp.com/.well-known/assetlinks.json at install
+                 time; until that file is published the link opens the browser
+                 (which still works — the site forwards to signup), so shipping
+                 this ahead of the hosting change is safe. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="examsaverapp.com"
+                    android:pathPrefix="/join" />
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

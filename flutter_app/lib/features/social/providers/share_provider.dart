@@ -99,7 +99,8 @@ final unreadShareCountProvider = FutureProvider<int>((ref) async {
 });
 
 final socialInboxBadgeCountProvider = Provider<int>((ref) {
-  return (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
+  return (ref.watch(unseenFollowerCountProvider).valueOrNull ?? 0) +
+      (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
       (ref.watch(unreadChallengeInviteCountProvider).valueOrNull ?? 0) +
       (ref.watch(unreadRoomInviteCountProvider).valueOrNull ?? 0) +
       // Rooms the user can still jump back into — surfaces a left-behind room

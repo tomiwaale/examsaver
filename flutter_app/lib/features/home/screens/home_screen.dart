@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
+import '../../exam/widgets/readiness_widgets.dart';
 import '../../challenge/providers/room_invites_provider.dart';
 import '../../challenge/widgets/active_room_card.dart';
 import '../../challenge/widgets/join_room_sheet.dart';
@@ -20,6 +21,8 @@ import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
 import '../../social/providers/social_provider.dart';
 import '../providers/home_provider.dart';
+import '../../materials/utils/material_visuals.dart';
+import '../../../shared/widgets/fade_slide_in.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -68,123 +71,61 @@ class HomeScreen extends ConsumerWidget {
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.asset(
-                            'assets/images/app-icon-1024.png',
-                            width: 32,
-                            height: 32,
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset(
+                              'assets/images/app-icon-1024.png',
+                              width: 32,
+                              height: 32,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'ExamSaver',
-                          style: AppTextStyles.headingSmall
-                              .copyWith(color: AppColors.primary),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.notifications_outlined,
-                        color: AppColors.textPrimary,
+                          const SizedBox(width: 8),
+                          Text(
+                            'ExamSaver',
+                            style: AppTextStyles.headingSmall
+                                .copyWith(color: AppColors.primary),
+                          ),
+                        ],
                       ),
-                      onPressed: () {
-                        ref.read(socialOpenTabProvider.notifier).state = 3;
-                        context.go(AppRoutes.social);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _HeroCard(
-                  firstName: firstName,
-                  stats: statsAsync.valueOrNull,
-                  greeting: _greeting(),
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'Today\'s Mission',
-                  style: AppTextStyles.headingMedium,
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: statsAsync.when(
-                  loading: () => const _MissionSkeletonCard(),
-                  error: (error, _) => _MissionErrorCard(
-                    message: error.toString(),
-                    onTap: () => ref.invalidate(homeStatsProvider),
-                  ),
-                  data: (stats) => _MissionCard(
-                    mission: stats.mission,
-                    streak: stats.streak,
-                    studiedToday: stats.studiedToday,
-                    onPrimaryTap: () => _openMission(context, stats.mission),
-                    onSecondaryTap:
-                        _secondaryAction(context, stats.mission.action),
-                  ),
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 16)),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: statsAsync.when(
-                  loading: () => const _StatsRowSkeleton(),
-                  error: (_, __) => const SizedBox.shrink(),
-                  data: (stats) => _MomentumRow(stats: stats),
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: ref.watch(nearestExamProvider).when(
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, __) => const SizedBox.shrink(),
-                  data: (exam) => exam == null
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.only(bottom: 28),
-                          child: _ExamCountdownCard(
-                            countdown: exam,
-                            onTap: () =>
-                                context.push('/materials/${exam.material.id}'),
-                          ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.notifications_outlined,
+                          color: AppColors.textPrimary,
                         ),
+                        onPressed: () {
+                          ref.read(socialOpenTabProvider.notifier).state = SocialTabs.inbox;
+                          context.go(AppRoutes.social);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (activeRooms.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _HeroCard(
+                    firstName: firstName,
+                    stats: statsAsync.valueOrNull,
+                    greeting: _greeting(),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
               const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20),
                   child: Text(
-                    'Continue where you left off',
+                    'Today\'s Mission',
                     style: AppTextStyles.headingMedium,
                   ),
                 ),
@@ -193,158 +134,241 @@ class HomeScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Column(
-                    children: [
-                      for (final room in activeRooms)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: ActiveRoomCard(room: room),
-                        ),
-                    ],
+                  child: statsAsync.when(
+                    loading: () => const _MissionSkeletonCard(),
+                    error: (error, _) => _MissionErrorCard(
+                      message: error.toString(),
+                      onTap: () => ref.invalidate(homeStatsProvider),
+                    ),
+                    data: (stats) => _MissionCard(
+                      mission: stats.mission,
+                      streak: stats.streak,
+                      studiedToday: stats.studiedToday,
+                      onPrimaryTap: () => _openMission(context, stats.mission),
+                      onSecondaryTap:
+                          _secondaryAction(context, stats.mission.action),
+                    ),
                   ),
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 18)),
-            ],
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _PlayLiveBanner(
-                  onTap: () => context.push(AppRoutes.roomSetup),
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Center(
-                child: TextButton.icon(
-                  onPressed: () => showJoinRoomSheet(context),
-                  icon: const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('Have a room code? Join a room'),
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            if (materialsAsync.hasValue && !hasUploaded) ...[
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _GetStartedCard(
-                    onTap: () => context.push('/materials/add'),
-                  ),
-                ),
-              ),
-              // Uploading is still the goal — it's what makes the app worth
-              // more than a chatbot — but a brand-new user often has no file
-              // to hand right now. This is the 15-second path to seeing the
-              // app work, and it ends by pointing back at uploading.
-              const SliverToBoxAdapter(child: _TopicFastPathCard()),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            ],
-            // Not an `else`: someone who has only ever typed topics still has
-            // materials worth showing here, and still needs the upload card
-            // above. Only a user with nothing at all sees neither.
-            //
-            // The `!hasValue` arm keeps this running while the fetch is in
-            // flight, which is what renders the loading skeleton below.
-            if (!materialsAsync.hasValue || materials.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Keep Going',
-                        style: AppTextStyles.headingMedium,
-                      ),
-                      TextButton(
-                        onPressed: () => context.go(AppRoutes.practice),
-                        child: const Text('Open Practice'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: materialsAsync.when(
-                    loading: () => const _SectionSkeleton(),
+                  child: statsAsync.when(
+                    loading: () => const _StatsRowSkeleton(),
                     error: (_, __) => const SizedBox.shrink(),
-                    data: (_) {
-                      if (readyMaterials.isEmpty) {
-                        return _EmptySection(
-                          message: 'Your materials are still processing',
-                          onTap: () => context.go(AppRoutes.materials),
-                        );
-                      }
+                    data: (stats) => _MomentumRow(stats: stats),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: ref.watch(examCountdownsProvider).when(
+                        loading: () => const SizedBox.shrink(),
+                        error: (_, __) => const SizedBox.shrink(),
+                        data: (exams) => exams.isEmpty
+                            // Without this the exam feature is invisible until a
+                            // date already exists — which needs the feature to be
+                            // discovered first. Gated on owning a material so a
+                            // brand-new account isn't nagged about exams it can't
+                            // attach to anything yet.
+                            ? ((materialsAsync.valueOrNull ?? const []).isEmpty
+                                ? const SizedBox.shrink()
+                                : Padding(
+                                    padding: const EdgeInsets.only(bottom: 28),
+                                    child: _SetExamDatePrompt(
+                                      onTap: () =>
+                                          context.push(AppRoutes.exams),
+                                    ),
+                                  ))
+                            : Padding(
+                                padding: const EdgeInsets.only(bottom: 28),
+                                child: _ExamCountdownCard(
+                                  countdown: exams.first,
+                                  // Only the nearest exam gets a card; the rest are
+                                  // one tap away rather than pushed off the fold.
+                                  otherExamCount: exams.length - 1,
+                                  onTap: () => context.push(AppRoutes.exams),
+                                ),
+                              ),
+                      ),
+                ),
+              ),
+              if (activeRooms.isNotEmpty) ...[
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      'Continue where you left off',
+                      style: AppTextStyles.headingMedium,
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      children: [
+                        for (final room in activeRooms)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ActiveRoomCard(room: room),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 18)),
+              ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _PlayLiveBanner(
+                    onTap: () => context.push(AppRoutes.roomSetup),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Center(
+                  child: TextButton.icon(
+                    onPressed: () => showJoinRoomSheet(context),
+                    icon: const Icon(Icons.login_rounded, size: 18),
+                    label: const Text('Have a room code? Join a room'),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              if (materialsAsync.hasValue && !hasUploaded) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _GetStartedCard(
+                      onTap: () => context.push('/materials/add'),
+                    ),
+                  ),
+                ),
+                // Uploading is still the goal — it's what makes the app worth
+                // more than a chatbot — but a brand-new user often has no file
+                // to hand right now. This is the 15-second path to seeing the
+                // app work, and it ends by pointing back at uploading.
+                const SliverToBoxAdapter(child: _TopicFastPathCard()),
+                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              ],
+              // Not an `else`: someone who has only ever typed topics still has
+              // materials worth showing here, and still needs the upload card
+              // above. Only a user with nothing at all sees neither.
+              //
+              // The `!hasValue` arm keeps this running while the fetch is in
+              // flight, which is what renders the loading skeleton below.
+              if (!materialsAsync.hasValue || materials.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Keep Going',
+                          style: AppTextStyles.headingMedium,
+                        ),
+                        TextButton(
+                          onPressed: () => context.go(AppRoutes.practice),
+                          child: const Text('Open Practice'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: materialsAsync.when(
+                      loading: () => const _SectionSkeleton(),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (_) {
+                        if (readyMaterials.isEmpty) {
+                          return _EmptySection(
+                            message: 'Your materials are still processing',
+                            onTap: () => context.go(AppRoutes.materials),
+                          );
+                        }
 
-                      return Column(
-                        children: [
-                          for (int i = 0;
-                              i < readyMaterials.take(2).length;
-                              i++) ...[
-                            if (i > 0) const SizedBox(height: 10),
-                            _ContinueCard(
-                              material: readyMaterials[i],
-                              onTap: () => context
-                                  .push('/materials/${readyMaterials[i].id}'),
-                            ),
+                        return Column(
+                          children: [
+                            for (int i = 0;
+                                i < readyMaterials.take(2).length;
+                                i++) ...[
+                              if (i > 0) const SizedBox(height: 10),
+                              _ContinueCard(
+                                material: readyMaterials[i],
+                                onTap: () => context
+                                    .push('/materials/${readyMaterials[i].id}'),
+                              ),
+                            ],
                           ],
-                        ],
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Recent Materials',
-                        style: AppTextStyles.headingMedium,
-                      ),
-                      TextButton(
-                        onPressed: () => context.go(AppRoutes.materials),
-                        child: const Text('See All'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 180,
-                  child: materialsAsync.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (_, __) => const SizedBox.shrink(),
-                    data: (_) {
-                      return ListView.separated(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: recentMaterials.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 14),
-                        itemBuilder: (ctx, i) => _MaterialCard(
-                          material: recentMaterials[i],
-                          onTap: () => context
-                              .push('/materials/${recentMaterials[i].id}'),
+                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Recent Materials',
+                          style: AppTextStyles.headingMedium,
                         ),
-                      );
-                    },
+                        TextButton(
+                          onPressed: () => context.go(AppRoutes.materials),
+                          child: const Text('See All'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 180,
+                    child: materialsAsync.when(
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (_) {
+                        return EntranceScope(
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            scrollDirection: Axis.horizontal,
+                            itemCount: recentMaterials.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 14),
+                            itemBuilder: (ctx, i) => FadeSlideIn.listItem(
+                              index: i,
+                              child: _MaterialCard(
+                                material: recentMaterials[i],
+                                onTap: () => context.push(
+                                    '/materials/${recentMaterials[i].id}'),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 100)),
             ],
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
-          ],
-        ),
+          ),
         ),
       ),
     );
@@ -551,7 +575,7 @@ class _FreezePill extends StatelessWidget {
     final String label;
     final IconData icon;
 
-    if (freeze.isFrozenToday) {
+    if (freeze.isFrozen) {
       color = AppColors.info;
       label = 'Protected';
       icon = Icons.shield_rounded;
@@ -573,11 +597,11 @@ class _FreezePill extends StatelessWidget {
       duration: const Duration(milliseconds: 250),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: freeze.isFrozenToday
+        color: freeze.isFrozen
             ? AppColors.info.withValues(alpha: 0.3)
             : Colors.white.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(24),
-        border: freeze.isFrozenToday
+        border: freeze.isFrozen
             ? Border.all(color: AppColors.info.withValues(alpha: 0.5))
             : null,
       ),
@@ -934,21 +958,6 @@ class _MaterialCard extends StatelessWidget {
     required this.onTap,
   });
 
-  static const _colors = [
-    AppColors.primaryLight,
-    AppColors.accent,
-    AppColors.info,
-    AppColors.success,
-    AppColors.warning,
-    AppColors.error,
-  ];
-
-  Color get _color {
-    final index =
-        material.id.codeUnits.fold(0, (a, b) => a + b) % _colors.length;
-    return _colors[index];
-  }
-
   String _timeAgo() {
     final diff = DateTime.now().difference(material.createdAt);
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
@@ -958,7 +967,7 @@ class _MaterialCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _color;
+    final color = materialAccentColor(material);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -970,22 +979,20 @@ class _MaterialCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              height: 90,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.2),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(16)),
-              ),
-              child: Center(
-                child: Icon(
-                  material.isPdf
-                      ? Icons.picture_as_pdf_rounded
-                      : material.isImage
-                          ? Icons.image_rounded
-                          : Icons.description_rounded,
-                  color: color,
-                  size: 36,
+            // Only this list is tagged, never the "Keep Going" cards above:
+            // a ready+recent material sits in both at once, and two live heroes
+            // sharing a tag is a crash, not a degraded animation.
+            Hero(
+              tag: materialHeroTag(material),
+              child: Container(
+                height: 90,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.2),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(16)),
+                ),
+                child: Center(
+                  child: Icon(materialIcon(material), color: color, size: 36),
                 ),
               ),
             ),
@@ -1294,19 +1301,21 @@ class _GetStartedCard extends StatelessWidget {
 
 class _ExamCountdownCard extends StatelessWidget {
   final ExamCountdown countdown;
+  final int otherExamCount;
   final VoidCallback onTap;
 
   const _ExamCountdownCard({
     required this.countdown,
+    required this.otherExamCount,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    // Urgency colours the frame (how soon), readiness colours the ring (how
+    // prepared) — two independent facts that must not be conflated.
     final Color accentColor;
-    if (countdown.isToday) {
-      accentColor = AppColors.error;
-    } else if (countdown.isUrgent) {
+    if (countdown.isToday || countdown.isUrgent) {
       accentColor = AppColors.error;
     } else if (countdown.isSoon) {
       accentColor = AppColors.warning;
@@ -1314,14 +1323,7 @@ class _ExamCountdownCard extends StatelessWidget {
       accentColor = AppColors.info;
     }
 
-    final String countdownLabel;
-    if (countdown.isToday) {
-      countdownLabel = 'Today!';
-    } else {
-      countdownLabel = '${countdown.daysLeft}';
-    }
-
-    final String countdownUnit = countdown.isToday ? '' : 'days left';
+    final readiness = countdown.readiness;
 
     return GestureDetector(
       onTap: onTap,
@@ -1332,83 +1334,119 @@ class _ExamCountdownCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: accentColor.withValues(alpha: 0.25)),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Countdown circle
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                ReadinessRing(readiness: readiness, size: 72),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('UPCOMING EXAM',
+                          style: AppTextStyles.overline),
+                      const SizedBox(height: 2),
+                      Text(
+                        countdown.material.title,
+                        style: AppTextStyles.headingSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(Icons.event_rounded,
+                              size: 13, color: accentColor),
+                          const SizedBox(width: 4),
+                          Text(
+                            countdown.isToday
+                                ? 'Exam today — good luck!'
+                                : countdown.daysLeft == 1
+                                    ? '1 day left'
+                                    : '${countdown.daysLeft} days left',
+                            style: AppTextStyles.labelSmall
+                                .copyWith(color: accentColor),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: accentColor.withValues(alpha: 0.6),
+                  size: 20,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              countdown.nextAction,
+              style: AppTextStyles.bodySmall
+                  .copyWith(color: AppColors.textSecondary),
+            ),
+            if (otherExamCount > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                '+$otherExamCount more exam${otherExamCount == 1 ? '' : 's'} coming up',
+                style:
+                    AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SetExamDatePrompt extends StatelessWidget {
+  final VoidCallback onTap;
+  const _SetExamDatePrompt({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
             Container(
-              width: 72,
-              height: 72,
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.1),
+                color: AppColors.info.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    countdownLabel,
-                    style: AppTextStyles.headingSmall.copyWith(
-                      color: accentColor,
-                      fontSize: countdown.isToday ? 16 : 22,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (countdownUnit.isNotEmpty)
-                    Text(
-                      countdownUnit,
-                      style: AppTextStyles.caption.copyWith(
-                        color: accentColor,
-                        fontSize: 9,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                ],
-              ),
+              child: const Icon(Icons.event_available_rounded,
+                  size: 18, color: AppColors.info),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'UPCOMING EXAM',
-                    style: AppTextStyles.overline,
-                  ),
+                  const Text('Got an exam coming up?',
+                      style: AppTextStyles.labelMedium),
                   const SizedBox(height: 2),
                   Text(
-                    countdown.material.title,
-                    style: AppTextStyles.headingSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    'Set the date and track how ready you are',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
                   ),
-                  const SizedBox(height: 6),
-                  if (countdown.dailyQuota > 0)
-                    Text(
-                      'Review ${countdown.dailyQuota} ${countdown.dailyQuota == 1 ? 'card' : 'cards'}/day to be ready',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textSecondary),
-                    )
-                  else if (countdown.isToday)
-                    Text(
-                      'Exam day — good luck!',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: accentColor),
-                    )
-                  else
-                    Text(
-                      'Tap to start studying',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textSecondary),
-                    ),
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: accentColor.withValues(alpha: 0.6),
-              size: 20,
-            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 20, color: AppColors.textMuted),
           ],
         ),
       ),

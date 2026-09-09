@@ -67,7 +67,7 @@ export async function POST(
 
   const body = await req.json();
   const { title, description, banner_url, starts_at, ends_at, duration_seconds,
-          visibility, eligibility_email_domain, max_participants,
+          seconds_per_question, visibility, eligibility_email_domain, max_participants,
           randomize_questions, randomize_options, show_explanations } = body;
 
   if (!title?.trim()) {
@@ -96,6 +96,9 @@ export async function POST(
       starts_at: startsAt,
       ends_at: endsAt,
       duration_seconds: duration_seconds ?? 1800,
+      // When set, the database derives duration_seconds from this and the
+      // question count, so whatever is sent above is overwritten on save.
+      seconds_per_question: seconds_per_question ?? null,
       visibility: visibility ?? "invite_only",
       eligibility_email_domain: eligibility_email_domain ?? null,
       max_participants: max_participants ?? null,
@@ -112,8 +115,10 @@ export async function POST(
     // Map known constraint names to human-readable messages
     const msg = error.message.includes("ends_after_starts")
       ? "End date must be after the start date."
+      : error.message.includes("seconds_per_question")
+      ? "Time per question must be between 5 and 600 seconds."
       : error.message.includes("duration_seconds")
-      ? "Duration must be between 5 minutes and 4 hours."
+      ? "Total quiz time must be between 30 seconds and 4 hours."
       : "Something went wrong. Please try again.";
     return NextResponse.json({ error: msg }, { status: 500 });
   }

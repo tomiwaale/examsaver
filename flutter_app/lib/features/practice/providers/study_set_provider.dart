@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/local_date.dart';
 
 // ── Generate params — passed as FutureProvider.family key ─────────────────────
 
@@ -367,6 +368,8 @@ Future<FlashcardReviewResult> reviewFlashcard({
     'card_id': cardId,
     'card_index': cardIndex,
     'rating': rating,
+    // Streak days are the device's local days, not the server's UTC ones.
+    'local_date': localDateString(DateTime.now()),
   }, timeout: _quickTimeout);
   return FlashcardReviewResult.fromJson(data);
 }

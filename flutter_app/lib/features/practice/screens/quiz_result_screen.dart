@@ -15,6 +15,7 @@ import '../providers/study_set_provider.dart';
 import '../widgets/explain_sheet.dart';
 import 'fill_blank_session_screen.dart';
 import 'mcq_session_screen.dart';
+import '../../../shared/widgets/animated_count.dart';
 
 // ── Data models ───────────────────────────────────────────────────────────────
 
@@ -481,21 +482,22 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
       child: Row(
         children: [
           _StatCard(
-            value: '${widget.score}',
+            value: widget.score,
             label: 'Correct',
             color: AppColors.success,
             icon: Icons.check_circle_rounded,
           ),
           const SizedBox(width: 12),
           _StatCard(
-            value: '$wrong',
+            value: wrong,
             label: 'Wrong',
             color: AppColors.error,
             icon: Icons.cancel_rounded,
           ),
           const SizedBox(width: 12),
           _StatCard(
-            value: '$accuracy%',
+            value: accuracy,
+            format: (v) => '${v.round()}%',
             label: 'Accuracy',
             color: AppColors.info,
             icon: Icons.bar_chart_rounded,
@@ -1157,65 +1159,75 @@ class _ScoreCircle extends StatelessWidget {
     return SizedBox(
       width: 136,
       height: 136,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 136,
-            height: 136,
-            child: CircularProgressIndicator(
-              value: percentage,
-              strokeWidth: 9,
-              backgroundColor: Colors.white.withValues(alpha: 0.2),
-              valueColor: AlwaysStoppedAnimation(gradeColor),
-              strokeCap: StrokeCap.round,
+      child: AnimatedValue(
+        // 0 → 1 drives everything below, so the ring sweep, the score and the
+        // percentage all land on the same frame.
+        value: 1,
+        duration: const Duration(milliseconds: 1100),
+        builder: (context, t) => Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: 136,
+              height: 136,
+              child: CircularProgressIndicator(
+                value: percentage * t,
+                strokeWidth: 9,
+                backgroundColor: Colors.white.withValues(alpha: 0.2),
+                valueColor: AlwaysStoppedAnimation(gradeColor),
+                strokeCap: StrokeCap.round,
+              ),
             ),
-          ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '$score',
-                      style: AppTextStyles.displayLarge.copyWith(
-                        color: Colors.white,
-                        fontSize: 44,
-                        fontWeight: FontWeight.w900,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                RichText(
+                  text: TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${(score * t).round()}',
+                        style: AppTextStyles.displayLarge.copyWith(
+                          color: Colors.white,
+                          fontSize: 44,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                    TextSpan(
-                      text: '/$total',
-                      style: AppTextStyles.headingMedium.copyWith(
-                        color: Colors.white70,
-                        fontSize: 20,
+                      TextSpan(
+                        text: '/$total',
+                        style: AppTextStyles.headingMedium.copyWith(
+                          color: Colors.white70,
+                          fontSize: 20,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Text(
-                '${(percentage * 100).round()}%',
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: Colors.white60, fontSize: 12),
-              ),
-            ],
-          ),
-        ],
+                Text(
+                  '${(percentage * t * 100).round()}%',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: Colors.white60, fontSize: 12),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _StatCard extends StatelessWidget {
-  final String value;
+  final num value;
   final String label;
   final Color color;
   final IconData icon;
 
+  /// Renders the in-flight value; defaults to a rounded integer.
+  final String Function(num)? format;
+
   const _StatCard({
     required this.value,
+    this.format,
     required this.label,
     required this.color,
     required this.icon,
@@ -1235,8 +1247,9 @@ class _StatCard extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 8),
-            Text(
-              value,
+            AnimatedCount(
+              value: value,
+              format: format ?? (v) => '${v.round()}',
               style: AppTextStyles.headingMedium.copyWith(color: color),
             ),
             const SizedBox(height: 3),

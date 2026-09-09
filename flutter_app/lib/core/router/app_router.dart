@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/services/engagement_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import 'page_transitions.dart';
 
 import '../../features/auth/screens/splash_screen.dart';
 import '../../features/auth/screens/first_run_screen.dart';
@@ -15,6 +16,7 @@ import '../../features/auth/screens/phone_verification_screen.dart';
 import '../../features/auth/screens/email_verification_screen.dart';
 import '../../features/auth/screens/reset_password_screen.dart';
 import '../../features/home/screens/home_screen.dart';
+import '../../features/exam/screens/exams_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
@@ -38,11 +40,15 @@ import '../../features/practice/providers/study_set_provider.dart';
 import '../../features/chat/screens/chat_screen.dart';
 import '../../features/social/screens/social_screen.dart';
 import '../../features/social/screens/user_profile_screen.dart';
+import '../../features/messages/screens/chat_screen.dart';
+import '../../features/messages/screens/conversations_screen.dart';
 import '../../features/achievements/screens/achievements_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/settings_screen.dart';
 import '../../features/analytics/screens/analytics_screen.dart';
 import '../../features/feedback/screens/feedback_screen.dart';
+import '../../features/referrals/screens/referrals_screen.dart';
+import '../../features/referrals/services/pending_referral.dart';
 import '../../features/export/screens/export_screen.dart';
 import '../../features/competitions/models/competition_models.dart';
 import '../../features/competitions/screens/competition_detail_screen.dart';
@@ -70,6 +76,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final authState = ref.read(authProvider);
       final isLoggedIn = authState.user != null;
       final loc = state.matchedLocation;
+
+      // Referral invite link. Handled before the auth guards below, which would
+      // otherwise bounce a signed-out visitor to /login and drop the code.
+      if (loc.startsWith('/join/')) {
+        PendingReferral.remember(state.pathParameters['code']);
+        // An existing account can't be referred — show them their own invite
+        // screen instead of a signup form they don't need.
+        return isLoggedIn ? AppRoutes.referrals : AppRoutes.register;
+      }
 
       final isAuthRoute = loc == AppRoutes.login ||
           loc == AppRoutes.register ||
@@ -105,52 +120,75 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Splash
       GoRoute(
         path: AppRoutes.splash,
-        builder: (context, state) => const SplashScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const SplashScreen()),
+      ),
+
+      // Referral invite link. The redirect above always fires first and sends
+      // the visitor to register or referrals; this entry exists so the path
+      // matches at all instead of hitting the error page.
+      GoRoute(
+        path: AppRoutes.join,
+        redirect: (context, state) => AppRoutes.register,
       ),
 
       // First-run experience (post-registration)
       GoRoute(
         path: AppRoutes.firstRun,
-        builder: (context, state) => const FirstRunScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const FirstRunScreen()),
       ),
 
       // Onboarding
       GoRoute(
         path: AppRoutes.onboardingGoal,
-        builder: (context, state) => const OnboardingGoalScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const OnboardingGoalScreen()),
       ),
       GoRoute(
         path: AppRoutes.onboardingSubject,
-        builder: (context, state) => const OnboardingSubjectScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const OnboardingSubjectScreen()),
       ),
 
       // Auth
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const LoginScreen()),
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (context, state) => const RegisterScreen(),
+        pageBuilder: (context, state) =>
+            fadeThrough(state, const RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.phoneVerify,
-        builder: (context, state) => PhoneVerificationScreen(
-          phone: Uri.decodeComponent(state.uri.queryParameters['phone'] ?? ''),
-        ),
+        pageBuilder: (context, state) => fadeThrough(
+            state,
+            PhoneVerificationScreen(
+              phone:
+                  Uri.decodeComponent(state.uri.queryParameters['phone'] ?? ''),
+            )),
       ),
       GoRoute(
         path: AppRoutes.verifyEmail,
-        builder: (context, state) => EmailVerificationScreen(
-          email: Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
-          autoSend: state.uri.queryParameters['resend'] == '1',
-        ),
+        pageBuilder: (context, state) => fadeThrough(
+            state,
+            EmailVerificationScreen(
+              email:
+                  Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
+              autoSend: state.uri.queryParameters['resend'] == '1',
+            )),
       ),
       GoRoute(
         path: AppRoutes.resetPassword,
-        builder: (context, state) => ResetPasswordScreen(
-          email: Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
-        ),
+        pageBuilder: (context, state) => fadeThrough(
+            state,
+            ResetPasswordScreen(
+              email:
+                  Uri.decodeComponent(state.uri.queryParameters['email'] ?? ''),
+            )),
       ),
 
       // Main shell with bottom nav
@@ -159,225 +197,313 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: AppRoutes.home,
-            builder: (context, state) => const HomeScreen(),
+            pageBuilder: (context, state) =>
+                fadeThrough(state, const HomeScreen()),
+            routes: [
+              GoRoute(
+                path: 'exams',
+                pageBuilder: (context, state) =>
+                    slideForward(state, const ExamsScreen()),
+              ),
+            ],
           ),
           GoRoute(
             path: AppRoutes.materials,
-            builder: (context, state) => const MaterialsScreen(),
+            pageBuilder: (context, state) =>
+                fadeThrough(state, const MaterialsScreen()),
             routes: [
               GoRoute(
                 path: 'add',
-                builder: (context, state) => const AddMaterialScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const AddMaterialScreen()),
               ),
               GoRoute(
                 path: ':id',
-                builder: (context, state) => MaterialDetailScreen(
-                  materialId: state.pathParameters['id']!,
-                  promptProcessOnLoad:
-                      state.uri.queryParameters['prompt'] == 'process',
-                ),
+                pageBuilder: (context, state) => heroFade(
+                    state,
+                    MaterialDetailScreen(
+                      materialId: state.pathParameters['id']!,
+                      promptProcessOnLoad:
+                          state.uri.queryParameters['prompt'] == 'process',
+                    )),
               ),
             ],
           ),
           GoRoute(
             path: AppRoutes.practice,
-            builder: (context, state) => const PracticeScreen(),
+            pageBuilder: (context, state) =>
+                fadeThrough(state, const PracticeScreen()),
             routes: [
               GoRoute(
                 path: 'saved',
-                builder: (context, state) => const SavedQuizzesScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const SavedQuizzesScreen()),
               ),
               GoRoute(
                 path: 'explanations',
-                builder: (context, state) => const SavedExplanationsScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const SavedExplanationsScreen()),
               ),
               GoRoute(
                 path: 'flashcards/:setId',
-                builder: (context, state) => FlashcardSessionScreen(
-                  params: state.extra is GenerateParams
-                      ? state.extra! as GenerateParams
-                      : GenerateParams(
-                          materialId: state.pathParameters['setId']!),
-                ),
+                pageBuilder: (context, state) => slideUp(
+                    state,
+                    FlashcardSessionScreen(
+                      params: state.extra is GenerateParams
+                          ? state.extra! as GenerateParams
+                          : GenerateParams(
+                              materialId: state.pathParameters['setId']!),
+                    )),
               ),
               GoRoute(
                 path: 'mcq/:setId',
-                builder: (context, state) => McqSessionScreen(
-                  params: state.extra is GenerateParams
-                      ? state.extra! as GenerateParams
-                      : GenerateParams(
-                          materialId: state.pathParameters['setId']!,
-                          studySetId: state.uri.queryParameters['studySetId'],
-                        ),
-                ),
+                pageBuilder: (context, state) => slideUp(
+                    state,
+                    McqSessionScreen(
+                      params: state.extra is GenerateParams
+                          ? state.extra! as GenerateParams
+                          : GenerateParams(
+                              materialId: state.pathParameters['setId']!,
+                              studySetId:
+                                  state.uri.queryParameters['studySetId'],
+                            ),
+                    )),
               ),
               GoRoute(
                 path: 'fill-blank/:setId',
-                builder: (context, state) => FillBlankSessionScreen(
-                  params: state.extra is GenerateParams
-                      ? state.extra! as GenerateParams
-                      : GenerateParams(
-                          materialId: state.pathParameters['setId']!,
-                          studySetId: state.uri.queryParameters['studySetId'],
-                        ),
-                ),
+                pageBuilder: (context, state) => slideUp(
+                    state,
+                    FillBlankSessionScreen(
+                      params: state.extra is GenerateParams
+                          ? state.extra! as GenerateParams
+                          : GenerateParams(
+                              materialId: state.pathParameters['setId']!,
+                              studySetId:
+                                  state.uri.queryParameters['studySetId'],
+                            ),
+                    )),
               ),
               GoRoute(
                 path: 'summary/:setId',
-                builder: (context, state) => SummaryScreen(
-                  params: state.extra is GenerateParams
-                      ? state.extra! as GenerateParams
-                      : GenerateParams(
-                          materialId: state.pathParameters['setId']!),
-                ),
+                pageBuilder: (context, state) => slideUp(
+                    state,
+                    SummaryScreen(
+                      params: state.extra is GenerateParams
+                          ? state.extra! as GenerateParams
+                          : GenerateParams(
+                              materialId: state.pathParameters['setId']!),
+                    )),
               ),
             ],
           ),
           GoRoute(
             path: AppRoutes.social,
-            builder: (context, state) => const SocialScreen(),
+            pageBuilder: (context, state) =>
+                fadeThrough(state, const SocialScreen()),
             routes: [
               GoRoute(
                 path: 'user/:userId',
-                builder: (context, state) => UserProfileScreen(
-                  userId: state.pathParameters['userId']!,
-                ),
+                pageBuilder: (context, state) => slideForward(
+                    state,
+                    UserProfileScreen(
+                      userId: state.pathParameters['userId']!,
+                    )),
               ),
             ],
           ),
           GoRoute(
             path: AppRoutes.profile,
-            builder: (context, state) => const ProfileScreen(),
+            pageBuilder: (context, state) =>
+                fadeThrough(state, const ProfileScreen()),
             routes: [
               GoRoute(
                 path: 'settings',
-                builder: (context, state) => const SettingsScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const SettingsScreen()),
               ),
               GoRoute(
                 path: 'analytics',
-                builder: (context, state) => const AnalyticsScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const AnalyticsScreen()),
               ),
               GoRoute(
                 path: 'export',
-                builder: (context, state) => const ExportScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const ExportScreen()),
               ),
               GoRoute(
                 path: 'achievements',
-                builder: (context, state) => const AchievementsScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const AchievementsScreen()),
               ),
               GoRoute(
                 path: 'feedback',
-                builder: (context, state) => const FeedbackScreen(),
+                pageBuilder: (context, state) =>
+                    slideForward(state, const FeedbackScreen()),
+              ),
+              GoRoute(
+                path: 'referrals',
+                pageBuilder: (context, state) =>
+                    slideForward(state, const ReferralsScreen()),
               ),
             ],
           ),
         ],
       ),
 
+      // ── Messages (full-screen, outside bottom nav) ──────────────────────
+      GoRoute(
+        path: AppRoutes.messages,
+        pageBuilder: (context, state) =>
+            slideForward(state, const ConversationsScreen()),
+      ),
+      GoRoute(
+        path: '/messages/:conversationId',
+        pageBuilder: (context, state) => slideForward(
+            state,
+            DirectChatScreen(
+              conversationId: state.pathParameters['conversationId']!,
+              title: state.uri.queryParameters['name'] ?? 'Message',
+            )),
+      ),
+
       // ── Competitions (full-screen, outside bottom nav) ──────────────────
       GoRoute(
         path: '/competitions/code/:code',
-        builder: (context, state) => CompetitionCodeScreen(
-          code: state.pathParameters['code']!,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            CompetitionCodeScreen(
+              code: state.pathParameters['code']!,
+            )),
       ),
       GoRoute(
         path: '/competitions/:id',
-        builder: (context, state) => CompetitionDetailScreen(
-          competitionId: state.pathParameters['id']!,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            CompetitionDetailScreen(
+              competitionId: state.pathParameters['id']!,
+              inviteCode: state.uri.queryParameters['code'],
+            )),
       ),
       GoRoute(
         path: '/competitions/:id/live',
-        builder: (context, state) => CompetitionLiveScreen(
-          competition: state.extra as CompetitionModel,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            CompetitionLiveScreen(
+              competition: state.extra as CompetitionModel,
+            )),
       ),
       GoRoute(
         path: '/competitions/:id/results',
-        builder: (context, state) => CompetitionResultsScreen(
-          competition: state.extra as CompetitionModel,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            CompetitionResultsScreen(
+              competition: state.extra as CompetitionModel,
+            )),
       ),
 
       // Chat — full screen, outside the bottom nav shell
       GoRoute(
         path: AppRoutes.chat,
-        builder: (context, state) => ChatScreen(
-          materialId: state.pathParameters['materialId']!,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            ChatScreen(
+              materialId: state.pathParameters['materialId']!,
+            )),
       ),
       GoRoute(
         path: AppRoutes.challengeSetup,
-        builder: (context, state) => ChallengeSetupScreen(
-          opponentId: state.uri.queryParameters['opponentId'] ?? '',
-          opponentName: Uri.decodeComponent(
-            state.uri.queryParameters['opponentName'] ?? 'Friend',
-          ),
-          materialId: state.uri.queryParameters['materialId'],
-          materialTitle: state.uri.queryParameters['materialTitle'] != null
-              ? Uri.decodeComponent(state.uri.queryParameters['materialTitle']!)
-              : null,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            ChallengeSetupScreen(
+              opponentId: state.uri.queryParameters['opponentId'] ?? '',
+              opponentName: Uri.decodeComponent(
+                state.uri.queryParameters['opponentName'] ?? 'Friend',
+              ),
+              materialId: state.uri.queryParameters['materialId'],
+              materialTitle: state.uri.queryParameters['materialTitle'] != null
+                  ? Uri.decodeComponent(
+                      state.uri.queryParameters['materialTitle']!)
+                  : null,
+            )),
       ),
       GoRoute(
         path: AppRoutes.challengeInvite,
-        builder: (context, state) => ChallengeInviteScreen(
-          sessionId: state.pathParameters['sessionId']!,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            ChallengeInviteScreen(
+              sessionId: state.pathParameters['sessionId']!,
+            )),
       ),
       GoRoute(
         path: AppRoutes.challengePending,
-        builder: (context, state) => ChallengePendingScreen(
-          sessionId: state.pathParameters['sessionId']!,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            ChallengePendingScreen(
+              sessionId: state.pathParameters['sessionId']!,
+            )),
       ),
       GoRoute(
         path: AppRoutes.challengeLive,
-        builder: (context, state) => ChallengeLiveScreen(
-          sessionId: state.pathParameters['sessionId']!,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            ChallengeLiveScreen(
+              sessionId: state.pathParameters['sessionId']!,
+            )),
       ),
       GoRoute(
         path: AppRoutes.challengeResult,
-        builder: (context, state) => ChallengeResultsScreen(
-          sessionId: state.pathParameters['sessionId']!,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            ChallengeResultsScreen(
+              sessionId: state.pathParameters['sessionId']!,
+            )),
       ),
 
       // ── Multiplayer Quiz Rooms ──────────────────────────────────────────
       GoRoute(
         path: AppRoutes.roomSetup,
-        builder: (context, state) => RoomSetupScreen(
-          materialId: state.uri.queryParameters['materialId'],
-          studySetId: state.uri.queryParameters['studySetId'],
-          materialTitle: state.uri.queryParameters['materialTitle'] != null
-              ? Uri.decodeComponent(state.uri.queryParameters['materialTitle']!)
-              : null,
-          initialInviteeId: state.uri.queryParameters['inviteeId'],
-          initialInviteeName: state.uri.queryParameters['inviteeName'] != null
-              ? Uri.decodeComponent(state.uri.queryParameters['inviteeName']!)
-              : null,
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            RoomSetupScreen(
+              materialId: state.uri.queryParameters['materialId'],
+              studySetId: state.uri.queryParameters['studySetId'],
+              materialTitle: state.uri.queryParameters['materialTitle'] != null
+                  ? Uri.decodeComponent(
+                      state.uri.queryParameters['materialTitle']!)
+                  : null,
+              initialInviteeId: state.uri.queryParameters['inviteeId'],
+              initialInviteeName:
+                  state.uri.queryParameters['inviteeName'] != null
+                      ? Uri.decodeComponent(
+                          state.uri.queryParameters['inviteeName']!)
+                      : null,
+            )),
       ),
       GoRoute(
         path: AppRoutes.roomLobby,
-        builder: (context, state) => RoomLobbyScreen(
-          code: state.pathParameters['code']!,
-          autoJoin: state.uri.queryParameters['join'] == '1',
-        ),
+        pageBuilder: (context, state) => slideForward(
+            state,
+            RoomLobbyScreen(
+              code: state.pathParameters['code']!,
+              autoJoin: state.uri.queryParameters['join'] == '1',
+            )),
       ),
       GoRoute(
         path: AppRoutes.roomLive,
-        builder: (context, state) => RoomLiveScreen(
-          code: state.pathParameters['code']!,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            RoomLiveScreen(
+              code: state.pathParameters['code']!,
+            )),
       ),
       GoRoute(
         path: AppRoutes.roomResults,
-        builder: (context, state) => RoomResultsScreen(
-          code: state.pathParameters['code']!,
-        ),
+        pageBuilder: (context, state) => slideUp(
+            state,
+            RoomResultsScreen(
+              code: state.pathParameters['code']!,
+            )),
       ),
     ],
   );
@@ -409,6 +535,7 @@ class AppRoutes {
   static const verifyEmail = '/verify-email';
   static const resetPassword = '/reset-password';
   static const home = '/home';
+  static const exams = '/home/exams';
   static const materials = '/materials';
   static const practice = '/practice';
   static const savedQuizzes = '/practice/saved';
@@ -419,6 +546,10 @@ class AppRoutes {
   static const export = '/profile/export';
   static const achievements = '/profile/achievements';
   static const feedback = '/profile/feedback';
+  static const referrals = '/profile/referrals';
+  // Referral deep link. Opened from an invite (App Link / Universal Link) or
+  // typed into the browser; stashes the code and forwards to register.
+  static const join = '/join/:code';
   static const chat = '/chat/:materialId';
   static const challengeSetup = '/challenge/setup';
   static const challengeInvite = '/challenge/invite/:sessionId';
@@ -432,4 +563,7 @@ class AppRoutes {
   static const roomResults = '/room/results/:code';
 
   static const competitions = '/competitions';
+
+  static const messages = '/messages';
+  static const messageThread = '/messages/:conversationId';
 }

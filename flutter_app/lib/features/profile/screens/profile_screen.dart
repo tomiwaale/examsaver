@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +18,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../providers/profile_provider.dart';
+import '../widgets/profile_ui.dart';
 import 'edit_profile_screen.dart';
 
 const _kWeekDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -111,362 +111,200 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     ctrl.dispose();
   }
 
+  void _openEditProfile() => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+      );
+
+  Future<void> _signOut() async {
+    try {
+      await ref.read(authProvider.notifier).signOut();
+      if (mounted) context.go(AppRoutes.login);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              friendlyError(e, context: 'sign-out', action: 'sign you out')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final name = user?.userMetadata?['display_name'] as String? ?? 'Learner';
     final stats = ref.watch(profileStatsProvider);
+    final s = stats.valueOrNull;
+
+    final school = [
+      if (s?.courseOfStudy != null) s!.courseOfStudy!,
+      if (s?.school != null) s!.school!,
+    ].join(' · ');
 
     return Scaffold(
-      body: SafeArea(
+      backgroundColor: AppColors.background,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(profileStatsProvider);
+          ref.invalidate(weeklyActivityProvider);
+          ref.invalidate(achievementsProvider);
+          await ref.read(profileStatsProvider.future);
+        },
         child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Profile', style: AppTextStyles.headingLarge),
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit_rounded),
-                          tooltip: 'Edit profile',
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) => const EditProfileScreen()),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.settings_rounded),
-                          onPressed: () => context.push('/profile/settings'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    // Avatar
-                    Stack(
-                      children: [
-                        CircleAvatar(
-                          radius: 48,
-                          backgroundColor:
-                              AppColors.primaryLight.withValues(alpha: 0.2),
-                          backgroundImage: stats.valueOrNull?.avatarUrl != null
-                              ? CachedNetworkImageProvider(
-                                  stats.valueOrNull!.avatarUrl!)
-                              : null,
-                          child: stats.valueOrNull?.avatarUrl == null
-                              ? Text(
-                                  name[0].toUpperCase(),
-                                  style: AppTextStyles.displayLarge
-                                      .copyWith(color: AppColors.primary),
-                                )
-                              : null,
-                        ),
-                        Positioned(
-                          bottom: 2,
-                          right: 2,
-                          child: GestureDetector(
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                  builder: (_) => const EditProfileScreen()),
-                            ),
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: AppColors.background, width: 2),
-                              ),
-                              child: const Icon(Icons.camera_alt_rounded,
-                                  color: Colors.white, size: 13),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(name, style: AppTextStyles.headingMedium),
-                    stats.maybeWhen(
-                          data: (s) => s.username != null
-                              ? Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    '@${s.username}',
-                                    style: AppTextStyles.bodySmall
-                                        .copyWith(color: AppColors.primary),
-                                  ),
-                                )
-                              : GestureDetector(
-                                  onTap: () => _showUsernameDialog(),
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      'Set a username',
-                                      style: AppTextStyles.bodySmall.copyWith(
-                                          color: AppColors.primary,
-                                          decoration: TextDecoration.underline),
-                                    ),
-                                  ),
-                                ),
-                          orElse: () => const SizedBox.shrink(),
-                        ),
-                    Text(
-                      user?.email ?? '',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textMuted),
-                    ),
-                    // Bio
-                    if (stats.valueOrNull?.bio != null &&
-                        stats.valueOrNull!.bio!.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        stats.valueOrNull!.bio!,
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.bodySmall
-                            .copyWith(color: AppColors.textSecondary),
-                      ),
-                    ],
-                    // School / Course
-                    if (stats.valueOrNull?.school != null ||
-                        stats.valueOrNull?.courseOfStudy != null) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.school_rounded,
-                              size: 13, color: AppColors.textMuted),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              [
-                                if (stats.valueOrNull?.courseOfStudy != null)
-                                  stats.valueOrNull!.courseOfStudy!,
-                                if (stats.valueOrNull?.school != null)
-                                  stats.valueOrNull!.school!,
-                              ].join(' · '),
-                              style: AppTextStyles.caption
-                                  .copyWith(color: AppColors.textMuted),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    const _PlanBadge(),
-                    const SizedBox(height: 20),
-                    // Stats row
-                    stats.when(
-                          loading: () => const SizedBox(
-                            height: 80,
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                          error: (_, __) => const SizedBox.shrink(),
-                          data: (stats) {
-                            final freeze =
-                                ref.watch(freezeStateProvider).valueOrNull;
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: [
-                                _StatBox(
-                                    value: '${stats.streak}',
-                                    label: 'Day Streak',
-                                    icon: Icons.local_fire_department_rounded,
-                                    color: AppColors.streakFire),
-                                _StatBox(
-                                    value: stats.xpFormatted,
-                                    label: 'Total XP',
-                                    icon: Icons.emoji_events_rounded,
-                                    color: AppColors.gold),
-                                // Freeze shield box — tappable if unlocked
-                                if (freeze != null && !freeze.isLocked)
-                                  GestureDetector(
-                                    onTap: () => showFreezeSheet(
-                                      context: context,
-                                      ref: ref,
-                                      streak: stats.streak,
-                                      studiedToday: false,
-                                    ),
-                                    child: _StatBox(
-                                      value: freeze.isFrozenToday
-                                          ? '✓'
-                                          : freeze.isUnlimited
-                                              ? '∞'
-                                              : '×${freeze.freezesRemaining}',
-                                      label: freeze.isFrozenToday
-                                          ? 'Protected'
-                                          : 'Freezes',
-                                      icon: freeze.isFrozenToday
-                                          ? Icons.shield_rounded
-                                          : freeze.isUnlimited
-                                              ? Icons.all_inclusive_rounded
-                                              : Icons.shield_outlined,
-                                      color: freeze.isFrozenToday
-                                          ? AppColors.info
-                                          : freeze.hasFreeze
-                                              ? AppColors.primary
-                                              : AppColors.textMuted,
-                                    ),
-                                  )
-                                else
-                                  _StatBox(
-                                      value: '${stats.materialsCount}',
-                                      label: 'Materials',
-                                      icon: Icons.menu_book_rounded,
-                                      color: AppColors.primary),
-                              ],
-                            );
-                          },
-                        ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Weekly activity chart — real data from card_reviews
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  height: 140,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
+              child: ProfileHero(
+                name: name,
+                avatarUrl: s?.avatarUrl,
+                // No username yet means no handle line — the nudge to set one
+                // lives in the footer instead.
+                handle: s?.username != null ? '@${s!.username}' : null,
+                email: user?.email,
+                subtitle: school.isEmpty ? null : school,
+                bio: s?.bio,
+                leading: const Text('Profile',
+                    style: TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    )),
+                actions: [
+                  HeroIconButton(
+                    icon: Icons.edit_rounded,
+                    tooltip: 'Edit profile',
+                    onTap: _openEditProfile,
                   ),
-                  child: ref.watch(weeklyActivityProvider).when(
-                        loading: () => const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2)),
-                        error: (_, __) => const Center(
-                            child: Text('Could not load activity')),
-                        data: (counts) {
-                          final max = counts.reduce((a, b) => a > b ? a : b);
-                          final today = DateTime.now().weekday - 1; // 0=Mon
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text('Weekly Activity',
-                                      style: AppTextStyles.labelLarge),
-                                  Text(
-                                    '${counts.reduce((a, b) => a + b)} reviews',
-                                    style: AppTextStyles.caption,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Expanded(
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceAround,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: List.generate(
-                                      7,
-                                      (i) => _Bar(
-                                            height: max == 0
-                                                ? 0.0
-                                                : counts[i] / max,
-                                            day: _kWeekDays[i],
-                                            highlighted: i == today,
-                                            count: counts[i],
-                                          )),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
+                  HeroIconButton(
+                    icon: Icons.settings_rounded,
+                    tooltip: 'Settings',
+                    onTap: () => context.push('/profile/settings'),
+                  ),
+                ],
+                badge: const _PlanBadge(),
+                avatarOverlay: GestureDetector(
+                  onTap: _openEditProfile,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: const Icon(Icons.camera_alt_rounded,
+                        color: AppColors.textPrimary, size: 12),
+                  ),
+                ),
+                stats: [
+                  ProfileStat(
+                      value: '${s?.streak ?? 0}',
+                      label: 'Day streak',
+                      icon: Icons.local_fire_department_rounded),
+                  ProfileStat(
+                      value: s?.xpFormatted ?? '0',
+                      label: 'Total XP',
+                      icon: Icons.emoji_events_rounded),
+                  ProfileStat(
+                      value: '${s?.materialsCount ?? 0}',
+                      label: 'Materials',
+                      icon: Icons.menu_book_rounded),
+                ],
+                footer: _HeroFooter(
+                  hasUsername: s?.username != null,
+                  streak: s?.streak ?? 0,
+                  onSetUsername: _showUsernameDialog,
                 ),
               ),
             ),
 
-            const SliverToBoxAdapter(child: SizedBox(height: 20)),
-
-            // Badge strip
-            SliverToBoxAdapter(
-              child: _BadgeStrip(onViewAll: () => context.push(AppRoutes.achievements)),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
-            // Menu items
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
-                  const _SubscriptionMenuItem(),
-                  _MenuItem(
+                  const _WeeklyActivityCard(),
+                  const SizedBox(height: 12),
+                  _BadgeCard(
+                      onViewAll: () => context.push(AppRoutes.achievements)),
+                  const SizedBox(height: 24),
+
+                  const ProfileSectionLabel('Your learning'),
+                  ProfileMenuGroup(rows: [
+                    ProfileMenuRow(
                       icon: Icons.school_rounded,
                       label: 'Subjects',
-                      onTap: () => context.push(AppRoutes.onboardingSubject)),
-                  _MenuItem(
+                      onTap: () => context.push(AppRoutes.onboardingSubject),
+                    ),
+                    ProfileMenuRow(
                       icon: Icons.military_tech_rounded,
                       label: 'Achievements',
-                      onTap: () => context.push(AppRoutes.achievements)),
-                  _MenuItem(
-                      icon: Icons.notifications_outlined,
-                      label: 'Notifications',
-                      onTap: () => context.push('/profile/settings')),
-                  _MenuItem(
+                      color: AppColors.gold,
+                      onTap: () => context.push(AppRoutes.achievements),
+                    ),
+                    ProfileMenuRow(
                       icon: Icons.bar_chart_rounded,
                       label: 'Statistics',
+                      color: AppColors.info,
                       onTap: () async {
                         final allowed =
                             await UpgradeGuard.checkAnalytics(context, ref);
                         if (!allowed || !context.mounted) return;
                         context.push(AppRoutes.analytics);
-                      }),
-                  _MenuItem(
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 24),
+
+                  const ProfileSectionLabel('Account'),
+                  ProfileMenuGroup(rows: [
+                    const _SubscriptionMenuRow(),
+                    ProfileMenuRow(
+                      icon: Icons.card_giftcard_rounded,
+                      label: 'Invite friends',
+                      color: AppColors.accent,
+                      onTap: () => context.push(AppRoutes.referrals),
+                    ),
+                    ProfileMenuRow(
+                      icon: Icons.notifications_outlined,
+                      label: 'Notifications',
+                      onTap: () => context.push('/profile/settings'),
+                    ),
+                  ]),
+                  const SizedBox(height: 24),
+
+                  const ProfileSectionLabel('Support'),
+                  ProfileMenuGroup(rows: [
+                    ProfileMenuRow(
                       icon: Icons.chat_bubble_outline_rounded,
                       label: 'Send Feedback',
-                      onTap: () => context.push(AppRoutes.feedback)),
-                  _MenuItem(
+                      onTap: () => context.push(AppRoutes.feedback),
+                    ),
+                    ProfileMenuRow(
                       icon: Icons.help_outline_rounded,
                       label: 'Help & Support',
                       onTap: () => launchUrl(
-                            Uri.parse(AppConstants.supportUrl),
-                            mode: LaunchMode.externalApplication,
-                          )),
-                  _MenuItem(
-                    icon: Icons.logout_rounded,
-                    label: 'Sign Out',
-                    color: AppColors.error,
-                    onTap: () async {
-                      try {
-                        await ref.read(authProvider.notifier).signOut();
-                        if (context.mounted) context.go(AppRoutes.login);
-                      } catch (e) {
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(friendlyError(e,
-                                context: 'sign-out', action: 'sign you out')),
-                            backgroundColor: AppColors.error,
-                          ),
-                        );
-                      }
-                    },
-                  ),
+                        Uri.parse(AppConstants.supportUrl),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 24),
+
+                  ProfileMenuGroup(rows: [
+                    ProfileMenuRow(
+                      icon: Icons.logout_rounded,
+                      label: 'Sign Out',
+                      color: AppColors.error,
+                      danger: true,
+                      onTap: _signOut,
+                    ),
+                  ]),
                 ]),
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
         ),
       ),
@@ -474,196 +312,286 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 }
 
-// ── Badge strip shown on the profile page ────────────────────────────────────
+// ── Hero footer: streak freeze + the username nudge ───────────────────────────
 
-class _BadgeStrip extends ConsumerWidget {
-  final VoidCallback onViewAll;
-  const _BadgeStrip({required this.onViewAll});
+/// Both of these are prompts rather than permanent furniture, so they live
+/// under the stat rail and disappear once they no longer apply.
+class _HeroFooter extends ConsumerWidget {
+  final bool hasUsername;
+  final int streak;
+  final VoidCallback onSetUsername;
+
+  const _HeroFooter({
+    required this.hasUsername,
+    required this.streak,
+    required this.onSetUsername,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final earned = ref.watch(achievementsProvider);
-    final earnedIds = earned.valueOrNull?.map((b) => b.badgeId).toSet() ?? {};
-    final earnedCount = earnedIds.length;
+    final freeze = ref.watch(freezeStateProvider).valueOrNull;
+    final showFreeze = freeze != null && !freeze.isLocked;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Badges', style: AppTextStyles.labelLarge),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$earnedCount of ${allBadges.length} earned',
-                    style: AppTextStyles.caption
-                        .copyWith(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
+    if (!showFreeze && hasUsername) return const SizedBox.shrink();
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (showFreeze)
+          ProfilePill(
+            onGradient: true,
+            icon: freeze.isFrozen
+                ? Icons.shield_rounded
+                : freeze.isUnlimited
+                    ? Icons.all_inclusive_rounded
+                    : Icons.shield_outlined,
+            label: freeze.isFrozen
+                ? 'Streak protected'
+                : freeze.isUnlimited
+                    ? 'Unlimited freezes'
+                    : '${freeze.freezesRemaining} streak freezes',
+            color: AppColors.info,
+            onTap: () => showFreezeSheet(
+              context: context,
+              ref: ref,
+              streak: streak,
+              studiedToday: false,
             ),
-            // Mini badge icons
-            Row(
-              children: allBadges.map((def) {
-                final has = earnedIds.contains(def.id);
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: has
-                          ? def.color.withValues(alpha: 0.15)
-                          : AppColors.border.withValues(alpha: 0.4),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      def.icon,
-                      size: 18,
-                      color: has
-                          ? def.color
-                          : AppColors.textMuted.withValues(alpha: 0.4),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              icon: const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textMuted),
-              onPressed: onViewAll,
-              visualDensity: VisualDensity.compact,
-            ),
-          ],
-        ),
-      ),
+          ),
+        if (!hasUsername)
+          ProfilePill(
+            onGradient: true,
+            icon: Icons.alternate_email_rounded,
+            label: 'Set a username',
+            color: AppColors.accent,
+            onTap: onSetUsername,
+          ),
+      ],
     );
   }
 }
 
-class _StatBox extends StatelessWidget {
-  final String value;
-  final String label;
-  final IconData icon;
-  final Color color;
-  const _StatBox(
-      {required this.value,
-      required this.label,
-      required this.icon,
-      required this.color});
+// ── Weekly activity ───────────────────────────────────────────────────────────
+
+class _WeeklyActivityCard extends ConsumerWidget {
+  const _WeeklyActivityCard();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 76,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activity = ref.watch(weeklyActivityProvider);
+    final total = activity.valueOrNull?.fold<int>(0, (a, b) => a + b) ?? 0;
+
+    return ProfileCard(
+      title: 'This week',
+      trailing: Text(
+        total == 1 ? '1 review' : '$total reviews',
+        style: AppTextStyles.labelMedium.copyWith(color: AppColors.primary),
       ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 6),
-          Text(value, style: AppTextStyles.headingSmall.copyWith(color: color)),
-          const SizedBox(height: 2),
-          Text(label,
-              style: AppTextStyles.caption, textAlign: TextAlign.center),
-        ],
+      child: SizedBox(
+        height: 104,
+        child: activity.when(
+          loading: () =>
+              const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          error: (_, __) => Center(
+            child: Text('Could not load activity',
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary)),
+          ),
+          data: (counts) {
+            final max = counts.reduce((a, b) => a > b ? a : b);
+            final today = DateTime.now().weekday - 1; // 0=Mon
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(
+                7,
+                (i) => Expanded(
+                  child: _Bar(
+                    fraction: max == 0 ? 0 : counts[i] / max,
+                    day: _kWeekDays[i],
+                    highlighted: i == today,
+                    count: counts[i],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
 class _Bar extends StatelessWidget {
-  final double height;
+  final double fraction;
   final String day;
   final bool highlighted;
   final int count;
-  const _Bar(
-      {required this.height,
-      required this.day,
-      required this.count,
-      this.highlighted = false});
+
+  const _Bar({
+    required this.fraction,
+    required this.day,
+    required this.count,
+    this.highlighted = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final empty = count == 0;
+
     return Tooltip(
-      message: '$count reviews',
+      message: count == 1 ? '1 review' : '$count reviews',
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Container(
-            width: 22,
-            height: height == 0 ? 4 : 44 * height,
-            decoration: BoxDecoration(
-              color: highlighted ? AppColors.primary : AppColors.surfaceVariant,
-              borderRadius: BorderRadius.circular(6),
+          Text(
+            empty ? '' : '$count',
+            style: AppTextStyles.caption.copyWith(
+              color: highlighted ? AppColors.primary : AppColors.textMuted,
+              fontWeight: highlighted ? FontWeight.w800 : FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
-          Text(day,
-              style: AppTextStyles.caption.copyWith(
-                color: highlighted ? AppColors.primary : null,
-                fontWeight: highlighted ? FontWeight.w700 : null,
-              )),
+          // The bar takes whatever height the two labels leave over, so the
+          // column can't overflow when the caption font grows (text scaling,
+          // or a different platform's line height).
+          Expanded(
+            child: LayoutBuilder(
+              builder: (ctx, constraints) {
+                final available =
+                    constraints.maxHeight.isFinite ? constraints.maxHeight : 62.0;
+                // Empty days keep a 4px stub so the week reads as a row of
+                // days rather than a chart with holes in it.
+                final barHeight = empty
+                    ? 4.0
+                    : (8 + (available - 8).clamp(0.0, double.infinity) * fraction);
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 400),
+                    curve: Curves.easeOutCubic,
+                    width: 22,
+                    height: barHeight.clamp(0.0, available),
+                    decoration: BoxDecoration(
+                      gradient: highlighted && !empty
+                          ? AppColors.primaryGradient
+                          : null,
+                      color: highlighted && !empty
+                          ? null
+                          : empty
+                              ? AppColors.border
+                              : AppColors.primary.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            day,
+            style: AppTextStyles.caption.copyWith(
+              color: highlighted ? AppColors.primary : AppColors.textMuted,
+              fontWeight: highlighted ? FontWeight.w800 : null,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _MenuItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color? color;
-  const _MenuItem(
-      {required this.icon,
-      required this.label,
-      required this.onTap,
-      this.color});
+// ── Badges ────────────────────────────────────────────────────────────────────
+
+class _BadgeCard extends ConsumerWidget {
+  final VoidCallback onViewAll;
+  const _BadgeCard({required this.onViewAll});
 
   @override
-  Widget build(BuildContext context) {
-    final c = color ?? AppColors.textPrimary;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final earnedIds =
+        ref.watch(achievementsProvider).valueOrNull?.map((b) => b.badgeId).toSet() ??
+            {};
+    final earned = earnedIds.length;
+
+    return ProfileCard(
+      title: 'Badges',
+      trailing: GestureDetector(
+        onTap: onViewAll,
+        child: Row(
+          children: [
+            Text('View all',
+                style: AppTextStyles.labelMedium
+                    .copyWith(color: AppColors.primary)),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.primary),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Icon(icon, color: c, size: 22),
-              const SizedBox(width: 14),
               Expanded(
-                  child: Text(label,
-                      style: AppTextStyles.labelLarge.copyWith(color: c))),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textMuted, size: 20),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: allBadges.isEmpty ? 0 : earned / allBadges.length,
+                    minHeight: 6,
+                    backgroundColor: AppColors.surfaceVariant,
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(AppColors.gold),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text('$earned/${allBadges.length}',
+                  style: AppTextStyles.labelMedium
+                      .copyWith(color: AppColors.textSecondary)),
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: allBadges.map((def) {
+              final has = earnedIds.contains(def.id);
+              return Tooltip(
+                message: def.title,
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: has
+                        ? def.color.withValues(alpha: 0.14)
+                        : AppColors.surfaceVariant,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: has
+                          ? def.color.withValues(alpha: 0.35)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Icon(
+                    def.icon,
+                    size: 20,
+                    color: has
+                        ? def.color
+                        : AppColors.textMuted.withValues(alpha: 0.45),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       ),
     );
   }
 }
 
-// ── Plan badge shown under the user's name ────────────────────────────────────
+// ── Plan badge shown beside the name ──────────────────────────────────────────
 
 class _PlanBadge extends ConsumerWidget {
   const _PlanBadge();
@@ -677,87 +605,48 @@ class _PlanBadge extends ConsumerWidget {
       PlanTier.free => ('Free', AppColors.textMuted),
     };
 
-    return GestureDetector(
+    return ProfilePill(
+      icon: Icons.workspace_premium,
+      label: label,
+      color: color,
+      onGradient: true,
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
-      ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.workspace_premium, size: 13, color: color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
-// ── Subscription menu item with live plan label ───────────────────────────────
+// ── Subscription row with a live plan chip ────────────────────────────────────
 
-class _SubscriptionMenuItem extends ConsumerWidget {
-  const _SubscriptionMenuItem();
+class _SubscriptionMenuRow extends ConsumerWidget {
+  const _SubscriptionMenuRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sub = ref.watch(subscriptionProvider);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GestureDetector(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
+    return ProfileMenuRow(
+      icon: Icons.workspace_premium,
+      label: 'Subscription',
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
+      ),
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: sub.isPaid
+              ? AppColors.primary.withValues(alpha: 0.1)
+              : AppColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(999),
         ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.workspace_premium,
-                  color: AppColors.primary, size: 22),
-              const SizedBox(width: 14),
-              const Expanded(
-                child: Text('Subscription', style: AppTextStyles.labelLarge),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: sub.isPaid
-                      ? AppColors.primary.withValues(alpha: 0.1)
-                      : AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  sub.planDisplayName,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: sub.isPaid ? AppColors.primary : AppColors.textMuted,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textMuted, size: 20),
-            ],
+        child: Text(
+          sub.planDisplayName,
+          style: TextStyle(
+            fontFamily: 'Nunito',
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: sub.isPaid ? AppColors.primary : AppColors.textMuted,
           ),
         ),
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/local_date.dart';
 import '../../auth/providers/auth_provider.dart';
 
 class AnalyticsData {
@@ -118,10 +119,8 @@ final streakFreezeProvider = FutureProvider<StreakFreezeState>((ref) async {
   }
 
   final sb = Supabase.instance.client;
-  final now = DateTime.now();
-  final monthStart = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
-  final today =
-      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  final today = dateOnly(DateTime.now());
+  final monthStart = localMonthStartString(today);
 
   final usage = await sb
       .from('usage_tracking')
@@ -135,10 +134,12 @@ final streakFreezeProvider = FutureProvider<StreakFreezeState>((ref) async {
       .select('streak_frozen_until')
       .eq('id', user.id)
       .single();
+  // A freeze covers today or tomorrow; anything earlier is already spent.
   final frozenUntil = profile['streak_frozen_until'] as String?;
+  final parsed = frozenUntil == null ? null : DateTime.tryParse(frozenUntil);
 
   return StreakFreezeState(
     freezesUsedThisMonth: (usage?['streak_freezes_used'] as int?) ?? 0,
-    isFrozenToday: frozenUntil == today,
+    isFrozenToday: parsed != null && !dateOnly(parsed).isBefore(today),
   );
 });

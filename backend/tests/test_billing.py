@@ -121,6 +121,78 @@ class EffectivePlanTests(unittest.TestCase):
         )
 
 
+class ReferralBonusPlanTests(unittest.TestCase):
+    """
+    Referral bonus days (migration 091) layered on top of the paid plan.
+
+    The bonus is a fallback, never an override — the paid plan always wins
+    while its period is valid.
+    """
+
+    def setUp(self):
+        self.now = datetime(2026, 7, 22, 12, 0, tzinfo=timezone.utc)
+
+    def _at(self, **delta):
+        return (self.now + timedelta(**delta)).isoformat()
+
+    def test_free_user_with_live_bonus_gets_premium(self):
+        self.assertEqual(
+            pe.effective_plan(
+                "free", "active", None,
+                bonus_pro_until=self._at(days=5), now=self.now,
+            ),
+            ("premium", "active"),
+        )
+
+    def test_free_user_with_spent_bonus_stays_free(self):
+        self.assertEqual(
+            pe.effective_plan(
+                "free", "active", None,
+                bonus_pro_until=self._at(days=-1), now=self.now,
+            ),
+            ("free", "active"),
+        )
+
+    def test_lapsed_paid_user_falls_back_to_bonus(self):
+        # Paid period ended beyond the grace window, but referral days remain.
+        self.assertEqual(
+            pe.effective_plan(
+                "premium", "active", self._at(days=-4),
+                bonus_pro_until=self._at(days=3), now=self.now,
+            ),
+            ("premium", "active"),
+        )
+
+    def test_live_paid_plan_wins_over_bonus(self):
+        # A standard subscriber with bonus days must NOT be silently moved onto
+        # premium — grant_bonus_pro_days() stacks their days after the paid
+        # period instead, so nothing is lost by ignoring the bonus here.
+        self.assertEqual(
+            pe.effective_plan(
+                "standard", "active", self._at(days=10),
+                bonus_pro_until=self._at(days=30), now=self.now,
+            ),
+            ("standard", "active"),
+        )
+
+    def test_bonus_absent_matches_legacy_behaviour(self):
+        # No bonus argument at all — the pre-091 call signature must be unchanged.
+        self.assertEqual(
+            pe.effective_plan("premium", "active", self._at(days=-4), now=self.now),
+            ("free", "expired"),
+        )
+
+    def test_unparseable_bonus_fails_closed(self):
+        # Opposite of is_period_expired's fail-open: a bad value must not hand
+        # out paid access nobody paid for.
+        self.assertFalse(pe.is_bonus_active("not-a-date", now=self.now))
+
+    def test_naive_and_z_suffix_timestamps_parsed(self):
+        self.assertTrue(pe.is_bonus_active("2026-07-25T00:00:00Z", now=self.now))
+        self.assertTrue(pe.is_bonus_active("2026-07-25T00:00:00", now=self.now))
+        self.assertFalse(pe.is_bonus_active(None, now=self.now))
+
+
 class _FakePlanQuery:
     def __init__(self, row):
         self._row = row

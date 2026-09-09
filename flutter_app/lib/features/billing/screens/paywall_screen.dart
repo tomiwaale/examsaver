@@ -34,6 +34,7 @@ enum UpgradeReason {
   topicQuizLimit,
   difficultyLocked,
   usmleMode,
+  youtubeLocked,
   exportLocked,
   shareLocked,
   analyticsLocked,
@@ -62,6 +63,8 @@ extension UpgradeReasonX on UpgradeReason {
         return 'Unlock difficulty control';
       case UpgradeReason.usmleMode:
         return 'USMLE Clinical Mode';
+      case UpgradeReason.youtubeLocked:
+        return 'Study from YouTube';
       case UpgradeReason.exportLocked:
         return 'Export your study sets';
       case UpgradeReason.shareLocked:
@@ -96,6 +99,9 @@ extension UpgradeReasonX on UpgradeReason {
         return 'Choose Easy, Medium, or Hard questions — available on Standard and above.';
       case UpgradeReason.usmleMode:
         return 'Turn your lecture notes into board-style clinical case vignettes. Premium only.';
+      case UpgradeReason.youtubeLocked:
+        return 'Paste a YouTube link and get questions and a summary from the '
+            'video — available on Standard and above.';
       case UpgradeReason.exportLocked:
         return 'Download your study sets as PDF or CSV — available on Standard and above.';
       case UpgradeReason.shareLocked:
@@ -229,6 +235,14 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
                 subtext: widget.customMessage ?? widget.reason.subtext,
               ),
               const SizedBox(height: 24),
+
+              // Someone riding referral days already has premium and nothing to
+              // buy today. Say what they have and when it runs out, instead of
+              // pushing an upgrade they'd be paying for twice.
+              if (sub.isOnReferralBonus && sub.bonusProUntil != null) ...[
+                _ReferralBonusBanner(until: sub.bonusProUntil!),
+                const SizedBox(height: 16),
+              ],
 
               // ── Billing cycle toggle ────────────────────────────────────
               _BillingCycleToggle(
@@ -577,6 +591,51 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Shown when the user's premium access came from referral days rather than a
+/// payment (migration 091).
+class _ReferralBonusBanner extends StatelessWidget {
+  const _ReferralBonusBanner({required this.until});
+
+  final DateTime until;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = until.difference(DateTime.now()).inDays;
+    final remaining = days <= 0
+        ? 'Your free Premium ends today.'
+        : days == 1
+            ? 'You have 1 day of free Premium left.'
+            : 'You have $days days of free Premium left.';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.success.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.success.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.card_giftcard_rounded,
+              color: AppColors.success, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              '$remaining Invite more friends to keep it going, or subscribe '
+              'below for good.',
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _Header extends StatelessWidget {
   final String headline;

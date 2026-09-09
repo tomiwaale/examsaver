@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/notification_service.dart';
+import '../../../core/utils/local_date.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
@@ -132,8 +133,13 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
       await sb.from('profiles').select('streak').eq('id', user.id).single();
   final streakBefore = (before['streak'] as int?) ?? 0;
 
-  // Reset streak to 0 if user missed yesterday with no active freeze
-  await sb.rpc('check_streak_reset', params: {'p_user_id': user.id});
+  // Reset streak to 0 if user missed yesterday with no active freeze.
+  // The local date matters: CURRENT_DATE is UTC, so a user east of UTC opening
+  // the app just after midnight would otherwise be judged against yesterday.
+  await sb.rpc('check_streak_reset', params: {
+    'p_user_id': user.id,
+    'p_today': localDateString(DateTime.now()),
+  });
 
   // Fetch current state after reset
   final after = await sb

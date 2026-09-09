@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/notification_service.dart';
+import '../../referrals/services/pending_referral.dart';
 
 // ---------------------------------------------------------------------------
 // Auth state
@@ -74,16 +75,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// screen. Returns `false` when a session was issued immediately (the
   /// project has "Confirm email" turned off), meaning the user is already in.
   ///
-  /// [displayName], [phone] and [username] are passed as signup metadata
-  /// rather than written directly: with confirmation on there is no session
-  /// yet, so an insert against `profiles` would be refused by RLS. The
-  /// `handle_new_user` trigger (migration 072) copies them onto the profile.
+  /// [displayName], [phone], [username] and [referralCode] are passed as signup
+  /// metadata rather than written directly: with confirmation on there is no
+  /// session yet, so an insert against `profiles` would be refused by RLS. The
+  /// `handle_new_user` trigger (migrations 072, 091) copies them onto the
+  /// profile and attributes the referral.
   Future<bool> signUp({
     required String email,
     required String password,
     required String displayName,
     required String phone,
     String? username,
+    String? referralCode,
   }) async {
     final client = _client;
     if (client == null) throw Exception('Supabase not configured');
@@ -106,6 +109,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
       }
 
+      final code = referralCode?.trim().toUpperCase();
+
       final res = await client.auth.signUp(
         email: email,
         password: password,
@@ -113,8 +118,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
           'display_name': displayName,
           'phone': phone,
           if (username != null && username.isNotEmpty) 'username': username,
+          if (code != null && code.isNotEmpty) 'referral_code': code,
         },
       );
+
+      // The code has been handed over; drop it so it can never attach itself
+      // to a different account later. attach_referral() ignores an unknown or
+      // self-referring code, so there is nothing to retry if it didn't match.
+      if (code != null && code.isNotEmpty) PendingReferral.clear();
 
       if (res.session == null) {
         // With confirmations on, Supabase does not reveal that an address is

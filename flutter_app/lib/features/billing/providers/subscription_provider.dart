@@ -97,6 +97,11 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       billingProvider: data['billing_provider'] as String?,
       currentPeriodEnd: _parseDate(data['current_period_end']),
       trialEndsAt: _parseDate(data['trial_ends_at']),
+      // Absent on a backend deployed before migration 091 — default to a plain
+      // paid/free reading rather than claiming a bonus that isn't there.
+      bonusProUntil: _parseDate(data['bonus_pro_until']),
+      planSource: data['plan_source'] as String? ??
+          (plan == PlanTier.free ? 'none' : 'paid'),
       limits: PlanLimits.fromJson(data['limits'] as Map<String, dynamic>),
       usage: UsageStats.fromJson(data['usage'] as Map<String, dynamic>),
       isLoading: false,

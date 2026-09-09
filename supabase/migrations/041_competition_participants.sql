@@ -18,7 +18,7 @@ CREATE INDEX idx_comp_participants_user_id        ON public.competition_particip
 CREATE TABLE public.competition_attempts (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id  UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
-  user_id         UUAID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   -- question_order: array of competition_question IDs in the order presented to this student
   question_order  JSONB NOT NULL DEFAULT '[]',
   -- answers: [{question_id, selected_option, is_correct, time_taken_ms}]

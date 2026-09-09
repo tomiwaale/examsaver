@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Users,
   Trophy,
+  BarChart3,
   Settings,
   LogOut,
   BookOpen,
@@ -33,6 +34,7 @@ export default function OrgShell({ org, memberRole, children }: Props) {
   const navItems = [
     { label: "Overview",     href: base,                  icon: LayoutDashboard, exact: true },
     { label: "Competitions", href: `${base}/competitions`, icon: Trophy },
+    { label: "Results",      href: `${base}/results`,      icon: BarChart3 },
     { label: "Members",      href: `${base}/members`,      icon: Users },
     ...(memberRole === "owner" ? [
       { label: "Settings", href: `${base}/settings`, icon: Settings },
@@ -132,13 +134,14 @@ export default function OrgShell({ org, memberRole, children }: Props) {
   return (
     <div className="flex min-h-screen bg-surface">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex fixed left-0 top-0 h-full w-[260px] bg-primary flex-col z-50">
+      <aside data-shell="sidebar" className="hidden lg:flex fixed left-0 top-0 h-full w-[260px] bg-primary flex-col z-50">
         {sidebarContent}
       </aside>
 
       {/* Mobile drawer */}
       <>
         <div
+          data-shell="backdrop"
           className={cn(
             "lg:hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-40 transition-opacity duration-300",
             sidebarOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
@@ -146,6 +149,7 @@ export default function OrgShell({ org, memberRole, children }: Props) {
           onClick={() => setSidebarOpen(false)}
         />
         <aside
+          data-shell="sidebar"
           className={cn(
             "lg:hidden fixed left-0 top-0 h-full w-[280px] bg-primary flex flex-col z-50 transition-transform duration-300 ease-in-out",
             sidebarOpen ? "translate-x-0" : "-translate-x-full"
@@ -156,9 +160,9 @@ export default function OrgShell({ org, memberRole, children }: Props) {
       </>
 
       {/* Main content */}
-      <div className="flex-1 lg:ml-[260px] flex flex-col min-w-0">
+      <div data-shell="content" className="flex-1 lg:ml-[260px] flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 bg-white border-b border-gray-100 px-4 sm:px-6 h-16 flex items-center gap-4">
+        <header data-shell="topbar" className="sticky top-0 z-30 bg-white border-b border-gray-100 px-4 sm:px-6 h-16 flex items-center gap-4">
           <button
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors"
@@ -170,7 +174,7 @@ export default function OrgShell({ org, memberRole, children }: Props) {
             <span className="text-xs text-gray-400 hidden sm:block">{org.name}</span>
           </div>
         </header>
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <main data-shell="main" className="flex-1 p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>

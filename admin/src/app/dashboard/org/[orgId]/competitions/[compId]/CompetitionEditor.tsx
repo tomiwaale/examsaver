@@ -2,23 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
-  ArrowLeft, Trophy, ListChecks, Eye, Save, Loader2,
+  Trophy, ListChecks, Eye, Save, Loader2,
   Plus, Trash2, Check, X, ChevronUp, ChevronDown, Copy, AlertCircle,
   Radio, StopCircle, Upload, Sparkles,
 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
-import type { Competition, CompetitionQuestion, CompetitionStatus, QuestionDifficulty, QuestionDraft } from "@/types/database";
-
-// ─── status helpers ───────────────────────────────────────────────────────────
-const STATUS_META: Record<CompetitionStatus, { label: string; variant: "default" | "info" | "success" | "warning" | "danger" | "purple" }> = {
-  draft:     { label: "Draft",      variant: "default" },
-  published: { label: "Published",  variant: "info" },
-  live:      { label: "Live",       variant: "success" },
-  ended:     { label: "Ended",      variant: "purple" },
-  cancelled: { label: "Cancelled",  variant: "danger" },
-};
+import CompetitionNav, { STATUS_META } from "./CompetitionNav";
+import TimingControl, { formatTotal } from "@/components/competitions/TimingControl";
+import type { Competition, CompetitionQuestion, QuestionDifficulty, QuestionDraft } from "@/types/database";
 
 const DIFFICULTY_OPTIONS: QuestionDifficulty[] = ["easy", "medium", "hard"];
 const OPTION_LABELS = ["A", "B", "C", "D"];
@@ -74,6 +66,7 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
           starts_at: comp.starts_at,
           ends_at: comp.ends_at,
           duration_seconds: comp.duration_seconds,
+          seconds_per_question: comp.seconds_per_question,
           visibility: comp.visibility,
           eligibility_email_domain: comp.eligibility_email_domain,
           max_participants: comp.max_participants,
@@ -371,27 +364,17 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
   // ─── render ──────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6 max-w-3xl">
-      {/* Header */}
-      <div className="flex items-start gap-3">
-        <Link
-          href={`/dashboard/org/${orgId}/competitions`}
-          className="mt-1 w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-gray-200 transition-colors flex-shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-        </Link>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-gray-900 truncate">{comp.title}</h1>
-            <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-          </div>
-          <p className="text-xs text-gray-400 mt-0.5">
-            {questions.length} question{questions.length !== 1 ? "s" : ""}
-            {comp.invite_code ? ` · Code: ${comp.invite_code}` : ""}
-          </p>
-        </div>
-      </div>
+      <CompetitionNav
+        orgId={orgId}
+        compId={comp.id}
+        title={comp.title}
+        status={comp.status}
+        subtitle={`${questions.length} question${questions.length !== 1 ? "s" : ""}${
+          comp.invite_code ? ` · Code: ${comp.invite_code}` : ""
+        }`}
+      />
 
-      {/* Tabs */}
+      {/* Setup tabs */}
       <div className="flex gap-1 border-b border-gray-100">
         {([
           { id: "questions", label: "Questions",    icon: ListChecks },
@@ -680,6 +663,30 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
             </div>
           </div>
 
+          <p className="text-xs text-gray-500 -mt-2">
+            {comp.starts_at
+              ? comp.ends_at
+                ? "This competition goes live and ends on its own at these times — nobody has to be at a screen."
+                : "It goes live on its own at the start time. Without an end time it stays open until you end it manually."
+              : "Set a start time and it goes live on its own; otherwise you'll need to press Go Live yourself."}
+          </p>
+
+          <TimingControl
+            secondsPerQuestion={comp.seconds_per_question}
+            durationSeconds={comp.duration_seconds}
+            questionCount={questions.length}
+            disabled={isLocked}
+            onChange={(next) => {
+              setComp((c) => ({
+                ...c,
+                seconds_per_question: next.seconds_per_question,
+                duration_seconds: next.duration_seconds,
+              }));
+              setDetailsDirty(true);
+              setDetailsSaved(false);
+            }}
+          />
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Max Participants</label>
             <input
@@ -727,7 +734,12 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
                 { label: "Title",          value: comp.title },
                 { label: "Status",         value: <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge> },
                 { label: "Questions",      value: `${questions.length}` },
-                { label: "Duration",       value: `${Math.floor(comp.duration_seconds / 60)} minutes` },
+                {
+                  label: "Timing",
+                  value: comp.seconds_per_question
+                    ? `${comp.seconds_per_question}s per question · ${formatTotal(comp.duration_seconds)} total`
+                    : `${formatTotal(comp.duration_seconds)} for the whole quiz`,
+                },
                 { label: "Visibility",     value: comp.visibility === "invite_only" ? "Invite Only" : "Public" },
                 { label: "Invite Code",    value: comp.invite_code ? (
                   <span className="flex items-center gap-2">
@@ -759,7 +771,7 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
             {[
               { label: "At least 1 question added",   ok: questions.length >= 1 },
               { label: "Title is set",                ok: !!comp.title.trim() },
-              { label: "Duration configured",         ok: comp.duration_seconds >= 300 },
+              { label: "Timing configured",           ok: comp.duration_seconds >= 30 },
               { label: "Start time set",              ok: !!comp.starts_at },
               { label: "End window set",              ok: !!comp.ends_at },
             ].map(({ label, ok }) => (
@@ -794,7 +806,10 @@ export default function CompetitionEditor({ orgId, competition: initial, initial
             <div className="space-y-3">
               <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-blue-700">
                 <Check className="w-4 h-4 flex-shrink-0" />
-                Published. Students can join using the invite code. Click &ldquo;Go Live&rdquo; when you&apos;re ready to open the quiz.
+                Published. Students can join using the invite code.{" "}
+                {comp.starts_at
+                  ? "It opens automatically at the scheduled start time — or press Go Live to start it now."
+                  : "Click \u201cGo Live\u201d when you\u2019re ready to open the quiz."}
               </div>
               <button
                 onClick={() => handleStatusChange("go_live")}

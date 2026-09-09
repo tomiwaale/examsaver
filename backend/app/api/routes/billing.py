@@ -25,7 +25,12 @@ from app.services import flutterwave as flw
 from app.services import geo
 from app.services import google_play as play
 from app.services.google_play import load_service_account_json
-from app.services.plan_enforcement import effective_plan, is_period_expired
+from app.services.plan_enforcement import (
+    effective_plan,
+    fetch_bonus_pro_until,
+    is_bonus_active,
+    is_period_expired,
+)
 
 router = APIRouter()
 
@@ -536,16 +541,37 @@ async def get_billing_status(
     async def fetch_plan(plan_id: str):
         return await sb.table("subscription_plans").select("*").eq("id", plan_id).single().execute()
 
-    profile_res = await fetch_profile()
+    profile_res, bonus_until = await asyncio.gather(
+        fetch_profile(),
+        fetch_bonus_pro_until(current_user.id, sb),
+    )
     profile = profile_res.data or {}
 
     # Collapse a lapsed paid plan to free/expired at read time so the client and
-    # every quota check see the same effective plan the expiry cron will write.
+    # every quota check see the same effective plan the expiry cron will write,
+    # then let referral bonus days (091) stand in for a paid plan.
     plan_id, plan_status = effective_plan(
         profile.get("plan", "free"),
         profile.get("plan_status", "active"),
         profile.get("current_period_end"),
+        bonus_pro_until=bonus_until,
     )
+
+    # Why the client is on this plan. The paywall reads this to show "Premium
+    # until <date>, earned from referrals" instead of an upgrade CTA — a user
+    # riding bonus days has nothing to buy and should not be nagged.
+    # Tested against the RAW plan, not plan_id: effective_plan() has already
+    # rewritten plan_id to "premium" for a bonus-riding free user, so keying off
+    # it here would label every bonus as "paid".
+    if (
+        profile.get("plan", "free") != "free"
+        and not is_period_expired(profile.get("current_period_end"))
+    ):
+        plan_source = "paid"
+    elif is_bonus_active(bonus_until):
+        plan_source = "referral_bonus"
+    else:
+        plan_source = "none"
 
     # Resolve billing currency from the client's IP for free users who haven't
     # been geo-located yet. Browser locale is unreliable on the web (a Nigerian
@@ -571,6 +597,8 @@ async def get_billing_status(
         "billing_provider": profile.get("billing_provider"),
         "current_period_end": profile.get("current_period_end"),
         "trial_ends_at": profile.get("trial_ends_at"),
+        "bonus_pro_until": bonus_until,
+        "plan_source": plan_source,
         "limits": {
             "uploads_per_month": p.get("uploads_per_month", 3),
             "max_file_size_mb": p.get("max_file_size_mb", 5),
@@ -580,6 +608,10 @@ async def get_billing_status(
             "chat_messages_per_day": p.get("chat_messages_per_day", 10),
             "can_set_difficulty": p.get("can_set_difficulty", False),
             "can_usmle_mode": p.get("can_usmle_mode", False),
+            # Defaults by plan, not to False: before migration 084 lands this
+            # would otherwise tell a paid user's app that YouTube is locked
+            # while the backend happily accepts the import.
+            "can_youtube_import": p.get("can_youtube_import", plan_id != "free"),
             "can_export": p.get("can_export", False),
             "can_send_shared_sets": p.get("can_send_shared_sets", False),
             "streak_freezes_per_month": p.get("streak_freezes_per_month", 0),

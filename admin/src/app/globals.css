@@ -58,3 +58,45 @@
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-gray-400;
 }
+
+/* ── Print ───────────────────────────────────────────────────────────────────
+   The competition report is designed to be saved as a PDF straight from the
+   browser, which means the dashboard chrome around it must not come along.
+   Marked in OrgShell with data-shell so this doesn't depend on Tailwind's
+   generated class names. */
+@media print {
+  [data-shell="sidebar"],
+  [data-shell="topbar"],
+  [data-shell="backdrop"],
+  .no-print {
+    display: none !important;
+  }
+  [data-shell="content"] {
+    margin-left: 0 !important;
+  }
+  [data-shell="main"] {
+    padding: 0 !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .card {
+    box-shadow: none !important;
+    border-color: #e5e7eb !important;
+  }
+  .print-break {
+    break-before: page;
+    page-break-before: always;
+  }
+  /* Keep a student's row or a question block from splitting across pages. */
+  .print-keep {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  table {
+    font-size: 10px;
+  }
+  thead {
+    display: table-header-group;
+  }
+}

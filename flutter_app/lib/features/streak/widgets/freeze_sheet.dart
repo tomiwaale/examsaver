@@ -7,6 +7,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/local_date.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../providers/freeze_provider.dart';
@@ -104,6 +105,10 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
     super.dispose();
   }
 
+  /// Server's answer for the freeze just activated, used for the confirmation
+  /// copy and the optimistic state before the provider refetches.
+  FreezeResult? _activated;
+
   Future<void> _activate(FreezeState freeze) async {
     if (!freeze.canActivate || _activating) return;
 
@@ -120,13 +125,26 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
       _pulseCtrl.stop();
       await _activateCtrl.forward();
 
-      await activateFreeze(ref);
+      final result = await activateFreeze(ref);
 
       if (mounted) {
         setState(() {
+          _activated = result;
           _justActivated = true;
           _activating = false;
         });
+      }
+    } on StreakNotProtectableException catch (e) {
+      // The gap is too wide to bridge — no freeze was spent.
+      if (mounted) {
+        setState(() => _activating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -178,12 +196,13 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
     );
   }
 
-  // After activation, we show the "frozen today" state immediately
-  // without waiting for the provider refetch
+  // After activation, show the protected state immediately without waiting
+  // for the provider refetch. The server tells us which day it covered.
   FreezeState _activatedState(FreezeState f) => FreezeState(
         freezesTotal: f.freezesTotal,
-        freezesUsed: f.freezesUsed + 1,
-        isFrozenToday: true,
+        freezesUsed:
+            _activated?.alreadyActive == true ? f.freezesUsed : f.freezesUsed + 1,
+        protectedDay: _activated?.protectedDay ?? dateOnly(DateTime.now()),
       );
 
   Widget _buildContent(FreezeState freeze) {
@@ -207,7 +226,7 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
           builder: (_, child) {
             final scale = _activating
                 ? _activateScale.value
-                : (_streakAtRisk && !freeze.isFrozenToday ? _pulse.value : 1.0);
+                : (_streakAtRisk && !freeze.isFrozen ? _pulse.value : 1.0);
             final flashOpacity = _activating ? _activateFlash.value : 0.0;
             return Transform.scale(
               scale: scale,
@@ -264,7 +283,9 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
       );
     }
 
-    if (freeze.isFrozenToday) {
+    if (freeze.isFrozen) {
+      final tomorrow = freeze.protectsTomorrow;
+      final restored = _activated?.restoredStreak;
       return Column(
         children: [
           Row(
@@ -274,7 +295,7 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
                   color: AppColors.info, size: 20),
               const SizedBox(width: 8),
               Text(
-                'Streak Protected Today',
+                tomorrow ? 'Streak Protected Tomorrow' : 'Streak Protected',
                 style:
                     AppTextStyles.headingMedium.copyWith(color: AppColors.info),
               ),
@@ -282,8 +303,14 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
           ),
           const SizedBox(height: 8),
           Text(
-            'Your streak is safe even if you miss today. '
-            'See you tomorrow — keep that streak alive!',
+            restored != null
+                ? 'Your $restored-day streak is back. The day you missed is '
+                    'covered — study today to keep it growing.'
+                : tomorrow
+                    ? 'You\'ve already studied today, so this freeze covers '
+                        'tomorrow. Miss it and your streak still stands.'
+                    : 'Your streak is safe even if you miss today. '
+                        'See you tomorrow — keep that streak alive!',
             style: AppTextStyles.bodyMedium
                 .copyWith(color: AppColors.textSecondary),
             textAlign: TextAlign.center,
@@ -390,7 +417,7 @@ class _FreezeSheetState extends ConsumerState<_FreezeSheet>
       );
     }
 
-    if (freeze.isFrozenToday) {
+    if (freeze.isFrozen) {
       return ExamSaverButton(
         label: 'Got it',
         variant: ExamSaverButtonVariant.outline,
@@ -442,14 +469,14 @@ class _ShieldWidget extends StatelessWidget {
 
   Color get _primaryColor {
     if (freeze.isLocked) return AppColors.textMuted;
-    if (freeze.isFrozenToday) return AppColors.info;
+    if (freeze.isFrozen) return AppColors.info;
     if (!freeze.hasFreeze) return AppColors.textMuted;
     return AppColors.primary;
   }
 
   Color get _secondaryColor {
     if (freeze.isLocked) return const Color(0xFF9CA3AF);
-    if (freeze.isFrozenToday) return const Color(0xFF0EA5E9);
+    if (freeze.isFrozen) return const Color(0xFF0EA5E9);
     if (!freeze.hasFreeze) return const Color(0xFF9CA3AF);
     return AppColors.primaryLight;
   }
@@ -471,8 +498,8 @@ class _ShieldWidget extends StatelessWidget {
             painter: _ShieldPainter(
               primaryColor: primary,
               secondaryColor: secondary,
-              isActive: freeze.isFrozenToday,
-              isEmpty: !freeze.hasFreeze && !freeze.isFrozenToday,
+              isActive: freeze.isFrozen,
+              isEmpty: !freeze.hasFreeze && !freeze.isFrozen,
             ),
           ),
           // Inner content
@@ -481,7 +508,7 @@ class _ShieldWidget extends StatelessWidget {
             child: Column(
               children: [
                 Icon(
-                  freeze.isFrozenToday
+                  freeze.isFrozen
                       ? Icons.check_rounded
                       : freeze.isLocked
                           ? Icons.lock_rounded
@@ -492,7 +519,7 @@ class _ShieldWidget extends StatelessWidget {
                   size: 36,
                 ),
                 const SizedBox(height: 4),
-                if (!freeze.isLocked && !freeze.isFrozenToday)
+                if (!freeze.isLocked && !freeze.isFrozen)
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -513,7 +540,7 @@ class _ShieldWidget extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (freeze.isFrozenToday)
+                if (freeze.isFrozen)
                   Text(
                     'Active',
                     style: AppTextStyles.labelMedium.copyWith(

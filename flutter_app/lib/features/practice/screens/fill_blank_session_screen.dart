@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/utils/local_date.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -269,8 +270,10 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
     try {
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId != null) {
-        await Supabase.instance.client
-            .rpc('update_streak', params: {'p_user_id': userId});
+        await Supabase.instance.client.rpc('update_streak', params: {
+          'p_user_id': userId,
+          'p_today': localDateString(DateTime.now()),
+        });
         await Supabase.instance.client
             .rpc('award_xp', params: {'p_user_id': userId, 'p_amount': 5});
         await Supabase.instance.client.rpc('log_activity', params: {

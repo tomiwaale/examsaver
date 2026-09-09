@@ -13,6 +13,7 @@ import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/explain_sheet.dart';
 import '../widgets/topic_quiz_sheet.dart';
+import '../../../shared/widgets/fade_slide_in.dart';
 
 class PracticeScreen extends ConsumerWidget {
   const PracticeScreen({super.key});
@@ -128,14 +129,19 @@ class PracticeScreen extends ConsumerWidget {
                 }
                 return SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (ctx, i) => Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child:
-                            _MaterialPracticeCard(material: readyMaterials[i]),
+                  sliver: EntranceScope(
+                    child: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (ctx, i) => Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: FadeSlideIn.listItem(
+                            index: i,
+                            child: _MaterialPracticeCard(
+                                material: readyMaterials[i]),
+                          ),
+                        ),
+                        childCount: readyMaterials.length,
                       ),
-                      childCount: readyMaterials.length,
                     ),
                   ),
                 );
@@ -224,8 +230,8 @@ class _QuickStartEntry extends StatelessWidget {
               onLongPress: () => context.push(AppRoutes.savedExplanations),
               onTap: () => showExplainSheet(context),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 13),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 child: Row(
                   children: [
                     const Icon(Icons.lightbulb_rounded,

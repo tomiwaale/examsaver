@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 // ─── Competition ──────────────────────────────────────────────────────────────
 class CompetitionModel {
   final String id;
@@ -77,14 +75,19 @@ class CompetitionModel {
   bool get isEnded => status == 'ended';
   bool get isActive => status == 'published' || status == 'live';
 
-  /// Whether the quiz-taking window is currently open
+  /// Whether the quiz-taking window is currently open.
+  ///
+  /// Mirrors the gate in `start_competition_attempt`: a live competition is
+  /// open, a published one opens at its start time, and a published one with no
+  /// start time waits for an organiser to take it live. Keeping the two in step
+  /// is what stops the app offering an "Enter Quiz" button the server refuses.
   bool get isWithinWindow {
     final now = DateTime.now().toUtc();
-    final start = startsAt?.toUtc();
     final end = endsAt?.toUtc();
-    if (start != null && now.isBefore(start)) return false;
     if (end != null && now.isAfter(end)) return false;
-    return isActive;
+    if (isLive) return true;
+    final start = startsAt?.toUtc();
+    return isPublished && start != null && !now.isBefore(start);
   }
 
   Duration? get timeUntilStart {
@@ -104,13 +107,19 @@ class CompetitionModel {
 }
 
 // ─── CompetitionQuestion ──────────────────────────────────────────────────────
+/// A question as the server hands it to a student.
+///
+/// [correctOption] and [explanation] are null until the student has answered:
+/// the answer key stays in the database and comes back one question at a time
+/// from `submit_competition_answer`. Options arrive already shuffled by the
+/// server, so the indices here are the ones to send back.
 class CompetitionQuestion {
   final String id;
   final String competitionId;
   final String questionText;
   final List<String> options;         // always 4
-  final int correctOption;            // 0-indexed into `options`
-  final String? explanation;
+  final int? correctOption;           // 0-indexed into `options`; null until answered
+  final String? explanation;          // null until answered
   final String? topic;
   final String difficulty;
   final int displayOrder;
@@ -120,7 +129,7 @@ class CompetitionQuestion {
     required this.competitionId,
     required this.questionText,
     required this.options,
-    required this.correctOption,
+    this.correctOption,
     this.explanation,
     this.topic,
     required this.difficulty,
@@ -133,24 +142,38 @@ class CompetitionQuestion {
         competitionId: j['competition_id'] as String,
         questionText: j['question_text'] as String,
         options: List<String>.from(j['options'] as List),
-        correctOption: (j['correct_option'] as num).toInt(),
+        correctOption: (j['correct_option'] as num?)?.toInt(),
         explanation: j['explanation'] as String?,
         topic: j['topic'] as String?,
         difficulty: (j['difficulty'] as String?) ?? 'medium',
         displayOrder: (j['display_order'] as num?)?.toInt() ?? 0,
       );
+}
 
-  CompetitionQuestion copyWith({List<String>? options, int? correctOption}) =>
-      CompetitionQuestion(
-        id: id,
-        competitionId: competitionId,
-        questionText: questionText,
-        options: options ?? this.options,
-        correctOption: correctOption ?? this.correctOption,
-        explanation: explanation,
-        topic: topic,
-        difficulty: difficulty,
-        displayOrder: displayOrder,
+/// What the server sends back after grading a single answer.
+class AnswerReveal {
+  final bool isCorrect;
+  final int selectedOption;
+  final int? correctOption;
+  final String? explanation;
+  /// The question's own timer ran out before an answer was chosen. No credit,
+  /// and nothing was selected — [selectedOption] is -1.
+  final bool timedOut;
+
+  const AnswerReveal({
+    required this.isCorrect,
+    required this.selectedOption,
+    this.correctOption,
+    this.explanation,
+    this.timedOut = false,
+  });
+
+  factory AnswerReveal.fromJson(Map<String, dynamic> j) => AnswerReveal(
+        isCorrect: (j['is_correct'] as bool?) ?? false,
+        selectedOption: (j['selected_option'] as num?)?.toInt() ?? -1,
+        correctOption: (j['correct_option'] as num?)?.toInt(),
+        explanation: j['explanation'] as String?,
+        timedOut: (j['timed_out'] as bool?) ?? false,
       );
 }
 
@@ -165,6 +188,19 @@ class CompetitionAttempt {
   final DateTime? submittedAt;
   final int score;
   final bool isComplete;
+  /// When this attempt stops accepting answers, per the server: the student's
+  /// own timer capped by the competition window. Only present on payloads that
+  /// come from the attempt RPCs.
+  final DateTime? deadlineAt;
+  /// The server's clock at the moment this payload was built, so the countdown
+  /// can be run against it rather than a device clock that may be wrong.
+  final DateTime? serverNow;
+  /// Set only when the organisation put a timer on each question. The whole
+  /// per-question countdown is server-enforced; this is here to label it.
+  final int? secondsPerQuestion;
+  /// When the question the student is currently on stops accepting an answer.
+  /// Null when the competition uses a single whole-quiz budget.
+  final DateTime? questionDeadlineAt;
 
   CompetitionAttempt({
     required this.id,
@@ -176,6 +212,10 @@ class CompetitionAttempt {
     this.submittedAt,
     required this.score,
     required this.isComplete,
+    this.deadlineAt,
+    this.serverNow,
+    this.secondsPerQuestion,
+    this.questionDeadlineAt,
   });
 
   factory CompetitionAttempt.fromJson(Map<String, dynamic> j) =>
@@ -193,49 +233,42 @@ class CompetitionAttempt {
             : null,
         score: (j['score'] as num?)?.toInt() ?? 0,
         isComplete: (j['is_complete'] as bool?) ?? false,
+        deadlineAt: j['deadline_at'] != null
+            ? DateTime.parse(j['deadline_at'] as String)
+            : null,
+        serverNow: j['server_now'] != null
+            ? DateTime.parse(j['server_now'] as String)
+            : null,
+        secondsPerQuestion: (j['seconds_per_question'] as num?)?.toInt(),
+        questionDeadlineAt: j['question_deadline_at'] != null
+            ? DateTime.parse(j['question_deadline_at'] as String)
+            : null,
       );
-
-  /// Deadline this student must submit by
-  DateTime get deadline =>
-      startedAt.add(Duration(seconds: _durationFromParent ?? 1800));
-
-  // Injected after fetch
-  int? _durationFromParent;
-  CompetitionAttempt withDuration(int seconds) {
-    final copy = CompetitionAttempt(
-      id: id, competitionId: competitionId, userId: userId,
-      questionOrder: questionOrder, answers: answers,
-      startedAt: startedAt, submittedAt: submittedAt,
-      score: score, isComplete: isComplete,
-    ).._durationFromParent = seconds;
-    return copy;
-  }
-
-  int get secondsRemaining {
-    final d = _durationFromParent ?? 1800;
-    final elapsed = DateTime.now().toUtc().difference(startedAt.toUtc()).inSeconds;
-    return (d - elapsed).clamp(0, d);
-  }
 }
 
 class AttemptAnswer {
   final String questionId;
-  final int selectedOption;
+  /// Null when the question's timer ran out before anything was chosen — the
+  /// server records the forfeit with no selection.
+  final int? selectedOption;
   final bool isCorrect;
   final int timeTakenMs;
+  final bool timedOut;
 
   const AttemptAnswer({
     required this.questionId,
     required this.selectedOption,
     required this.isCorrect,
     required this.timeTakenMs,
+    this.timedOut = false,
   });
 
   factory AttemptAnswer.fromJson(Map<String, dynamic> j) => AttemptAnswer(
         questionId: j['question_id'] as String,
-        selectedOption: (j['selected_option'] as num).toInt(),
+        selectedOption: (j['selected_option'] as num?)?.toInt(),
         isCorrect: (j['is_correct'] as bool?) ?? false,
         timeTakenMs: (j['time_taken_ms'] as num?)?.toInt() ?? 0,
+        timedOut: (j['timed_out'] as bool?) ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -243,6 +276,7 @@ class AttemptAnswer {
         'selected_option': selectedOption,
         'is_correct': isCorrect,
         'time_taken_ms': timeTakenMs,
+        'timed_out': timedOut,
       };
 }
 
@@ -269,47 +303,4 @@ class LeaderboardEntry {
         score: (j['score'] as num?)?.toInt() ?? 0,
         rank: (j['rank'] as num?)?.toInt() ?? 0,
       );
-}
-
-// ─── Randomization helper ─────────────────────────────────────────────────────
-List<CompetitionQuestion> applyRandomization({
-  required List<CompetitionQuestion> questions,
-  required String userId,
-  required String competitionId,
-  required bool randomizeQuestions,
-  required bool randomizeOptions,
-}) {
-  // Deterministic seed so the same user always sees the same order
-  final seedStr = userId + competitionId;
-  final seed = seedStr.codeUnits.fold(0, (a, b) => a ^ (b * 2654435761));
-  final rng = math.Random(seed.abs());
-
-  var result = List<CompetitionQuestion>.from(questions);
-
-  if (randomizeQuestions) {
-    // Fisher-Yates with deterministic RNG
-    for (var i = result.length - 1; i > 0; i--) {
-      final j = rng.nextInt(i + 1);
-      final tmp = result[i];
-      result[i] = result[j];
-      result[j] = tmp;
-    }
-  }
-
-  if (randomizeOptions) {
-    result = result.map((q) {
-      final indexed = q.options.asMap().entries.toList();
-      for (var i = indexed.length - 1; i > 0; i--) {
-        final j = rng.nextInt(i + 1);
-        final tmp = indexed[i];
-        indexed[i] = indexed[j];
-        indexed[j] = tmp;
-      }
-      final newOptions = indexed.map((e) => e.value).toList();
-      final newCorrect = indexed.indexWhere((e) => e.key == q.correctOption);
-      return q.copyWith(options: newOptions, correctOption: newCorrect);
-    }).toList();
-  }
-
-  return result;
 }

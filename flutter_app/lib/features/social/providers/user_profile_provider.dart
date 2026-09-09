@@ -43,21 +43,26 @@ class UserProfileData {
   }
 }
 
+/// One line of someone else's activity.
+///
+/// Deliberately carries no `metadata`: the activity rows store the title of the
+/// material or study set the action happened on, and that is nobody else's
+/// business — what you are reading, revising or uploading can give away a
+/// course, an employer or a diagnosis. Followers see *that* you studied, never
+/// *what*. The title is left in the database and never requested here, so it
+/// cannot leak through a widget that forgets to hide it.
 class UserActivityItem {
   final String type;
-  final Map<String, dynamic> metadata;
   final DateTime createdAt;
 
   const UserActivityItem({
     required this.type,
-    required this.metadata,
     required this.createdAt,
   });
 
   factory UserActivityItem.fromJson(Map<String, dynamic> j) =>
       UserActivityItem(
         type: j['type'] as String,
-        metadata: Map<String, dynamic>.from((j['metadata'] as Map?) ?? {}),
         createdAt: DateTime.parse(j['created_at'] as String),
       );
 }
@@ -119,7 +124,7 @@ final userActivityProvider =
     FutureProvider.family<List<UserActivityItem>, String>((ref, userId) async {
   final resp = await Supabase.instance.client
       .from('activity_feed')
-      .select('type, metadata, created_at')
+      .select('type, created_at')
       .eq('user_id', userId)
       .order('created_at', ascending: false)
       .limit(10);

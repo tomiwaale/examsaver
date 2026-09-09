@@ -2,13 +2,14 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/animated_count.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../shared/widgets/skeleton.dart';
 import '../../billing/utils/upgrade_guard.dart';
 import '../../billing/providers/subscription_provider.dart';
+import '../../streak/providers/freeze_provider.dart';
 import '../providers/analytics_provider.dart';
 
 class AnalyticsScreen extends ConsumerWidget {
@@ -54,21 +55,22 @@ class _AnalyticsBody extends ConsumerWidget {
               Row(
                 children: [
                   _StatTile(
-                    value: '${data.totalCardsReviewed}',
+                    value: data.totalCardsReviewed,
                     label: 'Cards Reviewed',
                     icon: Icons.style_rounded,
                     color: AppColors.primary,
                   ),
                   const SizedBox(width: 12),
                   _StatTile(
-                    value: '${data.currentStreak}',
+                    value: data.currentStreak,
                     label: 'Day Streak',
                     icon: Icons.local_fire_department_rounded,
                     color: AppColors.streakFire,
                   ),
                   const SizedBox(width: 12),
                   _StatTile(
-                    value: '${(data.accuracy * 100).round()}%',
+                    value: data.accuracy * 100,
+                    format: (v) => '${v.round()}%',
                     label: 'Accuracy',
                     icon: Icons.track_changes_rounded,
                     color: AppColors.success,
@@ -103,21 +105,22 @@ class _AnalyticsBody extends ConsumerWidget {
               Row(
                 children: [
                   _StatTile(
-                    value: _formatXp(data.totalXp),
+                    value: data.totalXp,
+                    format: (v) => _formatXp(v.round()),
                     label: 'Total XP',
                     icon: Icons.emoji_events_rounded,
                     color: AppColors.gold,
                   ),
                   const SizedBox(width: 12),
                   _StatTile(
-                    value: '${data.totalMaterials}',
+                    value: data.totalMaterials,
                     label: 'Materials',
                     icon: Icons.menu_book_rounded,
                     color: AppColors.info,
                   ),
                   const SizedBox(width: 12),
                   _StatTile(
-                    value: '${data.uploadsUsedThisMonth}',
+                    value: data.uploadsUsedThisMonth,
                     label: 'Uploads / mo',
                     icon: Icons.upload_rounded,
                     color: AppColors.accent,
@@ -214,12 +217,19 @@ class _SectionHeader extends StatelessWidget {
 // ── Stat tile ─────────────────────────────────────────────────────────────────
 
 class _StatTile extends StatelessWidget {
-  final String value;
+  final num value;
   final String label;
   final IconData icon;
   final Color color;
+
+  /// Renders the in-flight value. Defaults to a plain rounded integer; tiles
+  /// showing a unit or an abbreviation pass their own so the suffix rides along
+  /// with the count instead of appearing only at the end.
+  final String Function(num)? format;
+
   const _StatTile({
     required this.value,
+    this.format,
     required this.label,
     required this.icon,
     required this.color,
@@ -238,8 +248,11 @@ class _StatTile extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 6),
-            Text(value,
-                style: AppTextStyles.headingSmall.copyWith(color: color)),
+            AnimatedCount(
+              value: value,
+              format: format ?? (v) => '${v.round()}',
+              style: AppTextStyles.headingSmall.copyWith(color: color),
+            ),
             const SizedBox(height: 2),
             Text(label,
                 style: AppTextStyles.caption, textAlign: TextAlign.center),
@@ -557,38 +570,40 @@ class _StreakFreezeCard extends ConsumerWidget {
 
   Future<void> _applyFreeze(BuildContext context, WidgetRef ref) async {
     try {
-      final today = DateTime.now();
-      final todayStr =
-          '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-      final monthStart =
-          '${today.year}-${today.month.toString().padLeft(2, '0')}-01';
-
-      final sb = Supabase.instance.client;
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId == null) return;
 
-      // Update streak_frozen_until on profile
-      await sb
-          .from('profiles')
-          .update({'streak_frozen_until': todayStr}).eq('id', userId);
-
-      // Increment freeze counter in usage_tracking
-      await sb.rpc('increment_streak_freeze', params: {
-        'p_user_id': userId,
-        'p_month': monthStart,
-      });
+      // Single source of truth: the RPC picks the day at risk, writes
+      // streak_frozen_until, and fires the haptic + notification. Writing the
+      // profile from here as well used to stamp the wrong day and silently
+      // defeat the freeze.
+      final result = await activateFreeze(ref);
 
       // Refresh freeze state
       ref.invalidate(streakFreezeProvider);
 
-      // Haptic feedback + cancel the at-risk notification for tonight
-      await NotificationService.onFreezeActivated();
-
+      if (context.mounted) {
+        final restored = result.restoredStreak;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              restored != null
+                  ? 'Your $restored-day streak is back — the missed day is covered.'
+                  : result.protectsToday
+                      ? 'Streak frozen for today! Your streak is safe.'
+                      : 'Freeze active for tomorrow — your streak survives if you miss it.',
+            ),
+            backgroundColor: AppColors.info,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } on StreakNotProtectableException catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Streak frozen for today! Your streak is safe.'),
-            backgroundColor: AppColors.info,
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
