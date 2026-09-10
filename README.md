@@ -163,6 +163,8 @@ Deploy:
 ```bash
 supabase functions deploy send-reengagement-notifications --no-verify-jwt
 supabase functions deploy admin-push-notification
+# Default avatars at signup (migration 093 triggers it; needs no extra env)
+supabase functions deploy generate-avatar
 ```
 
 ---

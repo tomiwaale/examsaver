@@ -1,9 +1,10 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/dicebear_avatar.dart';
 import '../../auth/providers/auth_provider.dart';
 
 // ── Weekly activity ───────────────────────────────────────────────────────────
@@ -139,11 +140,33 @@ Future<String> uploadAvatar({
       ),
     );
   } on StorageException catch (error) {
+    // Always log what the server actually said. The user-facing strings below
+    // are deliberately vague, and that vagueness is why a missing set of
+    // storage RLS policies went unnoticed for the whole life of this feature:
+    // every upload answered 403 "new row violates row-level security policy"
+    // and the app said only "Photo upload failed right now." (see 094).
+    debugPrint('[avatar] upload to "$path" failed: '
+        'status=${error.statusCode} error=${error.error} msg=${error.message}');
+
     final details = '${error.message} ${error.error ?? ''}'.toLowerCase();
+
+    // Note the substring: the server says "Invalid Storage request", so a
+    // check for "invalid request" never matches it.
     if (error.statusCode == '404' &&
-        (details.contains('bucket') || details.contains('invalid request'))) {
+        (details.contains('bucket') ||
+            details.contains('invalid storage request') ||
+            details.contains('invalid request'))) {
       throw const AvatarUploadException(
         'Photo upload is unavailable right now because avatar storage is not set up yet.',
+      );
+    }
+
+    // A policy rejection is a server misconfiguration, not something the user
+    // can fix by retrying — say so differently so the two never blur again.
+    if (error.statusCode == '403' || details.contains('row-level security')) {
+      throw const AvatarUploadException(
+        'Photo upload was rejected by the server. This is a configuration '
+        'problem on our side, not something you did.',
       );
     }
 
@@ -157,6 +180,40 @@ Future<String> uploadAvatar({
   return Uri.parse(publicUrl).replace(queryParameters: {
     'v': DateTime.now().millisecondsSinceEpoch.toString()
   }).toString();
+}
+
+/// Mints a DiceBear avatar and stores it as the user's own, returning the
+/// public URL.
+///
+/// The generated PNG lands in the same bucket object as an uploaded photo
+/// (`{userId}/avatar.png`), so picking a style and uploading a selfie are the
+/// same thing as far as every reader is concerned — and nothing downstream
+/// ever fetches from api.dicebear.com. See [dicebearPngUrl].
+Future<String> generateDicebearAvatar({
+  required String userId,
+  required String style,
+  required String seed,
+}) async {
+  final Uint8List bytes;
+  try {
+    final response = await http
+        .get(Uri.parse(dicebearPngUrl(style: style, seed: seed)))
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+      throw const AvatarUploadException(
+        'Could not create that avatar right now.',
+      );
+    }
+    bytes = response.bodyBytes;
+  } on AvatarUploadException {
+    rethrow;
+  } catch (_) {
+    throw const AvatarUploadException(
+      'Could not create that avatar right now. Check your connection.',
+    );
+  }
+
+  return uploadAvatar(userId: userId, bytes: bytes, extension: 'png');
 }
 
 final profileStatsProvider = FutureProvider<ProfileStats>((ref) async {

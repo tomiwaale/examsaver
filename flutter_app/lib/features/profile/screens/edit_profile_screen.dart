@@ -4,9 +4,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/dicebear_avatar.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/profile_provider.dart';
@@ -32,9 +34,19 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   // Current avatar URL from the server
   String? _currentAvatarUrl;
 
+  // Generated avatar chosen locally (not yet saved). A photo and a style are
+  // mutually exclusive — picking one clears the other.
+  String? _pendingStyleId;
+
+  /// Seed behind every preview on this screen. Starts from the user's id so
+  /// the styles first render the same face signup gave them; Shuffle rerolls
+  /// it, which redraws all six previews at once.
+  late String _seed;
+
   @override
   void initState() {
     super.initState();
+    _seed = defaultDicebearSeed(ref.read(currentUserProvider)?.id ?? '');
     _prefill();
   }
 
@@ -47,6 +59,49 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     setState(() {
       _currentAvatarUrl = stats.avatarUrl;
       _loading = false;
+    });
+  }
+
+  void _selectStyle(String styleId) {
+    setState(() {
+      _pendingStyleId = styleId;
+      _pendingAvatarBytes = null;
+      _pendingAvatarExt = null;
+    });
+  }
+
+  /// What the big circle shows: an unsaved photo, then an unsaved style, then
+  /// whatever is already on the profile, and finally nothing (initial letter).
+  ImageProvider? get _previewImage {
+    if (_pendingAvatarBytes != null) return MemoryImage(_pendingAvatarBytes!);
+    if (_pendingStyleId != null) {
+      return CachedNetworkImageProvider(
+          dicebearPngUrl(style: _pendingStyleId!, seed: _seed));
+    }
+    if (_currentAvatarUrl != null) {
+      return CachedNetworkImageProvider(_currentAvatarUrl!);
+    }
+    return null;
+  }
+
+  /// Identity of the current preview, so [AnimatedSwitcher] knows when the
+  /// face actually changed.
+  String get _previewKey {
+    if (_pendingAvatarBytes != null) {
+      return 'photo:${_pendingAvatarBytes!.length}';
+    }
+    if (_pendingStyleId != null) return 'style:$_pendingStyleId:$_seed';
+    return 'current:${_currentAvatarUrl ?? 'none'}';
+  }
+
+  /// Rerolls the seed. With no style chosen yet this also picks the default
+  /// one, so the button does something visible on first tap.
+  void _shuffle() {
+    setState(() {
+      _seed = const Uuid().v4();
+      _pendingStyleId ??= kDefaultDicebearStyle;
+      _pendingAvatarBytes = null;
+      _pendingAvatarExt = null;
     });
   }
 
@@ -81,6 +136,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     setState(() {
       _pendingAvatarBytes = bytes;
       _pendingAvatarExt = safeExt;
+      _pendingStyleId = null;
     });
   }
 
@@ -90,7 +146,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       String? newAvatarUrl;
       String? avatarWarning;
 
-      // Upload avatar first if one was picked
+      // Store the new avatar first if one was picked — either an uploaded
+      // photo or a generated style, never both.
       if (_pendingAvatarBytes != null && _pendingAvatarExt != null) {
         final userId = ref.read(currentUserProvider)!.id;
         try {
@@ -98,6 +155,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             userId: userId,
             bytes: _pendingAvatarBytes!,
             extension: _pendingAvatarExt!,
+          );
+        } on AvatarUploadException catch (error) {
+          avatarWarning = error.message;
+        }
+      } else if (_pendingStyleId != null) {
+        final userId = ref.read(currentUserProvider)!.id;
+        try {
+          newAvatarUrl = await generateDicebearAvatar(
+            userId: userId,
+            style: _pendingStyleId!,
+            seed: _seed,
           );
         } on AvatarUploadException catch (error) {
           avatarWarning = error.message;
@@ -175,27 +243,32 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       children: [
                         GestureDetector(
                           onTap: _pickImage,
-                          child: CircleAvatar(
-                            radius: 56,
-                            backgroundColor:
-                                AppColors.primaryLight.withValues(alpha: 0.2),
-                            backgroundImage: _pendingAvatarBytes != null
-                                ? MemoryImage(_pendingAvatarBytes!)
-                                    as ImageProvider
-                                : _currentAvatarUrl != null
-                                    ? CachedNetworkImageProvider(
-                                        _currentAvatarUrl!)
-                                    : null,
-                            child: (_pendingAvatarBytes == null &&
-                                    _currentAvatarUrl == null)
-                                ? Text(
-                                    name.isNotEmpty
-                                        ? name[0].toUpperCase()
-                                        : '?',
-                                    style: AppTextStyles.displayLarge
-                                        .copyWith(color: AppColors.primary),
-                                  )
-                                : null,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 250),
+                            transitionBuilder: (child, animation) =>
+                                ScaleTransition(
+                              scale: animation,
+                              child: FadeTransition(
+                                  opacity: animation, child: child),
+                            ),
+                            child: CircleAvatar(
+                              // Keyed so switching photo → style → shuffle
+                              // animates instead of swapping in place.
+                              key: ValueKey(_previewKey),
+                              radius: 56,
+                              backgroundColor:
+                                  AppColors.primaryLight.withValues(alpha: 0.2),
+                              backgroundImage: _previewImage,
+                              child: _previewImage == null
+                                  ? Text(
+                                      name.isNotEmpty
+                                          ? name[0].toUpperCase()
+                                          : '?',
+                                      style: AppTextStyles.displayLarge
+                                          .copyWith(color: AppColors.primary),
+                                    )
+                                  : null,
+                            ),
                           ),
                         ),
                         Positioned(
@@ -224,7 +297,44 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   Center(
                     child: TextButton(
                       onPressed: _pickImage,
-                      child: const Text('Change photo'),
+                      child: const Text('Upload a photo'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // ── Generated avatars ──────────────────────────────────────
+                  Row(
+                    children: [
+                      const Text('Or pick a look',
+                          style: AppTextStyles.labelLarge),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _shuffle,
+                        icon: const Icon(Icons.casino_rounded, size: 18),
+                        label: const Text('Shuffle'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 96,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      itemCount: kDicebearStyles.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 14),
+                      itemBuilder: (context, i) {
+                        final style = kDicebearStyles[i];
+                        return _StyleOption(
+                          label: style.label,
+                          // Small previews: the picker shows six at once, and
+                          // 96px is all a 28pt circle needs.
+                          url: dicebearPngUrl(
+                              style: style.id, seed: _seed, size: 96),
+                          selected: _pendingStyleId == style.id,
+                          onTap: () => _selectStyle(style.id),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -273,6 +383,84 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// One generated-avatar option in the picker row.
+class _StyleOption extends StatelessWidget {
+  final String label;
+  final String url;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StyleOption({
+    required this.label,
+    required this.url,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: EdgeInsets.all(selected ? 3 : 0),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected
+                  ? AppColors.primary.withValues(alpha: 0.25)
+                  : Colors.transparent,
+            ),
+            // CachedNetworkImage rather than CircleAvatar.backgroundImage:
+            // the six previews load at once and DiceBear rate-limits raster
+            // output, so a throttled one has to say so and offer a retry
+            // instead of sitting there as a blank circle forever.
+            child: ClipOval(
+              child: CachedNetworkImage(
+                imageUrl: url,
+                width: 56,
+                height: 56,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(
+                  width: 56,
+                  height: 56,
+                  color: AppColors.surfaceVariant,
+                  child: const Center(
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+                errorWidget: (_, __, ___) => Container(
+                  width: 56,
+                  height: 56,
+                  color: AppColors.surfaceVariant,
+                  child: const Icon(Icons.refresh_rounded,
+                      size: 20, color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(
+              color: selected ? AppColors.primary : AppColors.textSecondary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
