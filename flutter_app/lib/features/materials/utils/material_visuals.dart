@@ -56,7 +56,8 @@ LinearGradient materialBannerGradient(MaterialModel material) {
 /// Shared tag for the icon-tile → banner Hero flight.
 ///
 /// Only ONE widget carrying a given tag may be on screen at a time or Hero
-/// throws, which is why the home screen tags its "Recent Materials" cards but
-/// not its "Keep Going" cards: a material that is both ready and recent appears
-/// in both lists at once.
+/// throws. The home screen used to show a material twice — once under "Keep
+/// Going" and again under "Recent Materials" — so only the second list could
+/// be tagged; its single "Continue studying" rail lists each material once,
+/// and tags them all.
 String materialHeroTag(MaterialModel material) => 'material-${material.id}';

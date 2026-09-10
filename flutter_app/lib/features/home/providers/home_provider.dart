@@ -62,12 +62,24 @@ class HomeMission {
       };
 
   String get ctaLabel => switch (action) {
-        HomeMissionAction.reviewDueCards => 'Do Today\'s Review',
-        HomeMissionAction.studyAllCards => 'Study All Cards',
-        HomeMissionAction.generateFlashcards => 'Generate Flashcards',
-        HomeMissionAction.openProcessingMaterial => 'Check Progress',
-        HomeMissionAction.uploadMaterial => 'Add Material',
+        HomeMissionAction.reviewDueCards => 'Do today\'s review',
+        HomeMissionAction.studyAllCards => 'Study all cards',
+        HomeMissionAction.generateFlashcards => 'Generate flashcards',
+        HomeMissionAction.openProcessingMaterial => 'Check progress',
+        HomeMissionAction.uploadMaterial => 'Add material',
       };
+
+  /// The facts under the mission title, rendered as one separator-joined line
+  /// — how long it takes, then whatever this action makes concrete. Lives here
+  /// beside [title] and [subtitle] because it is copy, not layout.
+  ///
+  /// [subtitle] is the same information as a sentence; a caller shows one or
+  /// the other, never both.
+  List<String> get metaParts => [
+        '$estimatedMinutes min',
+        if (decksWithDueCards > 1) '$decksWithDueCards decks',
+        if (materialTitle != null) materialTitle!,
+      ];
 }
 
 class HomeStats {

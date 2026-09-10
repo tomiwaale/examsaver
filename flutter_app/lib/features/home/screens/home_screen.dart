@@ -12,7 +12,6 @@ import '../../exam/providers/exam_countdown_provider.dart';
 import '../../exam/widgets/readiness_widgets.dart';
 import '../../challenge/providers/room_invites_provider.dart';
 import '../../challenge/widgets/active_room_card.dart';
-import '../../challenge/widgets/join_room_sheet.dart';
 import '../../materials/models/material_model.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
@@ -20,6 +19,9 @@ import '../../practice/widgets/topic_quiz_sheet.dart';
 import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
 import '../../social/providers/social_provider.dart';
+import '../../social/providers/share_provider.dart';
+import '../../profile/providers/profile_provider.dart';
+import '../../profile/widgets/profile_ui.dart';
 import '../providers/home_provider.dart';
 import '../../materials/utils/material_visuals.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
@@ -42,7 +44,13 @@ class HomeScreen extends ConsumerWidget {
     // retire the upload CTA the moment someone tries the fast path — exactly
     // the user who still needs to be shown that uploading is the point.
     final hasUploaded = materials.any((m) => !m.isTopic);
-    final recentMaterials = materials.take(4).toList();
+    // One rail now stands in for the old "Keep Going" list and "Recent
+    // Materials" row, which showed the same material twice whenever it was
+    // both ready and recent. Ready first: those are the ones studiable now.
+    final railMaterials = [
+      ...readyMaterials,
+      ...materials.where((m) => !m.isReady),
+    ].take(6).toList();
     final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
 
     return Scaffold(
@@ -59,6 +67,7 @@ class HomeScreen extends ConsumerWidget {
             ref.invalidate(homeStatsProvider);
             ref.invalidate(materialsProvider);
             ref.invalidate(activeRoomsProvider);
+            ref.invalidate(currentAvatarUrlProvider);
             HomeWidgetBridge.syncNow();
             try {
               await Future.wait([
@@ -96,16 +105,7 @@ class HomeScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.notifications_outlined,
-                          color: AppColors.textPrimary,
-                        ),
-                        onPressed: () {
-                          ref.read(socialOpenTabProvider.notifier).state = SocialTabs.inbox;
-                          context.go(AppRoutes.social);
-                        },
-                      ),
+                      const _NotificationBell(),
                     ],
                   ),
                 ),
@@ -117,52 +117,39 @@ class HomeScreen extends ConsumerWidget {
                     firstName: firstName,
                     stats: statsAsync.valueOrNull,
                     greeting: _greeting(),
+                    avatarUrl: ref.watch(currentAvatarUrlProvider).valueOrNull,
                   ),
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    'Today\'s Mission',
-                    style: AppTextStyles.headingMedium,
-                  ),
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: statsAsync.when(
-                    loading: () => const _MissionSkeletonCard(),
+                    loading: () => const _MissionSkeleton(),
                     error: (error, _) => _MissionErrorCard(
                       message: error.toString(),
                       onTap: () => ref.invalidate(homeStatsProvider),
                     ),
-                    data: (stats) => _MissionCard(
+                    data: (stats) => _MissionBlock(
                       mission: stats.mission,
-                      streak: stats.streak,
-                      studiedToday: stats.studiedToday,
-                      onPrimaryTap: () => _openMission(context, stats.mission),
-                      onSecondaryTap:
-                          _secondaryAction(context, stats.mission.action),
+                      onTap: () => _openMission(context, stats.mission),
                     ),
                   ),
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: statsAsync.when(
-                    loading: () => const _StatsRowSkeleton(),
+                    loading: () => const _MomentumSkeleton(),
                     error: (_, __) => const SizedBox.shrink(),
-                    data: (stats) => _MomentumRow(stats: stats),
+                    data: (stats) => _MomentumStrip(stats: stats),
                   ),
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              const SliverToBoxAdapter(child: SizedBox(height: 22)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -178,14 +165,14 @@ class HomeScreen extends ConsumerWidget {
                             ? ((materialsAsync.valueOrNull ?? const []).isEmpty
                                 ? const SizedBox.shrink()
                                 : Padding(
-                                    padding: const EdgeInsets.only(bottom: 28),
+                                    padding: const EdgeInsets.only(bottom: 22),
                                     child: _SetExamDatePrompt(
                                       onTap: () =>
                                           context.push(AppRoutes.exams),
                                     ),
                                   ))
                             : Padding(
-                                padding: const EdgeInsets.only(bottom: 28),
+                                padding: const EdgeInsets.only(bottom: 22),
                                 child: _ExamCountdownCard(
                                   countdown: exams.first,
                                   // Only the nearest exam gets a card; the rest are
@@ -201,13 +188,10 @@ class HomeScreen extends ConsumerWidget {
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      'Continue where you left off',
-                      style: AppTextStyles.headingMedium,
-                    ),
+                    child: _SectionHeading('Live rooms'),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                const SliverToBoxAdapter(child: SizedBox(height: 10)),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -222,26 +206,21 @@ class HomeScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
               ],
+              // One row where a gradient banner and a "have a room code?" text
+              // button used to sit apart. Both landed on the same screen, and
+              // that screen already offers joining by code — so the second
+              // entry point was only ever competing with the first.
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _PlayLiveBanner(
+                  child: _StudyWithFriendsRow(
                     onTap: () => context.push(AppRoutes.roomSetup),
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: Center(
-                  child: TextButton.icon(
-                    onPressed: () => showJoinRoomSheet(context),
-                    icon: const Icon(Icons.login_rounded, size: 18),
-                    label: const Text('Have a room code? Join a room'),
-                  ),
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              const SliverToBoxAdapter(child: SizedBox(height: 22)),
               if (materialsAsync.hasValue && !hasUploaded) ...[
                 SliverToBoxAdapter(
                   child: Padding(
@@ -256,7 +235,7 @@ class HomeScreen extends ConsumerWidget {
                 // to hand right now. This is the 15-second path to seeing the
                 // app work, and it ends by pointing back at uploading.
                 const SliverToBoxAdapter(child: _TopicFastPathCard()),
-                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                const SliverToBoxAdapter(child: SizedBox(height: 22)),
               ],
               // Not an `else`: someone who has only ever typed topics still has
               // materials worth showing here, and still needs the upload card
@@ -267,101 +246,43 @@ class HomeScreen extends ConsumerWidget {
               if (!materialsAsync.hasValue || materials.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.only(left: 20, right: 8),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Keep Going',
-                          style: AppTextStyles.headingMedium,
-                        ),
-                        TextButton(
-                          onPressed: () => context.go(AppRoutes.practice),
-                          child: const Text('Open Practice'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: materialsAsync.when(
-                      loading: () => const _SectionSkeleton(),
-                      error: (_, __) => const SizedBox.shrink(),
-                      data: (_) {
-                        if (readyMaterials.isEmpty) {
-                          return _EmptySection(
-                            message: 'Your materials are still processing',
-                            onTap: () => context.go(AppRoutes.materials),
-                          );
-                        }
-
-                        return Column(
-                          children: [
-                            for (int i = 0;
-                                i < readyMaterials.take(2).length;
-                                i++) ...[
-                              if (i > 0) const SizedBox(height: 10),
-                              _ContinueCard(
-                                material: readyMaterials[i],
-                                onTap: () => context
-                                    .push('/materials/${readyMaterials[i].id}'),
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                const SliverToBoxAdapter(child: SizedBox(height: 28)),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Recent Materials',
-                          style: AppTextStyles.headingMedium,
-                        ),
+                        const _SectionHeading('Continue studying'),
                         TextButton(
                           onPressed: () => context.go(AppRoutes.materials),
-                          child: const Text('See All'),
+                          child: const Text('See all'),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                const SliverToBoxAdapter(child: SizedBox(height: 4)),
                 SliverToBoxAdapter(
                   child: SizedBox(
-                    height: 180,
+                    height: 116,
                     child: materialsAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
+                      loading: () => const _RailSkeleton(),
                       error: (_, __) => const SizedBox.shrink(),
-                      data: (_) {
-                        return EntranceScope(
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: recentMaterials.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 14),
-                            itemBuilder: (ctx, i) => FadeSlideIn.listItem(
-                              index: i,
-                              child: _MaterialCard(
-                                material: recentMaterials[i],
-                                onTap: () => context.push(
-                                    '/materials/${recentMaterials[i].id}'),
-                              ),
+                      data: (_) => EntranceScope(
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: railMaterials.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (ctx, i) => FadeSlideIn.listItem(
+                            index: i,
+                            child: _StudyCard(
+                              material: railMaterials[i],
+                              onTap: () => context
+                                  .push('/materials/${railMaterials[i].id}'),
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -376,9 +297,9 @@ class HomeScreen extends ConsumerWidget {
 
   static String _greeting() {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
   void _openMission(BuildContext context, HomeMission mission) {
@@ -440,121 +361,122 @@ class HomeScreen extends ConsumerWidget {
         return;
     }
   }
+}
 
-  VoidCallback? _secondaryAction(
-    BuildContext context,
-    HomeMissionAction action,
-  ) {
-    switch (action) {
-      case HomeMissionAction.reviewDueCards:
-      case HomeMissionAction.studyAllCards:
-        return () => context.go(AppRoutes.practice);
-      case HomeMissionAction.generateFlashcards:
-      case HomeMissionAction.openProcessingMaterial:
-        return () => context.go(AppRoutes.materials);
-      case HomeMissionAction.uploadMaterial:
-        return null;
-    }
+/// The inbox entry point. It carries the same count as the Social tab in the
+/// bottom bar, because a bell that never changes reads as a dead control
+/// whether or not it navigates.
+class _NotificationBell extends ConsumerWidget {
+  const _NotificationBell();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(socialInboxBadgeCountProvider);
+
+    final button = IconButton(
+      icon: const Icon(
+        Icons.notifications_outlined,
+        color: AppColors.textPrimary,
+      ),
+      tooltip: 'Notifications',
+      // Straight to the tab, with no global state written first: the previous
+      // version set a provider on the line before this one, so anything that
+      // threw there took the navigation down with it silently.
+      onPressed: () => context.go(SocialTabs.route(SocialTabs.inbox)),
+    );
+
+    if (count == 0) return button;
+
+    return Badge.count(
+      count: count,
+      alignment: const Alignment(0.35, -0.45),
+      child: button,
+    );
   }
 }
 
-class _HeroCard extends ConsumerWidget {
+class _SectionHeading extends StatelessWidget {
+  final String text;
+
+  const _SectionHeading(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: AppTextStyles.headingSmall.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
   final String firstName;
   final HomeStats? stats;
   final String greeting;
+
+  /// Null while the profile row is still loading, or for an account that has
+  /// no avatar yet — [ProfileAvatar] falls back to the initial either way.
+  final String? avatarUrl;
 
   const _HeroCard({
     required this.firstName,
     required this.stats,
     required this.greeting,
+    required this.avatarUrl,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final streakLabel = stats == null
-        ? 'Loading your mission...'
-        : stats!.streak == 0
-            ? 'Start your streak'
-            : '${stats!.streak} day streak';
-
-    final badgeColor =
-        stats?.studiedToday == true ? AppColors.accent : AppColors.streakFire;
-
-    final freezeAsync = ref.watch(freezeStateProvider);
-    final freeze = freezeAsync.valueOrNull;
-
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
         gradient: AppColors.primaryGradient,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Text(
-            '$greeting,\n$firstName!',
-            style: AppTextStyles.displayMedium.copyWith(color: Colors.white),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            stats?.heroSubtitle ??
-                'Pulling together today\'s best study move...',
-            style: AppTextStyles.bodyMedium.copyWith(color: Colors.white70),
-          ),
-          const SizedBox(height: 16),
-          // Streak pill + freeze shield pill
-          Row(
-            children: [
-              // Streak pill
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      stats?.studiedToday == true
-                          ? Icons.check_circle_rounded
-                          : Icons.local_fire_department_rounded,
-                      color: badgeColor,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      streakLabel,
-                      style: AppTextStyles.labelLarge
-                          .copyWith(color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Freeze shield pill — only shown for paid users
-              if (freeze != null && !freeze.isLocked) ...[
-                const SizedBox(width: 10),
-                GestureDetector(
-                  onTap: () => showFreezeSheet(
-                    context: context,
-                    ref: ref,
-                    streak: stats?.streak ?? 0,
-                    studiedToday: stats?.studiedToday ?? false,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$greeting, $firstName',
+                  style: AppTextStyles.headingSmall.copyWith(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
                   ),
-                  child: _FreezePill(freeze: freeze),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  stats?.heroSubtitle ??
+                      'Pulling together today\'s best study move...',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    fontSize: 13,
+                    color: Colors.white70,
+                  ),
                 ),
               ],
-            ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          // The face the user picked, on the one surface they open every
+          // day. Tapping it is the shortcut to the profile that owns it.
+          GestureDetector(
+            onTap: () => context.go(AppRoutes.profile),
+            behavior: HitTestBehavior.opaque,
+            child: ProfileAvatar(
+              name: firstName,
+              url: avatarUrl,
+              radius: 22,
+              // Without the ring a light avatar dissolves into the indigo.
+              ringColor: Colors.white,
+            ),
           ),
         ],
       ),
@@ -562,12 +484,199 @@ class _HeroCard extends ConsumerWidget {
   }
 }
 
-// ── Freeze pill shown in the hero card ────────────────────────────────────────
+/// The day's single instruction: no card, no pills, no second link — the whole
+/// point is that there is one thing to do and one button that does it.
+class _MissionBlock extends StatelessWidget {
+  final HomeMission mission;
+  final VoidCallback onTap;
 
-class _FreezePill extends StatelessWidget {
+  const _MissionBlock({required this.mission, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'One clear next step',
+          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          mission.title,
+          style: AppTextStyles.headingSmall.copyWith(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          mission.metaParts.join(' · '),
+          style: AppTextStyles.bodySmall.copyWith(
+            fontSize: 13,
+            color: AppColors.textSecondary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          height: 46,
+          child: ElevatedButton.icon(
+            onPressed: onTap,
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: Text(mission.ctaLabel),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              textStyle: AppTextStyles.buttonTextSmall.copyWith(fontSize: 15),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MomentumStrip extends ConsumerWidget {
+  final HomeStats stats;
+
+  const _MomentumStrip({required this.stats});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final freeze = ref.watch(freezeStateProvider).valueOrNull;
+    // Freezes are a paid feature; for everyone else the streak segment is just
+    // a number, with nothing to tap.
+    final showFreeze = freeze != null && !freeze.isLocked;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _MomentumSegment(
+                icon: Icons.alarm_rounded,
+                color: AppColors.primary,
+                value: '${stats.dueReviews}',
+                label: 'Due now',
+              ),
+            ),
+            const VerticalDivider(
+                width: 1, thickness: 1, color: AppColors.border),
+            Expanded(
+              // The only streak left on the screen now that the hero pill is
+              // gone, so it also has to be the way into the freeze sheet.
+              child: _MomentumSegment(
+                icon: stats.studiedToday
+                    ? Icons.check_circle_rounded
+                    : Icons.local_fire_department_rounded,
+                color: AppColors.streakFire,
+                value: '${stats.streak}',
+                label: 'Day streak',
+                badge: showFreeze ? _FreezeChip(freeze: freeze) : null,
+                onTap: showFreeze
+                    ? () => showFreezeSheet(
+                          context: context,
+                          ref: ref,
+                          streak: stats.streak,
+                          studiedToday: stats.studiedToday,
+                        )
+                    : null,
+              ),
+            ),
+            const VerticalDivider(
+                width: 1, thickness: 1, color: AppColors.border),
+            Expanded(
+              child: _MomentumSegment(
+                icon: Icons.menu_book_rounded,
+                color: AppColors.info,
+                value: '${stats.readyMaterials}',
+                label: 'Ready',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MomentumSegment extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String value;
+  final String label;
+
+  /// Extra chip under the label. Only the streak segment uses it, and the
+  /// segments stretch to a shared height so one badge doesn't skew the row.
+  final Widget? badge;
+
+  final VoidCallback? onTap;
+
+  const _MomentumSegment({
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.label,
+    this.badge,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: AppTextStyles.headingSmall.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: AppTextStyles.caption
+                  .copyWith(color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            if (badge != null) ...[
+              const SizedBox(height: 6),
+              badge!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Streak protection, shown inside the streak segment rather than beside it —
+/// a shield is only meaningful next to the thing it is shielding.
+class _FreezeChip extends StatelessWidget {
   final FreezeState freeze;
 
-  const _FreezePill({required this.freeze});
+  const _FreezeChip({required this.freeze});
 
   @override
   Widget build(BuildContext context) {
@@ -580,209 +689,39 @@ class _FreezePill extends StatelessWidget {
       label = 'Protected';
       icon = Icons.shield_rounded;
     } else if (freeze.isUnlimited) {
-      color = Colors.white;
+      color = AppColors.textSecondary;
       label = '∞';
       icon = Icons.all_inclusive_rounded;
     } else if (freeze.hasFreeze) {
-      color = Colors.white;
+      color = AppColors.textSecondary;
       label = '×${freeze.freezesRemaining}';
       icon = Icons.shield_rounded;
     } else {
-      color = Colors.white54;
+      color = AppColors.textMuted;
       label = '0';
       icon = Icons.shield_outlined;
     }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: freeze.isFrozen
-            ? AppColors.info.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(24),
-        border: freeze.isFrozen
-            ? Border.all(color: AppColors.info.withValues(alpha: 0.5))
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color, size: 16),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: AppTextStyles.labelMedium.copyWith(color: color),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MissionCard extends StatelessWidget {
-  final HomeMission mission;
-  final int streak;
-  final bool studiedToday;
-  final VoidCallback onPrimaryTap;
-  final VoidCallback? onSecondaryTap;
-
-  const _MissionCard({
-    required this.mission,
-    required this.streak,
-    required this.studiedToday,
-    required this.onPrimaryTap,
-    required this.onSecondaryTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final statusText = studiedToday
-        ? 'Study logged today'
-        : streak > 0
-            ? 'Streak protection active'
-            : 'Build day one';
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.08),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: AppColors.accentGradient,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.bolt_rounded,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'ONE CLEAR NEXT STEP',
-                      style: AppTextStyles.overline,
-                    ),
-                    Text(mission.title, style: AppTextStyles.headingSmall),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            mission.subtitle,
-            style: AppTextStyles.bodyMedium
-                .copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _MissionPill(
-                icon: Icons.schedule_rounded,
-                label:
-                    '${mission.estimatedMinutes} min ${mission.estimatedMinutes == 1 ? 'session' : 'session'}',
-              ),
-              _MissionPill(
-                icon: Icons.local_fire_department_rounded,
-                label: statusText,
-              ),
-              if (mission.materialTitle != null)
-                _MissionPill(
-                  icon: Icons.menu_book_rounded,
-                  label: mission.materialTitle!,
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: onPrimaryTap,
-              icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
-              label: Text(
-                mission.ctaLabel,
-                style: AppTextStyles.buttonText.copyWith(color: Colors.white),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-          ),
-          if (onSecondaryTap != null) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: onSecondaryTap,
-                child: Text(
-                  mission.action == HomeMissionAction.generateFlashcards ||
-                          mission.action ==
-                              HomeMissionAction.openProcessingMaterial
-                      ? 'See materials'
-                      : 'Open practice',
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MissionPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _MissionPill({
-    required this.icon,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
+            ? AppColors.info.withValues(alpha: 0.12)
+            : AppColors.surfaceVariant,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: AppColors.primary),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 3),
+          Flexible(
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style:
-                  AppTextStyles.labelMedium.copyWith(color: AppColors.primary),
+              style: AppTextStyles.caption.copyWith(fontSize: 10, color: color),
             ),
           ),
         ],
@@ -791,178 +730,19 @@ class _MissionPill extends StatelessWidget {
   }
 }
 
-class _MomentumRow extends StatelessWidget {
-  final HomeStats stats;
-
-  const _MomentumRow({required this.stats});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _MomentumTile(
-            label: 'Due Now',
-            value: stats.dueReviews == 0 ? '0' : '${stats.dueReviews}',
-            hint: stats.dueReviews == 0 ? 'caught up' : 'cards',
-            color: AppColors.primary,
-            icon: Icons.alarm_rounded,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _MomentumTile(
-            label: 'Streak',
-            value: '${stats.streak}',
-            hint: stats.streak == 1 ? 'day' : 'days',
-            color: AppColors.streakFire,
-            icon: Icons.local_fire_department_rounded,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _MomentumTile(
-            label: 'Ready',
-            value: '${stats.readyMaterials}',
-            hint: stats.readyMaterials == 1 ? 'material' : 'materials',
-            color: AppColors.info,
-            icon: Icons.menu_book_rounded,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MomentumTile extends StatelessWidget {
-  final String label;
-  final String value;
-  final String hint;
-  final Color color;
-  final IconData icon;
-
-  const _MomentumTile({
-    required this.label,
-    required this.value,
-    required this.hint,
-    required this.color,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: 10),
-          Text(
-            label,
-            style:
-                AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: AppTextStyles.headingSmall.copyWith(color: color),
-          ),
-          Text(
-            hint,
-            style: AppTextStyles.caption,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ContinueCard extends StatelessWidget {
+class _StudyCard extends StatelessWidget {
   final MaterialModel material;
   final VoidCallback onTap;
 
-  const _ContinueCard({
+  const _StudyCard({
     required this.material,
     required this.onTap,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                material.isPdf
-                    ? Icons.picture_as_pdf_rounded
-                    : material.isImage
-                        ? Icons.image_rounded
-                        : Icons.sticky_note_2_rounded,
-                color: AppColors.primary,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(material.title, style: AppTextStyles.labelLarge),
-                  const SizedBox(height: 3),
-                  Text(
-                    material.fileExtension.isEmpty
-                        ? 'Ready to study'
-                        : '${material.fileExtension.toUpperCase()} • Ready to study',
-                    style: AppTextStyles.bodySmall
-                        .copyWith(color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: AppColors.textMuted,
-              size: 20,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MaterialCard extends StatelessWidget {
-  final MaterialModel material;
-  final VoidCallback onTap;
-
-  const _MaterialCard({
-    required this.material,
-    required this.onTap,
-  });
-
-  String _timeAgo() {
-    final diff = DateTime.now().difference(material.createdAt);
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
+  String get _status {
+    if (material.isReady) return 'Ready to study';
+    if (material.isProcessing) return 'Still processing';
+    return 'Tap to check';
   }
 
   @override
@@ -971,50 +751,43 @@ class _MaterialCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 140,
+        width: 134,
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Only this list is tagged, never the "Keep Going" cards above:
-            // a ready+recent material sits in both at once, and two live heroes
-            // sharing a tag is a crash, not a degraded animation.
+            // Safe to tag now that the two material sections are one list: a
+            // material that was both ready and recent used to appear in both
+            // at once, and two live heroes sharing a tag throws.
             Hero(
               tag: materialHeroTag(material),
               child: Container(
-                height: 90,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.2),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(16)),
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Center(
-                  child: Icon(materialIcon(material), color: color, size: 36),
-                ),
+                child: Icon(materialIcon(material), color: color, size: 17),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    material.title,
-                    style: AppTextStyles.labelLarge,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _timeAgo(),
-                    style: AppTextStyles.caption
-                        .copyWith(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
+            const Spacer(),
+            Text(
+              material.title,
+              style: AppTextStyles.labelLarge.copyWith(fontSize: 13),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 3),
+            Text(
+              _status,
+              style:
+                  AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -1023,20 +796,25 @@ class _MaterialCard extends StatelessWidget {
   }
 }
 
-class _MissionSkeletonCard extends StatelessWidget {
-  const _MissionSkeletonCard();
+class _MissionSkeleton extends StatelessWidget {
+  const _MissionSkeleton();
 
   @override
   Widget build(BuildContext context) {
     return Shimmer.fromColors(
       baseColor: AppColors.surfaceVariant,
       highlightColor: Colors.white,
-      child: Container(
-        height: 220,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-        ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SkeletonBar(width: 110, height: 12),
+          SizedBox(height: 10),
+          _SkeletonBar(width: 210, height: 18),
+          SizedBox(height: 10),
+          _SkeletonBar(width: 160, height: 13),
+          SizedBox(height: 16),
+          _SkeletonBar(height: 46, radius: 14),
+        ],
       ),
     );
   }
@@ -1054,31 +832,32 @@ class _MissionErrorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'We couldn\'t load today\'s mission',
-            style: AppTextStyles.headingSmall,
+          Text(
+            'We couldn\'t load today\'s next step',
+            style: AppTextStyles.headingSmall.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             message,
             style: AppTextStyles.bodySmall
                 .copyWith(color: AppColors.textSecondary),
           ),
-          const SizedBox(height: 16),
-          ElevatedButton(
+          const SizedBox(height: 14),
+          TextButton(
             onPressed: onTap,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-            ),
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
             child: const Text('Retry'),
           ),
         ],
@@ -1087,71 +866,60 @@ class _MissionErrorCard extends StatelessWidget {
   }
 }
 
-class _StatsRowSkeleton extends StatelessWidget {
-  const _StatsRowSkeleton();
+class _SkeletonBar extends StatelessWidget {
+  final double? width;
+  final double height;
+  final double radius;
+
+  const _SkeletonBar({this.width, required this.height, this.radius = 8});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width ?? double.infinity,
+      height: height,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+  }
+}
+
+class _MomentumSkeleton extends StatelessWidget {
+  const _MomentumSkeleton();
 
   @override
   Widget build(BuildContext context) {
     return Shimmer.fromColors(
       baseColor: AppColors.surfaceVariant,
       highlightColor: Colors.white,
-      child: const Row(
-        children: [
-          Expanded(child: _SkeletonTile()),
-          SizedBox(width: 12),
-          Expanded(child: _SkeletonTile()),
-          SizedBox(width: 12),
-          Expanded(child: _SkeletonTile()),
-        ],
-      ),
+      child: const _SkeletonBar(height: 96, radius: 16),
     );
   }
 }
 
-class _SkeletonTile extends StatelessWidget {
-  const _SkeletonTile();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 110,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-    );
-  }
-}
-
-class _SectionSkeleton extends StatelessWidget {
-  const _SectionSkeleton();
+class _RailSkeleton extends StatelessWidget {
+  const _RailSkeleton();
 
   @override
   Widget build(BuildContext context) {
     return Shimmer.fromColors(
       baseColor: AppColors.surfaceVariant,
       highlightColor: Colors.white,
-      child: const Column(
-        children: [
-          _SkeletonRow(),
-          SizedBox(height: 10),
-          _SkeletonRow(),
-        ],
-      ),
-    );
-  }
-}
-
-class _SkeletonRow extends StatelessWidget {
-  const _SkeletonRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 72,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: 3,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (_, __) => Container(
+          width: 134,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
       ),
     );
   }
@@ -1181,48 +949,12 @@ class _TopicFastPathCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          Material(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => showTopicQuizSheet(context),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.bolt_rounded,
-                          color: AppColors.primary, size: 22),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('No file to hand?',
-                              style: AppTextStyles.labelLarge),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Type a topic and start quizzing in seconds.',
-                            style: AppTextStyles.bodySmall
-                                .copyWith(color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded,
-                        color: AppColors.textMuted),
-                  ],
-                ),
-              ),
-            ),
+          _QuietRow(
+            icon: Icons.bolt_rounded,
+            color: AppColors.primary,
+            title: 'No file to hand?',
+            subtitle: 'Type a topic and start quizzing in seconds',
+            onTap: () => showTopicQuizSheet(context),
           ),
         ],
       ),
@@ -1240,19 +972,17 @@ class _GetStartedCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.15),
-          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           children: [
             Container(
-              width: 64,
-              height: 64,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
@@ -1260,36 +990,43 @@ class _GetStartedCard extends StatelessWidget {
               child: const Icon(
                 Icons.upload_file_rounded,
                 color: AppColors.primary,
-                size: 32,
+                size: 26,
               ),
             ),
-            const SizedBox(height: 16),
-            const Text(
+            const SizedBox(height: 14),
+            Text(
               'Upload your first document',
-              style: AppTextStyles.headingSmall,
+              style: AppTextStyles.headingSmall.copyWith(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'Add a PDF, image, or paste text to generate flashcards, MCQs, and summaries.',
-              style: AppTextStyles.bodySmall
-                  .copyWith(color: AppColors.textSecondary),
+              style: AppTextStyles.bodySmall.copyWith(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                'Get Started',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton(
+                onPressed: onTap,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  textStyle:
+                      AppTextStyles.buttonTextSmall.copyWith(fontSize: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
+                child: const Text('Get started'),
               ),
             ),
           ],
@@ -1322,81 +1059,153 @@ class _ExamCountdownCard extends StatelessWidget {
     } else {
       accentColor = AppColors.info;
     }
+    // A far-off exam gets the plain border every other card has; the tint is
+    // reserved for the dates that actually warrant attention today.
+    final pressing =
+        countdown.isToday || countdown.isUrgent || countdown.isSoon;
 
-    final readiness = countdown.readiness;
+    final eyebrow = countdown.isToday
+        ? 'Exam today — good luck!'
+        : countdown.daysLeft == 1
+            ? 'Upcoming exam · 1 day left'
+            : 'Upcoming exam · ${countdown.daysLeft} days left';
 
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: accentColor.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color:
+                pressing ? accentColor.withValues(alpha: 0.3) : AppColors.border,
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            ReadinessRing(readiness: countdown.readiness, size: 54),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    eyebrow,
+                    style: AppTextStyles.caption.copyWith(
+                      color: pressing ? accentColor : AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    countdown.material.title,
+                    style: AppTextStyles.labelLarge.copyWith(fontSize: 14),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    countdown.nextAction,
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (otherExamCount > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '+$otherExamCount more exam${otherExamCount == 1 ? '' : 's'} coming up',
+                      style: AppTextStyles.caption
+                          .copyWith(color: AppColors.textMuted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textMuted,
+              size: 18,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The row shape the secondary entry points share: a tinted icon tile, a
+/// title, a line of explanation, a chevron. Each one is one tap to one place,
+/// so none of them competes with the mission button above.
+class _QuietRow extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _QuietRow({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    return Material(
+      color: AppColors.surface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
               children: [
-                ReadinessRing(readiness: readiness, size: 72),
-                const SizedBox(width: 16),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 18, color: color),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('UPCOMING EXAM',
-                          style: AppTextStyles.overline),
+                      Text(
+                        title,
+                        style: AppTextStyles.labelLarge.copyWith(fontSize: 13),
+                      ),
                       const SizedBox(height: 2),
                       Text(
-                        countdown.material.title,
-                        style: AppTextStyles.headingSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(Icons.event_rounded,
-                              size: 13, color: accentColor),
-                          const SizedBox(width: 4),
-                          Text(
-                            countdown.isToday
-                                ? 'Exam today — good luck!'
-                                : countdown.daysLeft == 1
-                                    ? '1 day left'
-                                    : '${countdown.daysLeft} days left',
-                            style: AppTextStyles.labelSmall
-                                .copyWith(color: accentColor),
-                          ),
-                        ],
+                        subtitle,
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.textSecondary),
                       ),
                     ],
                   ),
                 ),
-                Icon(
+                const Icon(
                   Icons.chevron_right_rounded,
-                  color: accentColor.withValues(alpha: 0.6),
-                  size: 20,
+                  size: 18,
+                  color: AppColors.textMuted,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              countdown.nextAction,
-              style: AppTextStyles.bodySmall
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-            if (otherExamCount > 0) ...[
-              const SizedBox(height: 8),
-              Text(
-                '+$otherExamCount more exam${otherExamCount == 1 ? '' : 's'} coming up',
-                style:
-                    AppTextStyles.caption.copyWith(color: AppColors.textMuted),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -1405,173 +1214,37 @@ class _ExamCountdownCard extends StatelessWidget {
 
 class _SetExamDatePrompt extends StatelessWidget {
   final VoidCallback onTap;
+
   const _SetExamDatePrompt({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _QuietRow(
+      icon: Icons.event_available_rounded,
+      color: AppColors.info,
+      title: 'Got an exam coming up?',
+      subtitle: 'Set the date and track how ready you are',
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.info.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.event_available_rounded,
-                  size: 18, color: AppColors.info),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Got an exam coming up?',
-                      style: AppTextStyles.labelMedium),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Set the date and track how ready you are',
-                    style: AppTextStyles.bodySmall
-                        .copyWith(color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded,
-                size: 20, color: AppColors.textMuted),
-          ],
-        ),
-      ),
     );
   }
 }
 
-class _PlayLiveBanner extends StatelessWidget {
+/// Replaces a gradient "Challenge a Friend" banner and a separate "have a room
+/// code?" text button. The screen it opens offers both, so splitting them here
+/// only made the quieter one look like the lesser option.
+class _StudyWithFriendsRow extends StatelessWidget {
   final VoidCallback onTap;
 
-  const _PlayLiveBanner({required this.onTap});
+  const _StudyWithFriendsRow({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _QuietRow(
+      icon: Icons.people_alt_rounded,
+      color: AppColors.primary,
+      title: 'Study with friends',
+      subtitle: 'Challenge someone or join with a room code',
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              AppColors.accent,
-              AppColors.accent.withValues(alpha: 0.75),
-            ],
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.accent.withValues(alpha: 0.3),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(
-                Icons.person_add_rounded,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 14),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Challenge a Friend to a Quiz',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Invite a friend and compete in a live quiz',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: Colors.white70,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptySection extends StatelessWidget {
-  final String message;
-  final VoidCallback onTap;
-
-  const _EmptySection({
-    required this.message,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.2),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.add_circle_outline_rounded,
-              color: AppColors.primary.withValues(alpha: 0.6),
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              message,
-              style: AppTextStyles.bodySmall
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

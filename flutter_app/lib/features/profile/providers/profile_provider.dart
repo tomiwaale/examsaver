@@ -118,6 +118,9 @@ Future<void> updateProfile({
       .eq('id', me.id);
 
   ref.invalidate(profileStatsProvider);
+  // The home hero reads the avatar from its own slim provider, so a new
+  // picture only reaches it if this is invalidated too.
+  ref.invalidate(currentAvatarUrlProvider);
 }
 
 /// Uploads [bytes] as the current user's avatar, returns the public URL.
@@ -215,6 +218,24 @@ Future<String> generateDicebearAvatar({
 
   return uploadAvatar(userId: userId, bytes: bytes, extension: 'png');
 }
+
+/// Just the current user's avatar URL.
+///
+/// The home hero wants the face and nothing else; [profileStatsProvider] would
+/// drag a whole materials count along with it for a 40px circle. Kept beside
+/// it so both are invalidated together after a save — see [updateProfile].
+final currentAvatarUrlProvider = FutureProvider<String?>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return null;
+
+  final row = await Supabase.instance.client
+      .from('profiles')
+      .select('avatar_url')
+      .eq('id', me.id)
+      .maybeSingle();
+
+  return row?['avatar_url'] as String?;
+});
 
 final profileStatsProvider = FutureProvider<ProfileStats>((ref) async {
   final me = ref.watch(currentUserProvider);
