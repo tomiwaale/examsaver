@@ -15,6 +15,18 @@ class EngagementService {
 
   static SupabaseClient get _db => Supabase.instance.client;
 
+  static bool _isIgnorableBackgroundError(Object error) {
+    final value = error.toString().toLowerCase();
+    return value.contains('authretryablefetchexception') ||
+        value.contains('failed host lookup') ||
+        value.contains('socketexception') ||
+        value.contains('connection refused') ||
+        value.contains('connection reset') ||
+        value.contains('network is unreachable') ||
+        value.contains('operation timed out') ||
+        value.contains('connection closed');
+  }
+
   // ── Session state ──────────────────────────────────────────────────────────
   static String? _sessionId;
 
@@ -36,7 +48,9 @@ class EngagementService {
           .single();
       _sessionId = res['id'] as String?;
     } catch (e) {
-      debugPrint('[Engagement] startSession error: $e');
+      if (!_isIgnorableBackgroundError(e)) {
+        debugPrint('[Engagement] startSession error: $e');
+      }
     }
   }
 
@@ -52,7 +66,9 @@ class EngagementService {
           .update({'ended_at': DateTime.now().toUtc().toIso8601String()})
           .eq('id', id);
     } catch (e) {
-      debugPrint('[Engagement] endSession error: $e');
+      if (!_isIgnorableBackgroundError(e)) {
+        debugPrint('[Engagement] endSession error: $e');
+      }
     }
   }
 
@@ -75,7 +91,9 @@ class EngagementService {
         'feature': feature,
       });
     } catch (e) {
-      debugPrint('[Engagement] logFeature error: $e');
+      if (!_isIgnorableBackgroundError(e)) {
+        debugPrint('[Engagement] logFeature error: $e');
+      }
     }
   }
 

@@ -7,6 +7,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/home_widget_bridge.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
 import '../../exam/widgets/readiness_widgets.dart';
@@ -25,6 +26,7 @@ import '../../profile/widgets/profile_ui.dart';
 import '../providers/home_provider.dart';
 import '../../materials/utils/material_visuals.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../../shared/widgets/icon_3d.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -128,7 +130,11 @@ class HomeScreen extends ConsumerWidget {
                   child: statsAsync.when(
                     loading: () => const _MissionSkeleton(),
                     error: (error, _) => _MissionErrorCard(
-                      message: error.toString(),
+                      message: friendlyError(
+                        error,
+                        context: 'home-mission',
+                        action: 'load today\'s next step',
+                      ),
                       onTap: () => ref.invalidate(homeStatsProvider),
                     ),
                     data: (stats) => _MissionBlock(
@@ -262,7 +268,7 @@ class HomeScreen extends ConsumerWidget {
                 const SliverToBoxAdapter(child: SizedBox(height: 4)),
                 SliverToBoxAdapter(
                   child: SizedBox(
-                    height: 116,
+                    height: 124,
                     child: materialsAsync.when(
                       loading: () => const _RailSkeleton(),
                       error: (_, __) => const SizedBox.shrink(),
@@ -776,12 +782,17 @@ class _StudyCard extends StatelessWidget {
                 child: Icon(materialIcon(material), color: color, size: 17),
               ),
             ),
-            const Spacer(),
-            Text(
-              material.title,
-              style: AppTextStyles.labelLarge.copyWith(fontSize: 13),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 10),
+            // Flexible, not a plain Text: the rail's height is fixed, so a
+            // two-line title at a large text scale would otherwise overflow
+            // the card rather than losing a line to the ellipsis.
+            Flexible(
+              child: Text(
+                material.title,
+                style: AppTextStyles.labelLarge.copyWith(fontSize: 13),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const SizedBox(height: 3),
             Text(
@@ -980,20 +991,15 @@ class _GetStartedCard extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.upload_file_rounded,
-                color: AppColors.primary,
-                size: 26,
-              ),
-            ),
-            const SizedBox(height: 14),
+            // The tinted circle was chrome the flat glyph needed to feel
+            // placed; the model carries its own weight and looks boxed in
+            // with it. Same call as the practice screen's empty state.
+            //
+            // This is the only Icon3D on the home screen, which is what
+            // licenses the float: instances share no phase offset, so a
+            // second one in view would bob in lockstep and read as a glitch.
+            const Icon3D('file-text', size: 88),
+            const SizedBox(height: 12),
             Text(
               'Upload your first document',
               style: AppTextStyles.headingSmall.copyWith(

@@ -4,11 +4,27 @@ import 'app_colors.dart';
 class AppTextStyles {
   AppTextStyles._();
 
-  static const String _fontFamily = 'Nunito';
+  /// The two faces are one typeface at two optical sizes, so the split
+  /// between them is a size rule, not a role rule: Apple draws the Text
+  /// cut for below 20pt and the Display cut for 20pt and up. Keep every
+  /// style below in whichever constant matches its [TextStyle.fontSize],
+  /// otherwise the optical correction works against the design.
+
+  /// Below 20pt. Looser spacing and taller x-height so small copy holds up.
+  static const String bodyFont = 'SF Pro Text';
+
+  /// 20pt and up. Tighter apertures and spacing, drawn for large sizes.
+  static const String displayFont = 'SF Pro Display';
+
+  /// Running copy only. Headings and labels stay on the heavy cuts, so the
+  /// contrast between a title and the prose under it is what carries the
+  /// hierarchy — not size alone. Light is legible for a paragraph but not
+  /// for a 10pt label on a muted colour, so don't reach for it there.
+  static const FontWeight body = FontWeight.w300;
 
   // Display
   static const TextStyle displayLarge = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: displayFont,
     fontSize: 32,
     fontWeight: FontWeight.w800,
     color: AppColors.textPrimary,
@@ -16,7 +32,7 @@ class AppTextStyles {
   );
 
   static const TextStyle displayMedium = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: displayFont,
     fontSize: 28,
     fontWeight: FontWeight.w800,
     color: AppColors.textPrimary,
@@ -25,21 +41,21 @@ class AppTextStyles {
 
   // Heading
   static const TextStyle headingLarge = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: displayFont,
     fontSize: 24,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static const TextStyle headingMedium = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: displayFont,
     fontSize: 20,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static const TextStyle headingSmall = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont, // 18pt: below the 20pt Display threshold.
     fontSize: 18,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
@@ -47,31 +63,31 @@ class AppTextStyles {
 
   // Body
   static const TextStyle bodyLarge = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 16,
-    fontWeight: FontWeight.w400,
+    fontWeight: body,
     color: AppColors.textPrimary,
     height: 1.5,
   );
 
   static const TextStyle bodyMedium = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 14,
-    fontWeight: FontWeight.w400,
+    fontWeight: body,
     color: AppColors.textPrimary,
     height: 1.5,
   );
 
   static const TextStyle bodySmall = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 12,
-    fontWeight: FontWeight.w400,
+    fontWeight: body,
     color: AppColors.textSecondary,
   );
 
   // Label
   static const TextStyle labelLarge = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
@@ -79,7 +95,7 @@ class AppTextStyles {
   );
 
   static const TextStyle labelMedium = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 12,
     fontWeight: FontWeight.w600,
     color: AppColors.textSecondary,
@@ -87,7 +103,7 @@ class AppTextStyles {
   );
 
   static const TextStyle labelSmall = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 10,
     fontWeight: FontWeight.w600,
     color: AppColors.textMuted,
@@ -96,14 +112,14 @@ class AppTextStyles {
 
   // Special
   static const TextStyle caption = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 11,
     fontWeight: FontWeight.w500,
     color: AppColors.textMuted,
   );
 
   static const TextStyle overline = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 10,
     fontWeight: FontWeight.w700,
     color: AppColors.textSecondary,
@@ -111,14 +127,14 @@ class AppTextStyles {
   );
 
   static const TextStyle buttonText = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 16,
     fontWeight: FontWeight.w700,
     letterSpacing: 0.3,
   );
 
   static const TextStyle buttonTextSmall = TextStyle(
-    fontFamily: _fontFamily,
+    fontFamily: bodyFont,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.2,

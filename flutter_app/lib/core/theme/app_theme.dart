@@ -18,7 +18,7 @@ class AppTheme {
         brightness: Brightness.light,
       ),
       scaffoldBackgroundColor: AppColors.background,
-      fontFamily: 'Nunito',
+      fontFamily: AppTextStyles.bodyFont,
 
       // AppBar
       appBarTheme: const AppBarTheme(
@@ -109,12 +109,12 @@ class AppTheme {
         type: BottomNavigationBarType.fixed,
         elevation: 0,
         selectedLabelStyle: TextStyle(
-          fontFamily: 'Nunito',
+          fontFamily: AppTextStyles.bodyFont,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),
         unselectedLabelStyle: TextStyle(
-          fontFamily: 'Nunito',
+          fontFamily: AppTextStyles.bodyFont,
           fontSize: 10,
           fontWeight: FontWeight.w600,
         ),

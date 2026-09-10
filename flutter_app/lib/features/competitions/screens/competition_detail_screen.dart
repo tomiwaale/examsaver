@@ -361,7 +361,7 @@ class _CountdownCard extends StatelessWidget {
                   children: [
                     Text(val,
                         style: const TextStyle(
-                            fontFamily: 'Nunito',
+                            fontFamily: AppTextStyles.displayFont,
                             fontSize: 36,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,

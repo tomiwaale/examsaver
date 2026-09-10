@@ -197,17 +197,67 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                     for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
                   };
 
+                  // Mastery is the only progress signal available on this
+                  // surface. Only promote material that has been started and
+                  // is still incomplete; otherwise the library stays neutral.
+                  MaterialModel? continuingMaterial;
+                  for (final material in filtered) {
+                    final mastery = masteryMap[material.id] ?? 0;
+                    if (material.isReady && mastery > 0 && mastery < 100) {
+                      continuingMaterial = material;
+                      break;
+                    }
+                  }
+
+                  final libraryHeaderIndex = continuingMaterial == null ? 0 : 1;
+
                   return SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     sliver: EntranceScope(
                       child: SliverList(
                         delegate: SliverChildBuilderDelegate(
                           (ctx, i) {
-                            final m = filtered[i];
+                            final currentMaterial = continuingMaterial;
+                            if (currentMaterial != null && i == 0) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 24),
+                                child: _ContinueStudyingCard(
+                                  material: currentMaterial,
+                                  subject: currentMaterial.subjectId != null
+                                      ? subjectMap[currentMaterial.subjectId]
+                                      : null,
+                                  mastery: masteryMap[currentMaterial.id] ?? 0,
+                                  onTap: () => context.push(
+                                    '/materials/${currentMaterial.id}',
+                                  ),
+                                ),
+                              );
+                            }
+
+                            if (i == libraryHeaderIndex) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('All materials',
+                                        style: AppTextStyles.headingSmall),
+                                    Text(
+                                      '${filtered.length}',
+                                      style: AppTextStyles.labelMedium
+                                          .copyWith(color: AppColors.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            final m = filtered[i - libraryHeaderIndex - 1];
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.only(bottom: 8),
                               child: FadeSlideIn.listItem(
-                                index: i,
+                                index: i - libraryHeaderIndex - 1,
                                 child: _MaterialListItem(
                                   material: m,
                                   subject: m.subjectId != null
@@ -224,7 +274,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                               ),
                             );
                           },
-                          childCount: filtered.length,
+                          childCount: filtered.length + libraryHeaderIndex + 1,
                         ),
                       ),
                     ),
@@ -489,81 +539,54 @@ class _MaterialListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = materialAccentColor(material);
+    final metadata = _materialMetadata(material, subject);
 
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
+      borderRadius: BorderRadius.circular(12),
+      child: Ink(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.divider),
         ),
         child: Row(
           children: [
             Hero(
               tag: materialHeroTag(material),
               child: Container(
-                width: 48,
-                height: 48,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(materialIcon(material), color: color, size: 24),
+                child: Icon(materialIcon(material), color: color, size: 22),
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(material.title, style: AppTextStyles.labelLarge),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          material.isTopic
-                              ? 'Topic • ${_statusLabel(material.status)}'
-                              : material.fileExtension.isEmpty
-                                  ? _statusLabel(material.status)
-                                  : '${material.fileExtension.toUpperCase()} • ${_statusLabel(material.status)}',
-                          style: AppTextStyles.bodySmall
-                              .copyWith(color: AppColors.textSecondary),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (subject != null) ...[
-                        Text(
-                          ' • ',
-                          style: AppTextStyles.bodySmall
-                              .copyWith(color: AppColors.textMuted),
-                        ),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.only(right: 3, top: 1),
-                          decoration: BoxDecoration(
-                            color: subject!.color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            subject!.name,
-                            style: AppTextStyles.bodySmall
-                                .copyWith(color: subject!.color),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ],
+                  Text(
+                    _displayTitle(material),
+                    style: AppTextStyles.labelLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 8),
-                  _StatusBadge(material: material),
+                  const SizedBox(height: 4),
+                  Text(
+                    metadata,
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   if (mastery > 0 && material.isReady) ...[
-                    const SizedBox(height: 6),
-                    _MasteryBadge(percentage: mastery),
+                    const SizedBox(height: 7),
+                    _MasteryProgress(percentage: mastery),
                   ],
                 ],
               ),
@@ -612,100 +635,181 @@ class _MaterialListItem extends StatelessWidget {
       ),
     );
   }
-
-  String _statusLabel(String status) => switch (status) {
-        'processing' => 'Extracting text…',
-        'embedding' => 'Building index…',
-        'ready' => 'Ready',
-        'error' => 'Processing failed',
-        _ => status,
-      };
 }
 
 // ---------------------------------------------------------------------------
-// Status / mastery badges (unchanged)
+// Study progress
 // ---------------------------------------------------------------------------
 
-class _StatusBadge extends StatelessWidget {
+class _ContinueStudyingCard extends StatelessWidget {
   final MaterialModel material;
-  const _StatusBadge({required this.material});
+  final SubjectModel? subject;
+  final int mastery;
+  final VoidCallback onTap;
+
+  const _ContinueStudyingCard({
+    required this.material,
+    required this.subject,
+    required this.mastery,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    if (material.isProcessing) {
-      return Row(
-        children: [
-          const SizedBox(
-            width: 12,
-            height: 12,
-            child: CircularProgressIndicator(strokeWidth: 1.5),
-          ),
-          const SizedBox(width: 6),
-          Text('Processing',
-              style: AppTextStyles.labelSmall
-                  .copyWith(color: AppColors.textMuted)),
-        ],
-      );
-    }
-    if (material.hasError) {
-      return _badge('Error', AppColors.error);
-    }
-    return Row(
-      children: [
-        _badge('MCQ', AppColors.info),
-        const SizedBox(width: 6),
-        _badge('Flashcards', AppColors.primary),
-        const SizedBox(width: 6),
-        _badge('Summary', AppColors.success),
-      ],
+    final color = materialAccentColor(material);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Ink(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.primary,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'CONTINUE STUDYING',
+              style: TextStyle(
+                color: Color(0xFFDDE0FF),
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(materialIcon(material), color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _displayTitle(material),
+                        style: AppTextStyles.labelLarge
+                            .copyWith(color: Colors.white),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subject?.name ?? 'Study material',
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: const Color(0xFFDDE0FF)),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Colors.white),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: mastery / 100,
+                      minHeight: 5,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
+                      valueColor:
+                          const AlwaysStoppedAnimation(AppColors.accent),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  '$mastery% mastered',
+                  style: AppTextStyles.caption
+                      .copyWith(color: const Color(0xFFDDE0FF)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
-
-  Widget _badge(String label, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child:
-            Text(label, style: AppTextStyles.labelSmall.copyWith(color: color)),
-      );
 }
 
-class _MasteryBadge extends StatelessWidget {
+class _MasteryProgress extends StatelessWidget {
   final int percentage;
-  const _MasteryBadge({required this.percentage});
-
-  Color get _color {
-    if (percentage >= 80) return AppColors.success;
-    if (percentage >= 40) return AppColors.warning;
-    return AppColors.error;
-  }
+  const _MasteryProgress({required this.percentage});
 
   @override
   Widget build(BuildContext context) {
+    final color = percentage >= 80
+        ? AppColors.success
+        : percentage >= 40
+            ? AppColors.warning
+            : AppColors.info;
     return Row(
       children: [
-        SizedBox(
-          width: 72,
+        Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
               value: percentage / 100,
               minHeight: 4,
               backgroundColor: AppColors.surfaceVariant,
-              valueColor: AlwaysStoppedAnimation(_color),
+              valueColor: AlwaysStoppedAnimation(color),
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        Text(
-          '$percentage% mastered',
-          style: AppTextStyles.caption.copyWith(color: _color),
-        ),
+        const SizedBox(width: 8),
+        Text('$percentage%',
+            style: AppTextStyles.caption.copyWith(color: color)),
       ],
     );
   }
+}
+
+String _materialMetadata(MaterialModel material, SubjectModel? subject) {
+  final type = material.isTopic
+      ? 'Topic'
+      : material.fileExtension.isEmpty
+          ? 'Document'
+          : material.fileExtension.toUpperCase();
+  final classification = subject?.name;
+  final status = switch (material.status) {
+    'processing' => 'Preparing study tools',
+    'embedding' => 'Preparing study tools',
+    'error' => 'Processing needs attention',
+    _ => null,
+  };
+  return [
+    type,
+    if (classification != null) classification,
+    if (status != null) status
+  ].join(' · ');
+}
+
+String _displayTitle(MaterialModel material) {
+  var title = material.title.trim();
+  if (!material.isTopic) {
+    title = title.replaceAll(
+        RegExp(r'\s*\[Auto-saved\]', caseSensitive: false), '');
+    if (material.fileExtension.isNotEmpty) {
+      title = title.replaceFirst(
+        RegExp(r'\.' + RegExp.escape(material.fileExtension) + r'$',
+            caseSensitive: false),
+        '',
+      );
+    }
+  }
+  return title.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 // ---------------------------------------------------------------------------

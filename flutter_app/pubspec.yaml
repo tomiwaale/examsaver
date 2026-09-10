@@ -1,6 +1,6 @@
 name: examsaver
 description: Transform your documents into smart study tools — MCQs, flashcards, summaries, and more.
-version: 1.2.0+8
+version: 1.2.0+9
 publish_to: none
 
 environment:
@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
 
   # Supabase
-  supabase_flutter: ^2.3.4
+  supabase_flutter: ^2.17.1
 
   # State Management
   flutter_riverpod: ^2.5.1
@@ -103,6 +103,32 @@ flutter:
           weight: 700
         - asset: assets/fonts/Nunito-ExtraBold.ttf
           weight: 800
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Outfit-ExtraBold.ttf
+          weight: 800
+    - family: SF Pro Display
+      fonts:
+        - asset: assets/fonts/SF-Pro-Display-Bold.otf
+          weight: 700
+        - asset: assets/fonts/SF-Pro-Display-Heavy.otf
+          weight: 800
+    - family: SF Pro Text
+      fonts:
+        - asset: assets/fonts/SF-Pro-Text-Light.otf
+          weight: 300
+        - asset: assets/fonts/SF-Pro-Text-Regular.otf
+          weight: 400
+        - asset: assets/fonts/SF-Pro-Text-Medium.otf
+          weight: 500
+        - asset: assets/fonts/SF-Pro-Text-Semibold.otf
+          weight: 600
+        - asset: assets/fonts/SF-Pro-Text-Bold.otf
+          weight: 700
 
   assets:
     - assets/images/

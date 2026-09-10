@@ -167,7 +167,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 bio: s?.bio,
                 leading: const Text('Profile',
                     style: TextStyle(
-                      fontFamily: 'Nunito',
+                      fontFamily: AppTextStyles.displayFont,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
@@ -643,7 +643,7 @@ class _SubscriptionMenuRow extends ConsumerWidget {
         child: Text(
           sub.planDisplayName,
           style: TextStyle(
-            fontFamily: 'Nunito',
+            fontFamily: AppTextStyles.bodyFont,
             fontSize: 11,
             fontWeight: FontWeight.w700,
             color: sub.isPaid ? AppColors.primary : AppColors.textMuted,

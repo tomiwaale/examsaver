@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/router/app_router.dart';
 import '../../features/social/providers/share_provider.dart';
 import '../../features/widget/utils/widget_prompt_guard.dart';
+import '../../core/theme/app_text_styles.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -177,7 +178,7 @@ class _NavItem extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontFamily: 'Nunito',
+                fontFamily: AppTextStyles.bodyFont,
                 fontSize: 9,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 color: color,

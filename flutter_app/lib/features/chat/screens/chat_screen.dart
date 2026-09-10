@@ -463,7 +463,7 @@ class _UsageBadge extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w700,
           color: color,
-          fontFamily: 'Nunito',
+          fontFamily: AppTextStyles.bodyFont,
         ),
       ),
     );
@@ -541,7 +541,7 @@ class _LimitReachedBanner extends StatelessWidget {
                     color: Colors.white,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    fontFamily: 'Nunito',
+                    fontFamily: AppTextStyles.bodyFont,
                   ),
                 ),
               ),

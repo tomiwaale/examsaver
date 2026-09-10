@@ -48,7 +48,7 @@ class ProfileAvatar extends StatelessWidget {
           ? Text(
               initial,
               style: TextStyle(
-                fontFamily: 'Nunito',
+                fontFamily: AppTextStyles.displayFont,
                 fontSize: radius * 0.85,
                 fontWeight: FontWeight.w800,
                 color: ringColor != null ? Colors.white : AppColors.primary,
@@ -597,7 +597,7 @@ class ProfilePill extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontFamily: 'Nunito',
+              fontFamily: AppTextStyles.bodyFont,
               fontSize: 12,
               fontWeight: FontWeight.w700,
               color: fg,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
 
 /// Global invite dialog — shown on top of any screen via the navigator key.
 class InviteDialog extends StatefulWidget {
@@ -91,7 +92,7 @@ class _InviteDialogState extends State<InviteDialog> {
                     Text(
                       widget.title,
                       style: const TextStyle(
-                        fontFamily: 'Nunito',
+                        fontFamily: AppTextStyles.displayFont,
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
@@ -108,7 +109,7 @@ class _InviteDialogState extends State<InviteDialog> {
                     Text(
                       widget.body,
                       style: const TextStyle(
-                        fontFamily: 'Nunito',
+                        fontFamily: AppTextStyles.bodyFont,
                         fontSize: 14,
                         color: AppColors.textSecondary,
                         height: 1.5,
@@ -136,7 +137,7 @@ class _InviteDialogState extends State<InviteDialog> {
                           child: Text(
                             widget.acceptLabel,
                             style: const TextStyle(
-                              fontFamily: 'Nunito',
+                              fontFamily: AppTextStyles.bodyFont,
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
                               fontSize: 16,
@@ -168,7 +169,7 @@ class _InviteDialogState extends State<InviteDialog> {
                             : Text(
                                 widget.declineLabel,
                                 style: const TextStyle(
-                                  fontFamily: 'Nunito',
+                                  fontFamily: AppTextStyles.bodyFont,
                                   color: AppColors.textSecondary,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 15,

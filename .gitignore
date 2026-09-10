@@ -47,3 +47,11 @@ flutter_app/.metadata
 
 # Local installers / downloads
 miniconda.sh
+
+# SF Pro evaluation fonts — ~6MB each, and Apple's license does not cover
+# redistribution in the Android/web builds. Local design evaluation only;
+# do not commit. See assets/fonts/ for the OFL-licensed families we ship.
+flutter_app/assets/fonts/SF-Pro-*.otf
+
+# Cached upstream 3dicons clay masters (see scripts/build_3d_icons.py)
+.cache/

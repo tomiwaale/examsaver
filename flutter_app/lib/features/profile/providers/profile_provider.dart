@@ -153,12 +153,22 @@ Future<String> uploadAvatar({
 
     final details = '${error.message} ${error.error ?? ''}'.toLowerCase();
 
-    // Note the substring: the server says "Invalid Storage request", so a
-    // check for "invalid request" never matches it.
+    // "Invalid Storage request" is NOT the bucket being missing, though it was
+    // read that way for a while: storage_client 2.5.0 rewrote every storage URL
+    // to the dedicated host (`<ref>.storage.supabase.co`) unconditionally, and
+    // that host answers a bare 404 "Invalid Storage request" on a project that
+    // does not have it enabled. Nothing server-side could have fixed it — the
+    // requests were never arriving. 2.8.0 put the rewrite behind
+    // `useNewHostname`, defaulting off, which is why pubspec pins ^2.17.1.
     if (error.statusCode == '404' &&
-        (details.contains('bucket') ||
-            details.contains('invalid storage request') ||
-            details.contains('invalid request'))) {
+        details.contains('invalid storage request')) {
+      throw const AvatarUploadException(
+        'Photo upload could not reach our storage server. Updating the app '
+        'usually fixes this.',
+      );
+    }
+
+    if (error.statusCode == '404' && details.contains('bucket')) {
       throw const AvatarUploadException(
         'Photo upload is unavailable right now because avatar storage is not set up yet.',
       );

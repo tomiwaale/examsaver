@@ -116,7 +116,7 @@ class _StatCallout extends StatelessWidget {
           const Text(
             '29%',
             style: TextStyle(
-              fontFamily: 'Nunito',
+              fontFamily: AppTextStyles.displayFont,
               fontSize: 26,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,

@@ -506,7 +506,7 @@ class _OptionTile extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'Nunito',
+                  fontFamily: AppTextStyles.bodyFont,
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                   color: labelFg,
