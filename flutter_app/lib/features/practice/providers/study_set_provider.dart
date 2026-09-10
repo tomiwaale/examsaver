@@ -237,7 +237,9 @@ class FlashcardCard {
 }
 
 class FlashcardSession {
-  final String studySetId;
+  /// The set this deck came from, or null for a deck assembled across several
+  /// sets. Only used to build a share link, which a mixed deck cannot have.
+  final String? studySetId;
   final List<FlashcardCard> deck; // shuffled, due-first
   final FlashcardStudyMode studyMode;
   final int totalCards;
@@ -245,7 +247,7 @@ class FlashcardSession {
   final int hiddenCards;
 
   const FlashcardSession({
-    required this.studySetId,
+    this.studySetId,
     required this.deck,
     required this.studyMode,
     required this.totalCards,
@@ -363,14 +365,17 @@ Future<FlashcardReviewResult> reviewFlashcard({
   required int cardIndex,
   required String rating,
 }) async {
-  final data = await _post('/flashcards/review', {
-    'study_set_id': studySetId,
-    'card_id': cardId,
-    'card_index': cardIndex,
-    'rating': rating,
-    // Streak days are the device's local days, not the server's UTC ones.
-    'local_date': localDateString(DateTime.now()),
-  }, timeout: _quickTimeout);
+  final data = await _post(
+      '/flashcards/review',
+      {
+        'study_set_id': studySetId,
+        'card_id': cardId,
+        'card_index': cardIndex,
+        'rating': rating,
+        // Streak days are the device's local days, not the server's UTC ones.
+        'local_date': localDateString(DateTime.now()),
+      },
+      timeout: _quickTimeout);
   return FlashcardReviewResult.fromJson(data);
 }
 
@@ -383,11 +388,14 @@ Future<void> recordQuizResults({
   required List<Map<String, dynamic>> results,
   int? durationSeconds,
 }) async {
-  await _post('/quiz/results', {
-    'study_set_id': studySetId,
-    'results': results,
-    if (durationSeconds != null) 'duration_seconds': durationSeconds,
-  }, timeout: _quickTimeout);
+  await _post(
+      '/quiz/results',
+      {
+        'study_set_id': studySetId,
+        'results': results,
+        if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      },
+      timeout: _quickTimeout);
 }
 
 /// Newest study set of [type] for a material, or null if none exists yet.
@@ -456,32 +464,154 @@ final studySetStatusProvider = FutureProvider.autoDispose
   );
 });
 
-// ── Due-today count ───────────────────────────────────────────────────────────
-// Counts flashcards AND MCQ/fill-blank questions due for spaced re-review.
-// question_mastery rows with next_review_at = null predate the SM-2 columns
-// (migration 049) and are treated as due, same as a never-reviewed flashcard.
+// ── Due-today review, across every material ──────────────────────────────────
 
-final dueReviewsCountProvider = FutureProvider<int>((ref) async {
-  final userId = Supabase.instance.client.auth.currentUser?.id;
-  if (userId == null) return 0;
+/// Every flashcard the SM-2 schedule says is due right now, from all of the
+/// user's decks, interleaved.
+///
+/// Two things are deliberately NOT counted as due here:
+///
+///  * **MCQ and fill-blank questions.** `question_mastery` carries its own
+///    `next_review_at`, and this provider used to add those rows to the total.
+///    But nothing in the app can open a cross-material question review, so
+///    every one of them advertised a queue with no door. They are the obvious
+///    next thing to support; until then, counting them just inflates the
+///    number on the Practice tab.
+///
+///  * **Reviews stranded by a regenerated deck.** Rating a card writes a
+///    `card_reviews` row keyed by `study_set_id` + `card_id`. Regenerating the
+///    deck writes a *new* set, and the old rows keep their past `next_review_at`
+///    forever — permanently "due" cards that no longer exist. The home mission
+///    already filters these; the Practice tab did not, which is part of why its
+///    number ran ahead of Home's.
+/// Assemble a due-review deck from raw `card_reviews` rows and the
+/// `study_sets` they point at.
+///
+/// Split out from [dueReviewSessionProvider] because the rules it applies are
+/// the subtle part — which reviews survive, and what a card's identity is —
+/// and they are worth testing without a database in the way.
+///
+/// A review is dropped when its set is absent from [sets] (archived, deleted,
+/// or not a flashcard set) or when its `card_id` no longer appears in that
+/// set's items. The latter is the stranded case: regenerating a deck leaves
+/// rows behind that stay past due forever.
+List<FlashcardCard> buildDueDeck({
+  required List<Map<String, dynamic>> reviews,
+  required List<dynamic> sets,
+}) {
+  // card_id -> the card's position and content, per set. Keyed by id rather
+  // than by index because a review's stored card_index goes stale as soon as
+  // the deck is edited, while the id is what `card_reviews` is unique on.
+  final cardsBySetId =
+      <String, Map<String, ({int index, Map<String, dynamic> card})>>{};
+  for (final row in sets) {
+    final set = Map<String, dynamic>.from(row as Map);
+    final setId = set['id'] as String;
+    final items = set['items'];
+    if (items is! List) continue;
+    final byId = <String, ({int index, Map<String, dynamic> card})>{};
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item is! Map) continue;
+      final card = Map<String, dynamic>.from(item);
+      final rawId = (card['id'] as String?)?.trim();
+      // Same derivation as the per-material session, so both agree on which
+      // cards exist and a card keeps its identity across the two entry points.
+      final cardId = (rawId != null && rawId.isNotEmpty) ? rawId : '$setId:$i';
+      byId[cardId] = (index: i, card: card);
+    }
+    cardsBySetId[setId] = byId;
+  }
 
-  // UTC, not local: Postgres reads an offset-less timestamp as UTC, which
-  // would count cards that only fall due later today.
+  final deck = <FlashcardCard>[];
+  for (final review in reviews) {
+    final setId = review['study_set_id'] as String?;
+    final cardId = review['card_id'] as String?;
+    if (setId == null || cardId == null) continue;
+    final entry = cardsBySetId[setId]?[cardId];
+    if (entry == null) continue; // stranded, or the set is gone
+
+    final front = entry.card['front'];
+    final back = entry.card['back'];
+    if (front is! String || back is! String) continue;
+
+    deck.add(FlashcardCard(
+      cardId: cardId,
+      cardIndex: entry.index,
+      front: front,
+      back: back,
+      studySetId: setId,
+      easeFactor: (review['ease_factor'] as num?)?.toDouble() ?? 2.5,
+      intervalDays: (review['interval_days'] as int?) ?? 0,
+      repetitions: (review['repetitions'] as int?) ?? 0,
+    ));
+  }
+  return deck;
+}
+
+final dueReviewSessionProvider = FutureProvider<FlashcardSession>((ref) async {
+  final sb = Supabase.instance.client;
+  final userId = sb.auth.currentUser?.id;
+  if (userId == null) return _emptyDueSession;
+
+  // UTC, not local: Postgres reads an offset-less timestamp as UTC, so a local
+  // one would pull in cards that only fall due later today for east-of-UTC
+  // users.
   final now = DateTime.now().toUtc().toIso8601String();
-  final results = await Future.wait([
-    Supabase.instance.client
-        .from('card_reviews')
-        .select('id')
-        .eq('user_id', userId)
-        .lte('next_review_at', now),
-    Supabase.instance.client
-        .from('question_mastery')
-        .select('id')
-        .eq('user_id', userId)
-        .or('next_review_at.is.null,next_review_at.lte.$now'),
-  ]);
+  final dueRows = await sb
+      .from('card_reviews')
+      .select(
+          'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
+      .eq('user_id', userId)
+      .lte('next_review_at', now);
 
-  return results.fold<int>(0, (sum, rows) => sum + (rows as List).length);
+  final reviews = [
+    for (final row in dueRows as List) Map<String, dynamic>.from(row as Map),
+  ];
+  if (reviews.isEmpty) return _emptyDueSession;
+
+  // Only live flashcard sets. RLS already limits these to the user's own
+  // materials, so a set that comes back is one they still own; anything
+  // archived or deleted simply does not appear, and its reviews drop out with
+  // it in the lookup below.
+  final setRows = await sb
+      .from('study_sets')
+      .select('id, items')
+      .inFilter('id',
+          reviews.map((r) => r['study_set_id'] as String).toSet().toList())
+      .eq('type', 'flashcard')
+      .eq('is_archived', false);
+
+  final deck = buildDueDeck(reviews: reviews, sets: setRows as List);
+
+  // Shuffled rather than grouped by deck: interleaving material is what makes
+  // this worth doing as one session instead of several.
+  deck.shuffle(Random());
+
+  return FlashcardSession(
+    deck: deck,
+    studyMode: FlashcardStudyMode.dueOnly,
+    totalCards: deck.length,
+    dueCards: deck.length,
+    hiddenCards: 0,
+  );
+});
+
+const _emptyDueSession = FlashcardSession(
+  deck: [],
+  studyMode: FlashcardStudyMode.dueOnly,
+  totalCards: 0,
+  dueCards: 0,
+  hiddenCards: 0,
+);
+
+/// How many cards the due-review session would actually open.
+///
+/// Derived from that session rather than from its own count query, so the
+/// number on the Practice tab and the deck it launches can never disagree.
+final dueReviewsCountProvider = FutureProvider<int>((ref) async {
+  final session = await ref.watch(dueReviewSessionProvider.future);
+  return session.deck.length;
 });
 
 // ── Flashcard session provider ────────────────────────────────────────────────
@@ -617,8 +747,8 @@ final flashcardSessionProvider =
 
 // ── MCQ provider ──────────────────────────────────────────────────────────────
 
-final mcqProvider = FutureProvider.family<McqSession, GenerateParams>(
-    (ref, params) async {
+final mcqProvider =
+    FutureProvider.family<McqSession, GenerateParams>((ref, params) async {
   if (params.studySetId != null) {
     final existing = await Supabase.instance.client
         .from('study_sets')
@@ -964,12 +1094,14 @@ final savedExplanationsProvider =
 
   final rows = await Supabase.instance.client
       .from('concept_explanations')
-      .select('id, concept, explanation, grounded, sources, is_saved, created_at')
+      .select(
+          'id, concept, explanation, grounded, sources, is_saved, created_at')
       .eq('user_id', userId)
       .eq('is_saved', true)
       .order('updated_at', ascending: false);
 
   return (rows as List)
-      .map((r) => ConceptExplanation.fromJson(Map<String, dynamic>.from(r as Map)))
+      .map((r) =>
+          ConceptExplanation.fromJson(Map<String, dynamic>.from(r as Map)))
       .toList();
 });

@@ -32,6 +32,7 @@ import '../../features/challenge/screens/room_results_screen.dart';
 import '../../features/practice/screens/practice_screen.dart';
 import '../../features/practice/screens/saved_quizzes_screen.dart';
 import '../../features/practice/screens/saved_explanations_screen.dart';
+import '../../features/practice/screens/due_review_screen.dart';
 import '../../features/practice/screens/flashcard_session_screen.dart';
 import '../../features/practice/screens/mcq_session_screen.dart';
 import '../../features/practice/screens/fill_blank_session_screen.dart';
@@ -243,6 +244,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: 'explanations',
                 pageBuilder: (context, state) =>
                     slideForward(state, const SavedExplanationsScreen()),
+              ),
+              // Before 'flashcards/:setId' so 'review-due' is not swallowed
+              // as a set id.
+              GoRoute(
+                path: 'review-due',
+                pageBuilder: (context, state) =>
+                    slideUp(state, const DueReviewScreen()),
               ),
               GoRoute(
                 path: 'flashcards/:setId',
@@ -540,6 +548,7 @@ class AppRoutes {
   static const practice = '/practice';
   static const savedQuizzes = '/practice/saved';
   static const savedExplanations = '/practice/explanations';
+  static const reviewDue = '/practice/review-due';
   static const social = '/social';
   static const profile = '/profile';
   static const analytics = '/profile/analytics';

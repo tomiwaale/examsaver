@@ -44,6 +44,15 @@ String friendlyError(Object error, {String? context, String? action}) {
     if (message != null) return message;
   }
 
+  // ── Upstream is down (gateway / origin) ─────────────────────────────────
+  // Checked before the Postgrest branch: these arrive AS PostgrestExceptions
+  // carrying a Cloudflare status, so the branch below would otherwise bury a
+  // platform outage under the generic "please try again" fallback.
+  if (_isUpstreamOutage(error)) {
+    return "Our server isn't responding right now. This is on our side, not "
+        'yours — please try again in a few minutes.';
+  }
+
   // ── Supabase Postgrest (database) errors ────────────────────────────────
   if (error is PostgrestException) {
     final msg = error.message.toLowerCase();
@@ -102,6 +111,29 @@ bool _isAiBusyError(Object error) {
 /// free of feature-layer imports (same approach as [_isAiBusyError]).
 bool _isGenerationTimeout(Object error) =>
     error.toString().contains('generation-timed-out');
+
+/// The request reached the edge but the origin behind it did not answer:
+/// Cloudflare 52x (522 is the one Supabase surfaces when Postgres has run out
+/// of connections) and the standard gateway 5xx.
+///
+/// Distinct from [_isNetworkError] on purpose. That copy tells the user to
+/// check their connection, which is actively misleading when their connection
+/// is fine and the database is the thing that is down.
+bool _isUpstreamOutage(Object error) {
+  const codes = {
+    '502', '503', '504', // gateway
+    '520', '521', '522', '523', '524', '525', '526', '527', // Cloudflare
+  };
+  if (error is PostgrestException && codes.contains(error.code)) return true;
+
+  // Edge-function and raw-HTTP failures do not carry a typed code, so fall
+  // back to the shape Supabase prints for them.
+  final s = error.toString().toLowerCase();
+  return codes.any((c) => s.contains('error code: $c')) ||
+      s.contains('bad gateway') ||
+      s.contains('gateway timeout') ||
+      s.contains('service unavailable');
+}
 
 bool _isNetworkError(Object error) {
   if (error is AuthRetryableFetchException ||

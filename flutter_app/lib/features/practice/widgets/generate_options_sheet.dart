@@ -13,20 +13,48 @@ import '../providers/study_set_provider.dart';
 
 enum StudySetType { mcq, flashcard, fillBlank, summary }
 
+extension StudySetTypeRoute on StudySetType {
+  /// Path segment under `/practice/`. Kept here rather than at the call sites
+  /// because the plural on `flashcards` is easy to get wrong, and a wrong
+  /// segment is a route miss at runtime rather than a compile error.
+  String get routeSegment => switch (this) {
+        StudySetType.mcq => 'mcq',
+        StudySetType.flashcard => 'flashcards',
+        StudySetType.fillBlank => 'fill-blank',
+        StudySetType.summary => 'summary',
+      };
+}
+
 // ── Public entry point ────────────────────────────────────────────────────────
 
-/// Shows the generation options bottom sheet and returns the chosen
-/// [GenerateParams], or null if the user dismissed without generating.
+/// Shows the generation options sheet and returns the chosen [GenerateParams],
+/// or null if the user dismissed without choosing.
+///
+/// When [hasExisting] is true the sheet opens on the already-generated set
+/// instead of the form, and the params it returns then carry default
+/// difficulty/USMLE and a null count — which is exactly the combination
+/// [flashcardSessionProvider] and friends treat as "serve from cache", so no
+/// AI call is made. Anything returned from the form carries an explicit count
+/// and therefore always regenerates.
+///
+/// The caller navigates; this sheet never pushes a route itself.
 Future<GenerateParams?> showGenerateOptionsSheet({
   required BuildContext context,
   required StudySetType type,
   required String materialId,
+  String? materialTitle,
+  bool hasExisting = false,
 }) {
   return showModalBottomSheet<GenerateParams>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => GenerateOptionsSheet(type: type, materialId: materialId),
+    builder: (_) => GenerateOptionsSheet(
+      type: type,
+      materialId: materialId,
+      materialTitle: materialTitle,
+      hasExisting: hasExisting,
+    ),
   );
 }
 
@@ -36,10 +64,20 @@ class GenerateOptionsSheet extends ConsumerStatefulWidget {
   final StudySetType type;
   final String materialId;
 
+  /// Carried into the returned params so the session screen has a title to
+  /// show before the set has loaded.
+  final String? materialTitle;
+
+  /// Whether a set already exists for this material and type. Drives which
+  /// view the sheet opens on.
+  final bool hasExisting;
+
   const GenerateOptionsSheet({
     super.key,
     required this.type,
     required this.materialId,
+    this.materialTitle,
+    this.hasExisting = false,
   });
 
   @override
@@ -51,6 +89,10 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
   late int _count;
   String _difficulty = 'basic';
   bool _usmleMode = false;
+
+  /// Set once the user chooses to regenerate over an existing set, which swaps
+  /// the sheet from the cached-content view to the form.
+  bool _showGenerateForm = false;
 
   @override
   void initState() {
@@ -97,11 +139,27 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
   // ── Actions ────────────────────────────────────────────────────────────────
 
   void _generate() {
+    // An explicit count is what forces a fresh generation: the providers treat
+    // basic + no-USMLE + null count as a cache hit, so a form submission that
+    // left every control alone would otherwise return the old set silently.
     Navigator.of(context).pop(GenerateParams(
       materialId: widget.materialId,
+      materialTitle: widget.materialTitle,
       difficulty: _difficulty,
       usmleMode: _usmleMode,
       count: _count,
+    ));
+  }
+
+  /// Return params that resolve to the already-generated set.
+  void _practiceNow([FlashcardStudyMode mode = FlashcardStudyMode.dueOnly]) {
+    Navigator.of(context).pop(GenerateParams(
+      materialId: widget.materialId,
+      materialTitle: widget.materialTitle,
+      // Every other field stays default so this reads as a cache hit.
+      flashcardMode: widget.type == StudySetType.flashcard
+          ? mode
+          : FlashcardStudyMode.allCards,
     ));
   }
 
@@ -136,6 +194,8 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
     final plan = ref.watch(planTierProvider);
     final isFree = plan == PlanTier.free;
     final maxCount = _maxForPlan(plan);
+    // Nothing cached means there is nothing to show but the form.
+    final showForm = !widget.hasExisting || _showGenerateForm;
 
     return Container(
       decoration: const BoxDecoration(
@@ -168,7 +228,12 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
           // Title + plan badge
           Row(
             children: [
-              Text('Generate $_typeLabel', style: AppTextStyles.headingMedium),
+              Flexible(
+                child: Text(
+                  showForm ? 'Generate $_typeLabel' : _typeLabel,
+                  style: AppTextStyles.headingMedium,
+                ),
+              ),
               const Spacer(),
               Container(
                 padding:
@@ -185,59 +250,191 @@ class _GenerateOptionsSheetState extends ConsumerState<GenerateOptionsSheet> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            widget.hasExisting && !showForm
+                ? 'Ready to practise — or generate a fresh set'
+                : 'Choose your options before generating',
+            style: AppTextStyles.bodySmall
+                .copyWith(color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 24),
 
-          // ── Count section ────────────────────────────────────────────────
-          const Text('How many?', style: AppTextStyles.labelLarge),
-          const SizedBox(height: 12),
-
-          if (isFree) ...[
-            _FreeCountBanner(
-              typeLabel: _typeLabel,
-              onUpgrade: () => _openPaywall(UpgradeReason.generic),
-            ),
-          ] else ...[
-            _CountSlider(
-              count: _count,
-              min: 5,
-              max: maxCount,
-              planLabel: _planLabel(plan),
-              planColor: _planColor(plan),
-              onChanged: (v) => setState(() => _count = v),
+          // ── Already-generated view ───────────────────────────────────────
+          if (widget.hasExisting && !showForm) ...[
+            if (widget.type == StudySetType.flashcard) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Spaced Repetition',
+                        style: AppTextStyles.labelLarge),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Cards not yet due are never shown — spaced repetition '
+                      'schedules when each card comes back.',
+                      style: AppTextStyles.bodySmall
+                          .copyWith(color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton.icon(
+                        onPressed: () =>
+                            _practiceNow(FlashcardStudyMode.dueOnly),
+                        icon: const Icon(Icons.schedule_rounded,
+                            color: Colors.white),
+                        label: const Text('Review Due Cards'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          textStyle: AppTextStyles.buttonTextSmall
+                              .copyWith(fontSize: 15),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => _practiceNow(FlashcardStudyMode.allCards),
+                  icon: const Icon(Icons.layers_rounded,
+                      color: AppColors.primary),
+                  label: const Text('Study All Cards'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.primary),
+                    textStyle:
+                        AppTextStyles.buttonTextSmall.copyWith(fontSize: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+            ] else ...[
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: _practiceNow,
+                  icon:
+                      const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                  label: const Text('Practice Now'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    textStyle:
+                        AppTextStyles.buttonTextSmall.copyWith(fontSize: 15),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() => _showGenerateForm = true),
+                child: Text(
+                  'Generate new $_typeLabel',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.textSecondary),
+                ),
+              ),
             ),
           ],
-          const SizedBox(height: 24),
 
-          // ── Difficulty section ───────────────────────────────────────────
-          const Text('Difficulty', style: AppTextStyles.labelLarge),
-          const SizedBox(height: 10),
-          _DifficultySelector(
-            selected: _difficulty,
-            planTier: plan,
-            onSelect: (d) => setState(() => _difficulty = d),
-            onUpgradeRequired: () =>
-                _openPaywall(UpgradeReason.difficultyLocked),
-          ),
+          // ── Generate form ────────────────────────────────────────────────
+          if (showForm) ...[
+            // Back out to the existing set rather than losing it behind a
+            // dismiss-and-reopen.
+            if (widget.hasExisting) ...[
+              GestureDetector(
+                onTap: () => setState(() => _showGenerateForm = false),
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.arrow_back_rounded,
+                          size: 16, color: AppColors.textSecondary),
+                      const SizedBox(width: 4),
+                      Text('Back',
+                          style: AppTextStyles.bodySmall
+                              .copyWith(color: AppColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
 
-          // ── USMLE mode (MCQ only) ────────────────────────────────────────
-          if (widget.type == StudySetType.mcq) ...[
-            const SizedBox(height: 20),
-            _UsmleToggle(
-              value: _usmleMode,
-              isPremium: plan == PlanTier.premium,
-              onChanged: (v) => setState(() => _usmleMode = v),
-              onUpgradeRequired: () => _openPaywall(UpgradeReason.usmleMode),
+            // ── Count section ────────────────────────────────────────────────
+            const Text('How many?', style: AppTextStyles.labelLarge),
+            const SizedBox(height: 12),
+
+            if (isFree) ...[
+              _FreeCountBanner(
+                typeLabel: _typeLabel,
+                onUpgrade: () => _openPaywall(UpgradeReason.generic),
+              ),
+            ] else ...[
+              _CountSlider(
+                count: _count,
+                min: 5,
+                max: maxCount,
+                planLabel: _planLabel(plan),
+                planColor: _planColor(plan),
+                onChanged: (v) => setState(() => _count = v),
+              ),
+            ],
+            const SizedBox(height: 24),
+
+            // ── Difficulty section ───────────────────────────────────────────
+            const Text('Difficulty', style: AppTextStyles.labelLarge),
+            const SizedBox(height: 10),
+            _DifficultySelector(
+              selected: _difficulty,
+              planTier: plan,
+              onSelect: (d) => setState(() => _difficulty = d),
+              onUpgradeRequired: () =>
+                  _openPaywall(UpgradeReason.difficultyLocked),
+            ),
+
+            // ── USMLE mode (MCQ only) ────────────────────────────────────────
+            if (widget.type == StudySetType.mcq) ...[
+              const SizedBox(height: 20),
+              _UsmleToggle(
+                value: _usmleMode,
+                isPremium: plan == PlanTier.premium,
+                onChanged: (v) => setState(() => _usmleMode = v),
+                onUpgradeRequired: () => _openPaywall(UpgradeReason.usmleMode),
+              ),
+            ],
+
+            const SizedBox(height: 28),
+
+            // ── Generate button ──────────────────────────────────────────────
+            ExamSaverButton(
+              label:
+                  'Generate ${isFree ? 5 : _count} ${_itemLabel(isFree ? 5 : _count)}',
+              onTap: _generate,
             ),
           ],
-
-          const SizedBox(height: 28),
-
-          // ── Generate button ──────────────────────────────────────────────
-          ExamSaverButton(
-            label:
-                'Generate ${isFree ? 5 : _count} ${_itemLabel(isFree ? 5 : _count)}',
-            onTap: _generate,
-          ),
         ],
       ),
     );
@@ -352,7 +549,7 @@ class _CountSlider extends StatelessWidget {
           Text(
             '$count',
             style: const TextStyle(
-              fontFamily: 'Nunito',
+              fontFamily: AppTextStyles.bodyFont,
               fontSize: 48,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,

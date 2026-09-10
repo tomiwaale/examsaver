@@ -54,21 +54,18 @@ class _ProcessMaterialSheet extends StatelessWidget {
       return;
     }
 
+    // hasExisting stays false: this sheet only ever runs on a material that
+    // has just finished processing, so there is nothing generated yet.
     final params = await showGenerateOptionsSheet(
       context: parentContext,
       type: type,
       materialId: materialId,
+      materialTitle: materialTitle,
     );
     if (params == null || !parentContext.mounted) return;
 
-    final enrichedParams = params.copyWith(materialTitle: materialTitle);
-    final route = switch (type) {
-      StudySetType.mcq => '/practice/mcq/$materialId',
-      StudySetType.flashcard => '/practice/flashcards/$materialId',
-      StudySetType.fillBlank => '/practice/fill-blank/$materialId',
-      StudySetType.summary => '/practice/summary/$materialId',
-    };
-    parentContext.push(route, extra: enrichedParams);
+    parentContext.push('/practice/${type.routeSegment}/$materialId',
+        extra: params);
   }
 
   @override

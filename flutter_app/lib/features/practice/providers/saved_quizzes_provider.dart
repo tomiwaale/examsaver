@@ -82,3 +82,18 @@ void invalidateSavedQuizzes(WidgetRef ref, {String? materialId}) {
     ref.invalidate(materialSavedQuizzesProvider(materialId));
   }
 }
+
+/// Quizzes worth offering as "pick up where you left off", best first.
+///
+/// Anything never started is excluded — there is nothing to pick up. A paused
+/// attempt outranks every finished one however recent, because it is the only
+/// kind of row here where the user stands to lose work by forgetting it.
+List<SavedQuiz> orderResumableQuizzes(List<SavedQuiz> quizzes) {
+  return quizzes.where((q) => q.hasDraft || q.hasBeenAttempted).toList()
+    ..sort((a, b) {
+      if (a.hasDraft != b.hasDraft) return a.hasDraft ? -1 : 1;
+      final at = a.lastAttemptedAt ?? a.createdAt;
+      final bt = b.lastAttemptedAt ?? b.createdAt;
+      return bt.compareTo(at);
+    });
+}

@@ -25,12 +25,11 @@ class FlashcardSessionScreen extends ConsumerWidget {
     final sessionAsync = ref.watch(flashcardSessionProvider(params));
 
     return sessionAsync.when(
-      loading: () =>
-          SessionLoadingScaffold(
-            message: 'Generating flashcards…',
-            stages: kFlashcardLoadingStages,
-            subtitle: params.materialTitle,
-          ),
+      loading: () => SessionLoadingScaffold(
+        message: 'Generating flashcards…',
+        stages: kFlashcardLoadingStages,
+        subtitle: params.materialTitle,
+      ),
       error: (e, _) {
         if (e is UpgradeRequiredException) {
           return _FlashcardUpgradeScaffold(error: e);
@@ -43,12 +42,22 @@ class FlashcardSessionScreen extends ConsumerWidget {
       },
       data: (session) {
         if (session.deck.isEmpty) {
-          return _FlashcardReviewEmptyScaffold(
-              params: params, session: session);
+          return _FlashcardReviewEmptyScaffold(session: session);
         }
-        return _FlashcardSession(
+        return FlashcardSessionView(
           session: session,
-          params: params,
+          onReviewsSaved: () =>
+              ref.invalidate(flashcardSessionProvider(params)),
+          shareConfig: (params.materialTitle == null ||
+                  params.materialTitle!.isEmpty ||
+                  session.studySetId == null)
+              ? null
+              : ResultShareConfig(
+                  setType: 'flashcard',
+                  materialId: params.materialId,
+                  studySetId: session.studySetId!,
+                  materialTitle: params.materialTitle,
+                ),
         );
       },
     );
@@ -103,13 +112,9 @@ class _FlashcardUpgradeScaffold extends ConsumerWidget {
 }
 
 class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
-  final GenerateParams params;
   final FlashcardSession session;
 
-  const _FlashcardReviewEmptyScaffold({
-    required this.params,
-    required this.session,
-  });
+  const _FlashcardReviewEmptyScaffold({required this.session});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -224,20 +229,33 @@ class _FlashcardReviewEmptyScaffold extends ConsumerWidget {
 
 // ── Session widget ────────────────────────────────────────────────────────────
 
-class _FlashcardSession extends ConsumerStatefulWidget {
+/// The card-by-card review UI. Deliberately knows nothing about where its deck
+/// came from, so it serves both a single material's set and the cross-material
+/// due-review deck.
+class FlashcardSessionView extends ConsumerStatefulWidget {
   final FlashcardSession session;
-  final GenerateParams params;
 
-  const _FlashcardSession({
+  /// Invalidates whatever provider produced [session]. Called once the user has
+  /// rated at least one card, after navigating away.
+  final VoidCallback onReviewsSaved;
+
+  /// Null when the deck has no single source to link to — a mixed deck, or a
+  /// session with no material title to show.
+  final ResultShareConfig? shareConfig;
+
+  const FlashcardSessionView({
+    super.key,
     required this.session,
-    required this.params,
+    required this.onReviewsSaved,
+    this.shareConfig,
   });
 
   @override
-  ConsumerState<_FlashcardSession> createState() => _FlashcardSessionState();
+  ConsumerState<FlashcardSessionView> createState() =>
+      _FlashcardSessionViewState();
 }
 
-class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
+class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
     with SingleTickerProviderStateMixin {
   late final List<FlashcardCard> _deck;
   int _index = 0;
@@ -299,8 +317,8 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
   /// reviewed. Called after we've navigated away, so no reload flashes here.
   void _refreshAfterReviews() {
     if (_totalRated == 0) return;
-    ref.invalidate(flashcardSessionProvider(widget.params));
-    ref.invalidate(dueReviewsCountProvider);
+    widget.onReviewsSaved();
+    ref.invalidate(dueReviewSessionProvider);
     // The home mission card is built from its own due-count query, so without
     // this it keeps advertising the cards that were just cleared.
     ref.invalidate(homeStatsProvider);
@@ -401,15 +419,7 @@ class _FlashcardSessionState extends ConsumerState<_FlashcardSession>
                 good: _good,
                 easy: _easy,
               ),
-              shareConfig: widget.params.materialTitle == null ||
-                      widget.params.materialTitle!.isEmpty
-                  ? null
-                  : ResultShareConfig(
-                      setType: 'flashcard',
-                      materialId: widget.params.materialId,
-                      studySetId: widget.session.studySetId,
-                      materialTitle: widget.params.materialTitle,
-                    ),
+              shareConfig: widget.shareConfig,
             ),
           ),
         );

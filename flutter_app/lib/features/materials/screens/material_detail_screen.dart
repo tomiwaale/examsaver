@@ -112,6 +112,12 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
     final masteryAsync = ref.watch(materialMasteryProvider(material.id));
     final weakTopics =
         ref.watch(weakTopicsProvider(material.id)).valueOrNull ?? [];
+    // Which sets already exist, so the sheet can offer the generated content
+    // rather than silently regenerating over it — the same signal the Practice
+    // tab uses, read from the same provider.
+    final setStatus =
+        ref.watch(studySetStatusProvider(material.id)).valueOrNull ??
+            const StudySetStatus();
 
     return Scaffold(
       appBar: AppBar(
@@ -321,57 +327,36 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     icon: Icons.quiz_rounded,
                     label: 'MCQs',
                     color: AppColors.info,
-                    onTap: () async {
-                      final params = await showGenerateOptionsSheet(
-                        context: context,
-                        type: StudySetType.mcq,
-                        materialId: material.id,
-                      );
-                      if (params != null && context.mounted) {
-                        context.push('/practice/mcq/${material.id}',
-                            extra: params.copyWith(
-                              materialTitle: material.title,
-                            ));
-                      }
-                    },
+                    onTap: () => _openStudyTool(
+                      context,
+                      material,
+                      StudySetType.mcq,
+                      hasExisting: setStatus.hasMcq,
+                    ),
                     onShare: () => _share(context, material, 'mcq'),
                   ),
                   _StudyTool(
                     icon: Icons.style_rounded,
                     label: 'Flashcards',
                     color: AppColors.primary,
-                    onTap: () async {
-                      final params = await showGenerateOptionsSheet(
-                        context: context,
-                        type: StudySetType.flashcard,
-                        materialId: material.id,
-                      );
-                      if (params != null && context.mounted) {
-                        context.push('/practice/flashcards/${material.id}',
-                            extra: params.copyWith(
-                              materialTitle: material.title,
-                            ));
-                      }
-                    },
+                    onTap: () => _openStudyTool(
+                      context,
+                      material,
+                      StudySetType.flashcard,
+                      hasExisting: setStatus.hasFlashcards,
+                    ),
                     onShare: () => _share(context, material, 'flashcard'),
                   ),
                   _StudyTool(
                     icon: Icons.edit_note_rounded,
                     label: 'Fill in Blank',
                     color: AppColors.warning,
-                    onTap: () async {
-                      final params = await showGenerateOptionsSheet(
-                        context: context,
-                        type: StudySetType.fillBlank,
-                        materialId: material.id,
-                      );
-                      if (params != null && context.mounted) {
-                        context.push('/practice/fill-blank/${material.id}',
-                            extra: params.copyWith(
-                              materialTitle: material.title,
-                            ));
-                      }
-                    },
+                    onTap: () => _openStudyTool(
+                      context,
+                      material,
+                      StudySetType.fillBlank,
+                      hasExisting: setStatus.hasFillBlank,
+                    ),
                     onShare: () => _share(context, material, 'fill_blank'),
                   ),
                   _StudyTool(
@@ -482,6 +467,27 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
         ),
       );
     }
+  }
+
+  /// Open the options sheet for one study tool, then navigate with whatever
+  /// it returns. Shared with the Practice tab, so a given material and mode
+  /// offers the same choices from either side of the app.
+  Future<void> _openStudyTool(
+    BuildContext context,
+    MaterialModel material,
+    StudySetType type, {
+    required bool hasExisting,
+  }) async {
+    final params = await showGenerateOptionsSheet(
+      context: context,
+      type: type,
+      materialId: material.id,
+      materialTitle: material.title,
+      hasExisting: hasExisting,
+    );
+    if (params == null || !context.mounted) return;
+    context.push('/practice/${type.routeSegment}/${material.id}',
+        extra: params);
   }
 
   Future<void> _share(
