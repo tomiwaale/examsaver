@@ -41,7 +41,11 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     _tabs.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final tab = ref.read(socialOpenTabProvider);
+      // The query parameter wins: it arrived with this navigation, so it can
+      // only ever mean this instance. The provider is the fallback for the
+      // in-screen switches that have no navigation to ride on.
+      final requested = GoRouterState.of(context).uri.queryParameters['tab'];
+      final tab = SocialTabs.byName[requested] ?? ref.read(socialOpenTabProvider);
       if (tab != null) {
         _tabs.animateTo(tab);
         ref.read(socialOpenTabProvider.notifier).state = null;

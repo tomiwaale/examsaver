@@ -389,8 +389,7 @@ Future<void> unfollowUser(String targetId, WidgetRef ref) async {
   }
 }
 
-/// Tab positions inside the social screen, for use with
-/// [socialOpenTabProvider].
+/// Tab positions inside the social screen.
 class SocialTabs {
   SocialTabs._();
 
@@ -398,10 +397,28 @@ class SocialTabs {
   static const int discover = 1;
   static const int inbox = 2;
   static const int compete = 3;
+
+  /// Query-parameter spelling of each tab, so a link can name where it lands
+  /// instead of carrying a bare index that means nothing in a URL.
+  static const Map<String, int> byName = {
+    'friends': friends,
+    'discover': discover,
+    'inbox': inbox,
+    'compete': compete,
+  };
+
+  /// `/social?tab=inbox` — the way to open the social screen on a given tab
+  /// from anywhere else in the app.
+  static String route(int tab) {
+    final name = byName.entries.firstWhere((e) => e.value == tab).key;
+    return '/social?tab=$name';
+  }
 }
 
-/// Set to a [SocialTabs] index before navigating to the social screen to
-/// auto-jump to that tab. The SocialScreen resets it to null after consuming.
+/// Switches the social screen's tab from *within* that screen. Navigating in
+/// from elsewhere uses [SocialTabs.route] instead: the destination then rides
+/// along with the navigation itself, so it cannot be dropped by a failed write
+/// before the `go` call, or consumed by the wrong screen instance.
 final socialOpenTabProvider = StateProvider<int?>((ref) => null);
 
 /// "1 day streak" / "4 day streak" — pluralised so rows don't read "1 days".
