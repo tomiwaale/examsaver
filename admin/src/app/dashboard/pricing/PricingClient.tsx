@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 export type PlanRow = {
   id: "standard" | "premium";
   display_name: string;
+  weekly_price_ngn: number;
+  weekly_price_usd: number;
   monthly_price_ngn: number;
   monthly_price_usd: number;
   yearly_price_ngn: number;
@@ -14,6 +16,8 @@ export type PlanRow = {
 };
 
 type Editable = {
+  weekly_price_ngn: string;
+  weekly_price_usd: string;
   monthly_price_ngn: string;
   monthly_price_usd: string;
   yearly_price_ngn: string;
@@ -23,6 +27,8 @@ type Editable = {
 type FieldDef = { key: keyof Editable; label: string; symbol: string; step: string };
 
 const FIELDS: FieldDef[] = [
+  { key: "weekly_price_ngn", label: "Weekly", symbol: "₦", step: "1" },
+  { key: "weekly_price_usd", label: "Weekly", symbol: "$", step: "0.01" },
   { key: "monthly_price_ngn", label: "Monthly", symbol: "₦", step: "1" },
   { key: "monthly_price_usd", label: "Monthly", symbol: "$", step: "0.01" },
   { key: "yearly_price_ngn", label: "Yearly", symbol: "₦", step: "1" },
@@ -31,6 +37,8 @@ const FIELDS: FieldDef[] = [
 
 function toEditable(p: PlanRow): Editable {
   return {
+    weekly_price_ngn: String(p.weekly_price_ngn ?? 0),
+    weekly_price_usd: String(p.weekly_price_usd ?? 0),
     monthly_price_ngn: String(p.monthly_price_ngn ?? 0),
     monthly_price_usd: String(p.monthly_price_usd ?? 0),
     yearly_price_ngn: String(p.yearly_price_ngn ?? 0),
@@ -60,6 +68,8 @@ export default function PricingClient({ initialPlans }: { initialPlans: PlanRow[
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id,
+          weekly_price_ngn: Number(v.weekly_price_ngn),
+          weekly_price_usd: Number(v.weekly_price_usd),
           monthly_price_ngn: Number(v.monthly_price_ngn),
           monthly_price_usd: Number(v.monthly_price_usd),
           yearly_price_ngn: Number(v.yearly_price_ngn),

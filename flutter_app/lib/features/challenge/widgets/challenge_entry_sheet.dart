@@ -200,24 +200,35 @@ class _MaterialPickerSheet extends ConsumerWidget {
                   style: AppTextStyles.bodySmall,
                 ),
                 const SizedBox(height: 18),
-                ...readyMaterials.map(
-                  (material) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _ChallengeOptionTile(
-                      icon: Icons.article_outlined,
-                      title: material.title,
-                      subtitle: 'Create a live quiz from this material',
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        parentContext.push(
-                          '/challenge/setup'
-                          '?opponentId=$opponentId'
-                          '&opponentName=${Uri.encodeComponent(opponentName)}'
-                          '&materialId=${material.id}'
-                          '&materialTitle=${Uri.encodeComponent(material.title)}',
-                        );
-                      },
-                    ),
+                // The list can be long, so it scrolls inside a capped box
+                // instead of pushing the sheet past the screen.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(context).size.height * 0.6,
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: readyMaterials.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, index) {
+                      final material = readyMaterials[index];
+                      return _ChallengeOptionTile(
+                        icon: Icons.article_outlined,
+                        title: material.title,
+                        subtitle: 'Create a live quiz from this material',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          parentContext.push(
+                            '/challenge/setup'
+                            '?opponentId=$opponentId'
+                            '&opponentName=${Uri.encodeComponent(opponentName)}'
+                            '&materialId=${material.id}'
+                            '&materialTitle=${Uri.encodeComponent(material.title)}',
+                          );
+                        },
+                      );
+                    },
                   ),
                 ),
               ],
@@ -272,10 +283,17 @@ class _ChallengeOptionTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: AppTextStyles.headingSmall),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.headingSmall,
+                    ),
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.bodySmall.copyWith(
                         color: AppColors.textSecondary,
                       ),

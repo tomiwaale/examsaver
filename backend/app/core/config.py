@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     # Subscriptions → Payment Plans, then paste the integer plan IDs here.
     # Nigeria pays in NGN; everyone else pays in USD.
     # If a plan ID is blank the first payment still works but won't auto-renew.
+    # Weekly payment plans must be created in the Flutterwave dashboard with a
+    # weekly interval before weekly checkout can auto-renew; without these the
+    # charge still succeeds but no payment_plan is attached, so it bills once
+    # and never renews.
+    flw_plan_standard_weekly_ngn: str = ""
+    flw_plan_standard_weekly_usd: str = ""
+    flw_plan_premium_weekly_ngn: str = ""
+    flw_plan_premium_weekly_usd: str = ""
     flw_plan_standard_monthly_ngn: str = ""
     flw_plan_standard_monthly_usd: str = ""
     flw_plan_standard_yearly_ngn: str = ""

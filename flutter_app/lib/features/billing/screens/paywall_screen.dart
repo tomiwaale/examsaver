@@ -146,7 +146,19 @@ class PaywallScreen extends ConsumerStatefulWidget {
 
 class _PaywallScreenState extends ConsumerState<PaywallScreen> {
   late PlanTier _selectedPlan;
-  String _billingCycle = 'monthly'; // 'monthly' | 'yearly'
+  String _billingCycle = 'monthly'; // 'weekly' | 'monthly' | 'yearly'
+
+  /// How the footer describes the charge cadence.
+  static String _billedAdverb(String cycle) {
+    switch (cycle) {
+      case 'weekly':
+        return 'weekly';
+      case 'yearly':
+        return 'annually';
+      default:
+        return 'monthly';
+    }
+  }
   bool _isLoading = false;
 
   StreamSubscription<PurchaseResult>? _iapSub;
@@ -290,7 +302,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
               // ── Fine print ──────────────────────────────────────────────
               Text(
-                'Cancel anytime · Billed ${_billingCycle == 'yearly' ? 'annually' : 'monthly'} · '
+                'Cancel anytime · Billed ${_billedAdverb(_billingCycle)} · '
                 '${!kIsWeb && Platform.isAndroid ? 'Managed by Google Play' : 'Secured by Flutterwave'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -694,13 +706,23 @@ class _BillingCycleToggle extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       child: Row(
         children: [
+          // Weekly sits first because it is the smallest ask, not the best
+          // value — it exists to get a first charge from someone who won't
+          // commit to a month. The savings badge stays on yearly so the
+          // cheapest-per-day option is still the one being recommended.
+          _Tab(
+            label: 'Weekly',
+            value: 'weekly',
+            selected: selected,
+            onTap: onChanged,
+          ),
           _Tab(
               label: 'Monthly',
               value: 'monthly',
               selected: selected,
               onTap: onChanged),
           _Tab(
-            label: 'Yearly  Save 33%',
+            label: 'Yearly  −33%',
             value: 'yearly',
             selected: selected,
             onTap: onChanged,
@@ -797,15 +819,16 @@ class _PlanCard extends StatelessWidget {
   String get _priceLabel {
     final isNgn = currency == 'NGN';
     if (pricing != null) {
-      final full = billingCycle == 'yearly'
-          ? (isNgn ? pricing!.yearlyNgn : pricing!.yearlyUsd)
-          : (isNgn ? pricing!.monthlyNgn : pricing!.monthlyUsd);
+      final full = pricing!.forCycle(billingCycle, isNgn: isNgn);
       if (full > 0) {
-        final perMonth = billingCycle == 'yearly' ? full / 12 : full;
+        // Yearly is shown per month so it can be compared with the monthly
+        // price. Weekly is shown as-is: dividing it into a monthly figure
+        // would advertise it as the cheaper option, which it isn't.
+        final shown = billingCycle == 'yearly' ? full / 12 : full;
         final suffix = billingCycle == 'yearly' ? '/mo' : '';
         return isNgn
-            ? '₦${_grouped(perMonth.round())}$suffix'
-            : '\$${perMonth.toStringAsFixed(2)}$suffix';
+            ? '₦${_grouped(shown.round())}$suffix'
+            : '\$${shown.toStringAsFixed(2)}$suffix';
       }
     }
     final planKey = tier == PlanTier.premium ? 'premium' : 'standard';
@@ -815,10 +838,12 @@ class _PlanCard extends StatelessWidget {
 
   static const _prices = {
     'standard': {
+      'weekly':  {'NGN': '₦1,200', 'USD': r'$2.49'},
       'monthly': {'NGN': '₦3,500', 'USD': r'$6.99'},
       'yearly':  {'NGN': '₦2,333/mo', 'USD': r'$4.67/mo'},
     },
     'premium': {
+      'weekly':  {'NGN': '₦2,200', 'USD': r'$4.99'},
       'monthly': {'NGN': '₦6,500', 'USD': r'$14.99'},
       'yearly':  {'NGN': '₦4,333/mo', 'USD': r'$10.00/mo'},
     },
@@ -963,7 +988,7 @@ class _PlanCard extends StatelessWidget {
             const SizedBox(height: 4),
             // Price
             Text(
-              '$price / month',
+              '$price / ${billingCycle == 'weekly' ? 'week' : 'month'}',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
@@ -973,6 +998,11 @@ class _PlanCard extends StatelessWidget {
             if (billingCycle == 'yearly')
               const Text(
                 'Billed annually',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+            if (billingCycle == 'weekly')
+              const Text(
+                'Renews every week',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted),
               ),
             const SizedBox(height: 12),

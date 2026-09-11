@@ -87,19 +87,38 @@ class UsageStats {
 
 /// Prices for one plan, straight from the subscription_plans table (admin-editable).
 class PlanPricing {
+  final double weeklyNgn;
+  final double weeklyUsd;
   final double monthlyNgn;
   final double monthlyUsd;
   final double yearlyNgn;
   final double yearlyUsd;
 
   const PlanPricing({
+    required this.weeklyNgn,
+    required this.weeklyUsd,
     required this.monthlyNgn,
     required this.monthlyUsd,
     required this.yearlyNgn,
     required this.yearlyUsd,
   });
 
+  /// Price for one billing cycle in one currency, or 0 when it isn't
+  /// configured — callers fall back to their built-in defaults on 0.
+  double forCycle(String cycle, {required bool isNgn}) {
+    switch (cycle) {
+      case 'weekly':
+        return isNgn ? weeklyNgn : weeklyUsd;
+      case 'yearly':
+        return isNgn ? yearlyNgn : yearlyUsd;
+      default:
+        return isNgn ? monthlyNgn : monthlyUsd;
+    }
+  }
+
   factory PlanPricing.fromJson(Map<String, dynamic> j) => PlanPricing(
+        weeklyNgn: (j['weekly_price_ngn'] as num?)?.toDouble() ?? 0,
+        weeklyUsd: (j['weekly_price_usd'] as num?)?.toDouble() ?? 0,
         monthlyNgn: (j['monthly_price_ngn'] as num?)?.toDouble() ?? 0,
         monthlyUsd: (j['monthly_price_usd'] as num?)?.toDouble() ?? 0,
         yearlyNgn: (j['yearly_price_ngn'] as num?)?.toDouble() ?? 0,

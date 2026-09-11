@@ -18,21 +18,70 @@ from fastapi import HTTPException, status
 from supabase import AClient
 
 # ─────────────────────────────────────────────
-# Expiry / grace
+# Billing cycles, periods and grace
 # ─────────────────────────────────────────────
 
-# Grace window after a paid period ends before paid access is revoked. Covers
-# webhook-delivery lag and Flutterwave's card-retry window, and MUST match the
-# threshold used by the expire_lapsed_subscriptions() cron (migration 051) so
-# read-time enforcement and the DB downgrade agree.
-SUBSCRIPTION_GRACE = timedelta(days=3)
+# The cycles checkout accepts. 'weekly' exists for the acquisition campaign:
+# a week of access is a far smaller ask than a month, and the campaign draws
+# weekly, so the ticket and the prize share a cadence.
+BILLING_CYCLES: tuple[str, ...] = ("weekly", "monthly", "yearly")
+
+DEFAULT_BILLING_CYCLE = "monthly"
+
+# How long one paid period runs. Monthly is 31 days rather than 30 —
+# deliberately generous, and preserved from the original hardcoding.
+CYCLE_PERIOD_DAYS: dict[str, int] = {"weekly": 7, "monthly": 31, "yearly": 365}
+
+# Grace after a period ends before paid access is revoked. It exists to cover
+# webhook-delivery lag and the card-retry window — nothing else — so it has to
+# stay small *relative to the period it follows*. Three days is 10% of a month
+# and under 1% of a year, but 43% of a week: on a weekly plan it would hand a
+# lapsed subscriber ten days of access for one charge, and — because
+# campaign_plan_source() (092) reads paid status through the same window —
+# keep them eligible for the following week's draw as well. One day still
+# covers webhook lag, which is the only thing the window is for.
+#
+# These numbers MUST stay in step with expire_lapsed_subscriptions() (051) and
+# campaign_grace_days() (095), or the cron, the campaign dashboard and
+# read-time enforcement will disagree about who is still paid.
+CYCLE_GRACE_DAYS: dict[str, int] = {"weekly": 1, "monthly": 3, "yearly": 3}
+
+# The monthly window, still the default wherever no cycle is known.
+SUBSCRIPTION_GRACE = timedelta(days=CYCLE_GRACE_DAYS[DEFAULT_BILLING_CYCLE])
+
+
+def normalize_cycle(billing_cycle: Optional[str]) -> str:
+    """
+    Coerce a stored or serialized cycle to one this module knows about.
+
+    Falls back to monthly rather than raising: an unrecognised value means
+    older data or a newer writer, and the monthly window is the safe,
+    historically-correct answer for both.
+    """
+    return billing_cycle if billing_cycle in CYCLE_PERIOD_DAYS else DEFAULT_BILLING_CYCLE
+
+
+def period_days_for(billing_cycle: Optional[str]) -> int:
+    """Length of one paid period, in days, for a billing cycle."""
+    return CYCLE_PERIOD_DAYS[normalize_cycle(billing_cycle)]
+
+
+def period_delta_for(billing_cycle: Optional[str]) -> timedelta:
+    """Length of one paid period for a billing cycle."""
+    return timedelta(days=period_days_for(billing_cycle))
+
+
+def grace_for(billing_cycle: Optional[str]) -> timedelta:
+    """Post-expiry grace window for a billing cycle."""
+    return timedelta(days=CYCLE_GRACE_DAYS[normalize_cycle(billing_cycle)])
 
 
 def is_period_expired(
     current_period_end: Optional[str],
     *,
     now: Optional[datetime] = None,
-    grace: timedelta = SUBSCRIPTION_GRACE,
+    billing_cycle: Optional[str] = None,
+    grace: Optional[timedelta] = None,
 ) -> bool:
     """
     True when a subscription's paid period (plus grace) has already ended.
@@ -41,10 +90,15 @@ def is_period_expired(
     current_period_end into the future *before* the old period lapses, so a
     timestamp older than now-grace means no active paid period is on record —
     regardless of whether a renewal webhook was ever delivered.
+
+    The grace window is derived from ``billing_cycle`` (see CYCLE_GRACE_DAYS);
+    pass ``grace`` to override it outright. Omitting both keeps the monthly
+    window, which is what every pre-weekly caller assumed.
     """
     if not current_period_end:
         return False
-    ref = (now or datetime.now(timezone.utc)) - grace
+    window = grace if grace is not None else grace_for(billing_cycle)
+    ref = (now or datetime.now(timezone.utc)) - window
     try:
         end = datetime.fromisoformat(current_period_end.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
@@ -88,6 +142,7 @@ def effective_plan(
     current_period_end: Optional[str],
     *,
     bonus_pro_until: Optional[str] = None,
+    billing_cycle: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> tuple[str, str]:
     """
@@ -105,9 +160,15 @@ def effective_plan(
     also why grant_bonus_pro_days() stacks days from current_period_end
     onwards, so a subscriber's days aren't burning while they're already paid.
 
+    ``billing_cycle`` selects the grace window; a weekly plan gets a much
+    shorter one than a monthly plan (see CYCLE_GRACE_DAYS). Omitting it keeps
+    the monthly window.
+
     Returns (effective_plan, effective_status).
     """
-    if plan != "free" and not is_period_expired(current_period_end, now=now):
+    if plan != "free" and not is_period_expired(
+        current_period_end, now=now, billing_cycle=billing_cycle
+    ):
         return plan, plan_status
     if is_bonus_active(bonus_pro_until, now=now):
         return BONUS_PLAN, "active"
@@ -271,11 +332,26 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
     import asyncio
 
     async def fetch_profile():
-        return await sb.table("profiles") \
-            .select("plan, plan_status, flw_subscription_id, current_period_end") \
-            .eq("id", user_id) \
-            .single() \
-            .execute()
+        # billing_cycle (095) is read separately from the rest so a backend
+        # deployed ahead of its migration degrades to the monthly grace window
+        # instead of 400-ing the whole quota check — the same reasoning as the
+        # select("*") note in fetch_usage below, which this path cannot use
+        # because it needs a single row by id.
+        try:
+            return await sb.table("profiles") \
+                .select(
+                    "plan, plan_status, flw_subscription_id, "
+                    "current_period_end, billing_cycle"
+                ) \
+                .eq("id", user_id) \
+                .single() \
+                .execute()
+        except Exception:
+            return await sb.table("profiles") \
+                .select("plan, plan_status, flw_subscription_id, current_period_end") \
+                .eq("id", user_id) \
+                .single() \
+                .execute()
 
     async def fetch_plan(plan_id: str):
         return await sb.table("subscription_plans") \
@@ -318,6 +394,7 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         profile.get("plan_status", "active"),
         profile.get("current_period_end"),
         bonus_pro_until=bonus_until,
+        billing_cycle=profile.get("billing_cycle"),
     )
 
     # Fetch plan details and usage in parallel

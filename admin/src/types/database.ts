@@ -373,6 +373,8 @@ export interface ReferralLeader {
  */
 export type CampaignPlanSource = "paid" | "trial" | "comped" | "bonus" | "none";
 
+export type BillingCycle = "weekly" | "monthly" | "yearly";
+
 export interface CampaignEligibleUser {
   user_id: string;
   display_name: string;
@@ -383,6 +385,7 @@ export interface CampaignEligibleUser {
   plan: PlanTier;
   plan_status: PlanStatus;
   plan_source: CampaignPlanSource;
+  billing_cycle: BillingCycle;
   current_period_end: string | null;
   streak: number;
   streak_last_date: string | null;
@@ -402,6 +405,8 @@ export interface CampaignEligibilityStats {
   eligible: number;
   eligible_at_risk: number;
   paying_subscribers: number;
+  /** Of paying_subscribers, how many are on the weekly cycle (migration 095). */
+  weekly_subscribers: number;
   upgrade_pool: number;
   almost_pool: number;
   reengage_pool: number;
@@ -421,6 +426,7 @@ export interface CampaignTarget {
   avatar_url: string | null;
   plan: PlanTier;
   plan_source: CampaignPlanSource;
+  billing_cycle: BillingCycle;
   streak: number;
   streak_last_date: string | null;
   /** Days of studying still needed to qualify. NULL for the reengage bucket,

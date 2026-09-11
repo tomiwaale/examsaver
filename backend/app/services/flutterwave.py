@@ -34,6 +34,21 @@ PLAN_PRICES: dict[str, dict[str, Any]] = {
     },
 }
 
+# Weekly is the campaign entry ticket, and is deliberately the worst value per
+# day: it exists to lower the barrier to a first charge, not to undercut the
+# monthly plan. Keep weekly * 4 comfortably above the monthly price or the
+# monthly plan stops being worth selling.
+PLAN_PRICES_WEEKLY: dict[str, dict[str, Any]] = {
+    "standard": {
+        "NGN": {"amount": 1200,  "currency": "NGN"},
+        "USD": {"amount": 2.49,  "currency": "USD"},
+    },
+    "premium": {
+        "NGN": {"amount": 2200,  "currency": "NGN"},
+        "USD": {"amount": 4.99,  "currency": "USD"},
+    },
+}
+
 PLAN_PRICES_YEARLY: dict[str, dict[str, Any]] = {
     "standard": {
         "NGN": {"amount": 28000,  "currency": "NGN"},
@@ -43,6 +58,15 @@ PLAN_PRICES_YEARLY: dict[str, dict[str, Any]] = {
         "NGN": {"amount": 52000,  "currency": "NGN"},
         "USD": {"amount": 119.99, "currency": "USD"},
     },
+}
+
+
+# Fallback price tables by cycle, used only when subscription_plans has no
+# price configured for the (plan, cycle, currency) being bought.
+_FALLBACK_PRICES: dict[str, dict[str, dict[str, Any]]] = {
+    "weekly":  PLAN_PRICES_WEEKLY,
+    "monthly": PLAN_PRICES,
+    "yearly":  PLAN_PRICES_YEARLY,
 }
 
 
@@ -155,7 +179,7 @@ async def create_payment_link(
     email: str,
     name: str,
     plan: str,            # 'standard' | 'premium'
-    billing_cycle: str,   # 'monthly' | 'yearly'
+    billing_cycle: str,   # 'weekly' | 'monthly' | 'yearly'
     currency: str,        # 'NGN' | 'USD' etc
     redirect_url: str,
     meta: Optional[dict] = None,
@@ -176,7 +200,7 @@ async def create_payment_link(
     if amount is not None and amount > 0:
         price_info = {"amount": amount, "currency": norm_currency}
     else:
-        prices = PLAN_PRICES_YEARLY if billing_cycle == "yearly" else PLAN_PRICES
+        prices = _FALLBACK_PRICES.get(billing_cycle, PLAN_PRICES)
         price_info = prices.get(plan, {}).get(norm_currency) or prices[plan]["USD"]
 
     tx_ref = f"quizify-{user_id[:8]}-{uuid.uuid4().hex[:8]}"

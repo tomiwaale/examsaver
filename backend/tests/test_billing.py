@@ -121,6 +121,106 @@ class EffectivePlanTests(unittest.TestCase):
         )
 
 
+class BillingCycleTests(unittest.TestCase):
+    """
+    Weekly billing (migration 095). The grace window is the whole point: three
+    days is 10% of a month but 43% of a week, so a shared constant would hand a
+    lapsed weekly subscriber ten days of access — and, through
+    campaign_plan_source(), a free second entry into the following week's draw.
+    """
+
+    def setUp(self):
+        self.now = datetime(2026, 7, 22, 12, 0, tzinfo=timezone.utc)
+
+    def _end(self, **delta):
+        return (self.now + timedelta(**delta)).isoformat()
+
+    def test_period_length_per_cycle(self):
+        self.assertEqual(pe.period_days_for("weekly"), 7)
+        self.assertEqual(pe.period_days_for("monthly"), 31)
+        self.assertEqual(pe.period_days_for("yearly"), 365)
+
+    def test_unknown_cycle_falls_back_to_monthly(self):
+        self.assertEqual(pe.normalize_cycle("fortnightly"), "monthly")
+        self.assertEqual(pe.normalize_cycle(None), "monthly")
+        self.assertEqual(pe.period_days_for(None), 31)
+        self.assertEqual(pe.grace_for(None), pe.SUBSCRIPTION_GRACE)
+
+    def test_weekly_grace_is_shorter_than_monthly(self):
+        self.assertEqual(pe.grace_for("weekly"), timedelta(days=1))
+        self.assertEqual(pe.grace_for("monthly"), timedelta(days=3))
+
+    def test_weekly_lapsed_two_days_is_expired(self):
+        # The same timestamp that a monthly subscriber survives.
+        ended = self._end(days=-2)
+        self.assertTrue(
+            pe.is_period_expired(ended, now=self.now, billing_cycle="weekly")
+        )
+        self.assertFalse(
+            pe.is_period_expired(ended, now=self.now, billing_cycle="monthly")
+        )
+
+    def test_weekly_within_grace_keeps_access(self):
+        self.assertEqual(
+            pe.effective_plan(
+                "standard",
+                "active",
+                self._end(hours=-12),
+                billing_cycle="weekly",
+                now=self.now,
+            ),
+            ("standard", "active"),
+        )
+
+    def test_weekly_beyond_grace_collapses_to_free(self):
+        self.assertEqual(
+            pe.effective_plan(
+                "premium",
+                "active",
+                self._end(days=-2),
+                billing_cycle="weekly",
+                now=self.now,
+            ),
+            ("free", "expired"),
+        )
+
+    def test_omitting_cycle_preserves_pre_weekly_behaviour(self):
+        # Every call site that predates 095 passes no cycle and must not move.
+        self.assertEqual(
+            pe.effective_plan("premium", "active", self._end(days=-2), now=self.now),
+            ("premium", "active"),
+        )
+
+    def test_explicit_grace_still_overrides_cycle(self):
+        self.assertFalse(
+            pe.is_period_expired(
+                self._end(days=-2),
+                now=self.now,
+                billing_cycle="weekly",
+                grace=timedelta(days=10),
+            )
+        )
+
+    def test_weekly_is_an_accepted_cycle(self):
+        self.assertIn("weekly", pe.BILLING_CYCLES)
+
+    def test_weekly_fallback_prices_exist_for_both_plans(self):
+        for plan in ("standard", "premium"):
+            for currency in ("NGN", "USD"):
+                self.assertGreater(
+                    flw.PLAN_PRICES_WEEKLY[plan][currency]["amount"], 0
+                )
+
+    def test_weekly_is_priced_above_a_quarter_of_monthly(self):
+        # Weekly buys a lower barrier to the first charge, not a cheaper year.
+        # If four weeks ever undercuts a month, the monthly plan is unsellable.
+        for plan in ("standard", "premium"):
+            for currency in ("NGN", "USD"):
+                weekly = flw.PLAN_PRICES_WEEKLY[plan][currency]["amount"]
+                monthly = flw.PLAN_PRICES[plan][currency]["amount"]
+                self.assertGreater(weekly * 4, monthly, f"{plan}/{currency}")
+
+
 class ReferralBonusPlanTests(unittest.TestCase):
     """
     Referral bonus days (migration 091) layered on top of the paid plan.

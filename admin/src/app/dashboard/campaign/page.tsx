@@ -15,6 +15,7 @@ const EMPTY_STATS: CampaignEligibilityStats = {
   eligible: 0,
   eligible_at_risk: 0,
   paying_subscribers: 0,
+  weekly_subscribers: 0,
   upgrade_pool: 0,
   almost_pool: 0,
   reengage_pool: 0,

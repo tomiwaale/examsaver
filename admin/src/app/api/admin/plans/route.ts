@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient, createServerSupabaseClient } from "@/lib/supabase/server";
 
 const PRICE_FIELDS = [
+  "weekly_price_ngn",
+  "weekly_price_usd",
   "monthly_price_ngn",
   "monthly_price_usd",
   "yearly_price_ngn",
@@ -42,7 +44,8 @@ export async function GET() {
   const { data, error } = await auth.adminClient
     .from("subscription_plans")
     .select(
-      "id, display_name, monthly_price_ngn, monthly_price_usd, yearly_price_ngn, yearly_price_usd"
+      "id, display_name, weekly_price_ngn, weekly_price_usd, " +
+        "monthly_price_ngn, monthly_price_usd, yearly_price_ngn, yearly_price_usd"
     )
     .in("id", ["standard", "premium"])
     .order("sort_order", { ascending: true });

@@ -26,10 +26,12 @@ from app.services import geo
 from app.services import google_play as play
 from app.services.google_play import load_service_account_json
 from app.services.plan_enforcement import (
+    BILLING_CYCLES,
     effective_plan,
     fetch_bonus_pro_until,
     is_bonus_active,
     is_period_expired,
+    period_days_for,
 )
 
 router = APIRouter()
@@ -43,7 +45,7 @@ async def _assert_no_active_play_sub(sb, user_id: str) -> None:
     Play subscriptions must be cancelled/managed in the Play Store.
     """
     res = await sb.table("profiles") \
-        .select("plan, billing_provider, current_period_end") \
+        .select("plan, billing_provider, billing_cycle, current_period_end") \
         .eq("id", user_id) \
         .single() \
         .execute()
@@ -51,7 +53,9 @@ async def _assert_no_active_play_sub(sb, user_id: str) -> None:
     if (
         p.get("billing_provider") == "google_play"
         and p.get("plan", "free") != "free"
-        and not is_period_expired(p.get("current_period_end"))
+        and not is_period_expired(
+            p.get("current_period_end"), billing_cycle=p.get("billing_cycle")
+        )
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -140,7 +144,7 @@ async def _resolve_currency(
 
 class CheckoutRequest(BaseModel):
     plan: str             # 'standard' | 'premium'
-    billing_cycle: str    # 'monthly' | 'yearly'
+    billing_cycle: str    # 'weekly' | 'monthly' | 'yearly'
     currency: str = "NGN"
 
 
@@ -155,13 +159,13 @@ class CancelRequest(BaseModel):
 
 class ChangePlanRequest(BaseModel):
     plan: str             # 'standard' | 'premium'
-    billing_cycle: str    # 'monthly' | 'yearly'
+    billing_cycle: str    # 'weekly' | 'monthly' | 'yearly'
     currency: str = "NGN"
 
 
 class PrepareInlineRequest(BaseModel):
     plan: str             # 'standard' | 'premium'
-    billing_cycle: str    # 'monthly' | 'yearly'
+    billing_cycle: str    # 'weekly' | 'monthly' | 'yearly'
     currency: str = "NGN"
 
 
@@ -195,7 +199,7 @@ async def prepare_inline(
     """
     if body.plan not in ("standard", "premium"):
         raise HTTPException(400, "Invalid plan.")
-    if body.billing_cycle not in ("monthly", "yearly"):
+    if body.billing_cycle not in BILLING_CYCLES:
         raise HTTPException(400, "Invalid billing_cycle.")
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
@@ -250,8 +254,10 @@ async def create_checkout(
 ):
     if body.plan not in ("standard", "premium"):
         raise HTTPException(400, "Invalid plan. Must be 'standard' or 'premium'.")
-    if body.billing_cycle not in ("monthly", "yearly"):
-        raise HTTPException(400, "Invalid billing_cycle. Must be 'monthly' or 'yearly'.")
+    if body.billing_cycle not in BILLING_CYCLES:
+        raise HTTPException(
+            400, "Invalid billing_cycle. Must be 'weekly', 'monthly' or 'yearly'."
+        )
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
@@ -318,11 +324,15 @@ async def verify_payment(
     amount = tx.get("amount", 0)
 
     now = datetime.now(timezone.utc)
-    period_days = 365 if billing_cycle == "yearly" else 31
+    period_days = period_days_for(billing_cycle)
     period_end = now + timedelta(days=period_days)
 
-    # Check if this is a trial-eligible upgrade
-    is_trial = plan == "premium"
+    # Check if this is a trial-eligible upgrade. Weekly is excluded outright:
+    # Premium's trial is 7 days and a weekly period is 7 days, so a weekly
+    # subscriber would spend their entire paid period in plan_status
+    # 'trialing' — which reads as 'trial' to campaign_plan_source() (092) and
+    # would lock a paying subscriber out of the draw they paid to enter.
+    is_trial = plan == "premium" and billing_cycle != "weekly"
     trial_end = (now + timedelta(days=7)) if is_trial else None
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
@@ -343,6 +353,7 @@ async def verify_payment(
         "billing_provider": "flutterwave",
         "flw_customer_id": flw_customer_id,
         "flw_card_token": card_token,
+        "billing_cycle": billing_cycle,
         "current_period_start": now.isoformat(),
         "current_period_end": period_end.isoformat(),
         "plan_changed_at": now.isoformat(),
@@ -451,15 +462,16 @@ async def _handle_charge_completed(data: dict, sb) -> None:
         }).execute()
         return
 
-    # Extend subscription period by 31 or 365 days
+    # Extend the subscription by one more period of whatever cycle was bought.
     billing_cycle = meta.get("billing_cycle", "monthly")
-    period_days = 365 if billing_cycle == "yearly" else 31
+    period_days = period_days_for(billing_cycle)
     now = datetime.now(timezone.utc)
     new_end = now + timedelta(days=period_days)
 
     renewal_update: dict = {
         "plan_status": "active",
         "billing_provider": "flutterwave",
+        "billing_cycle": billing_cycle,
         "current_period_start": now.isoformat(),
         "current_period_end": new_end.isoformat(),
     }
@@ -523,7 +535,8 @@ async def get_billing_status(
         return await sb.table("profiles") \
             .select(
                 "plan, plan_status, billing_currency, country_code, billing_provider, "
-                "current_period_start, current_period_end, trial_ends_at, plan_changed_at"
+                "billing_cycle, current_period_start, current_period_end, "
+                "trial_ends_at, plan_changed_at"
             ) \
             .eq("id", current_user.id) \
             .single() \
@@ -555,6 +568,7 @@ async def get_billing_status(
         profile.get("plan_status", "active"),
         profile.get("current_period_end"),
         bonus_pro_until=bonus_until,
+        billing_cycle=profile.get("billing_cycle"),
     )
 
     # Why the client is on this plan. The paywall reads this to show "Premium
@@ -565,7 +579,10 @@ async def get_billing_status(
     # it here would label every bonus as "paid".
     if (
         profile.get("plan", "free") != "free"
-        and not is_period_expired(profile.get("current_period_end"))
+        and not is_period_expired(
+            profile.get("current_period_end"),
+            billing_cycle=profile.get("billing_cycle"),
+        )
     ):
         plan_source = "paid"
     elif is_bonus_active(bonus_until):
@@ -639,7 +656,8 @@ async def get_plans(current_user: AuthUser = Depends(get_current_user)):
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
     res = await sb.table("subscription_plans") \
         .select(
-            "id, display_name, monthly_price_ngn, monthly_price_usd, "
+            "id, display_name, weekly_price_ngn, weekly_price_usd, "
+            "monthly_price_ngn, monthly_price_usd, "
             "yearly_price_ngn, yearly_price_usd"
         ) \
         .in_("id", ["standard", "premium"]) \
@@ -706,8 +724,10 @@ async def change_plan(
     """
     if body.plan not in ("standard", "premium"):
         raise HTTPException(400, "Invalid plan. Must be 'standard' or 'premium'.")
-    if body.billing_cycle not in ("monthly", "yearly"):
-        raise HTTPException(400, "Invalid billing_cycle. Must be 'monthly' or 'yearly'.")
+    if body.billing_cycle not in BILLING_CYCLES:
+        raise HTTPException(
+            400, "Invalid billing_cycle. Must be 'weekly', 'monthly' or 'yearly'."
+        )
 
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
