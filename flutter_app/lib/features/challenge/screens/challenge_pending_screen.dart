@@ -96,8 +96,41 @@ class _ChallengePendingScreenState
                     ),
                   ),
                 )
-              : _PendingBody(session: session, onCancel: () => _cancel(session)),
+              : _PendingBody(
+                  session: session,
+                  // Generation runs after the session row is written, so a
+                  // backend failure leaves a pending invite with no questions.
+                  questionsMissing:
+                      session.status == 'pending' && state.questions.isEmpty,
+                  busy: state.loading,
+                  onCancel: () => _cancel(session),
+                  onRetry: _retryGeneration,
+                ),
     );
+  }
+
+  Future<void> _retryGeneration() async {
+    try {
+      await ref
+          .read(challengeProvider.notifier)
+          .retryQuestionGeneration(widget.sessionId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Questions are ready — your friend can start now.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyError(e,
+              context: 'send-challenge', action: 'build the questions')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   Future<void> _cancel(ChallengeSession session) async {
@@ -125,7 +158,10 @@ class _ChallengePendingScreenState
     if (confirmed != true || !mounted) return;
     try {
       await ref.read(challengeProvider.notifier).cancelChallenge(session.id);
-      if (mounted) context.go('/social');
+      if (mounted) {
+        ref.invalidate(activeChallengesProvider);
+        context.go('/social');
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -141,9 +177,18 @@ class _ChallengePendingScreenState
 
 class _PendingBody extends StatelessWidget {
   final ChallengeSession session;
+  final bool questionsMissing;
+  final bool busy;
   final VoidCallback onCancel;
+  final VoidCallback onRetry;
 
-  const _PendingBody({required this.session, required this.onCancel});
+  const _PendingBody({
+    required this.session,
+    required this.questionsMissing,
+    required this.busy,
+    required this.onCancel,
+    required this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +196,12 @@ class _PendingBody extends StatelessWidget {
     final secondsLeft = session.secondsUntilExpiry;
 
     final (headline, detail, accent) = switch (session.status) {
+      _ when questionsMissing => (
+          'Questions didn\'t generate',
+          'The invite reached $opponentName, but building the questions failed, '
+              'so nobody can start it yet. Retry, or cancel and send a new one.',
+          AppColors.error
+        ),
       'active' => (
           'Match accepted',
           '$opponentName is in. Both of you can start answering now.',
@@ -238,6 +289,15 @@ class _PendingBody extends StatelessWidget {
                 onTap: () => context.go('/challenge/live/${session.id}'),
               )
             else if (session.status == 'pending') ...[
+              if (questionsMissing) ...[
+                ExamSaverButton(
+                  label: 'Retry building questions',
+                  icon: Icons.refresh_rounded,
+                  loading: busy,
+                  onTap: busy ? null : onRetry,
+                ),
+                const SizedBox(height: 12),
+              ],
               ExamSaverButton(
                 label: 'Cancel challenge',
                 icon: Icons.close_rounded,

@@ -16,6 +16,7 @@ alongside it.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +26,8 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.spaced_repetition import compute_sm2
+from app.services.sync_mutations import claim_mutation
+from app.api.routes.flashcards import resolve_reviewed_at
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -40,6 +43,13 @@ class QuizResultsRequest(BaseModel):
     results: list[QuizQuestionResult]
     # Wall-clock length of the run, used for the attempt history timeline.
     duration_seconds: int | None = Field(default=None, ge=0)
+    # When the quiz was taken. Sent by the offline queue so the questions are
+    # scheduled from then rather than from when the run synced; clamped by
+    # resolve_reviewed_at(), which does not trust the device clock.
+    answered_at: datetime | None = None
+    # Idempotency key for the same queue — without it a replayed run would be
+    # appended to the attempt history a second time.
+    client_mutation_id: str | None = None
 
 
 @router.post("/results")
@@ -53,6 +63,20 @@ async def record_quiz_results(
 
     if not req.results:
         return {"ok": True, "updated": 0}
+
+    # Claim before any write. A replay that loses this race already recorded its
+    # attempt, and repeating it would show the user a quiz they took once twice
+    # in their history.
+    first_time = await claim_mutation(
+        sb,
+        user_id=current_user.id,
+        client_mutation_id=req.client_mutation_id,
+        kind="quiz_results",
+    )
+    if not first_time:
+        return {"ok": True, "updated": 0, "duplicate": True}
+
+    answered_at = resolve_reviewed_at(req.answered_at)
 
     existing_resp = await sb.table("question_mastery").select(
         "question_index, consecutive_correct, is_mastered, ease_factor, interval_days"
@@ -71,6 +95,7 @@ async def record_quiz_results(
             prev_repetitions=int(prior.get("consecutive_correct") or 0),
             prev_ease_factor=float(prior.get("ease_factor") or 2.5),
             prev_interval_days=int(prior.get("interval_days") or 0),
+            now=answered_at,
         )
 
         rows.append({

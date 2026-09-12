@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/offline/offline_read.dart';
+import '../../../core/offline/offline_store.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../practice/services/library_sync.dart';
 import '../models/material_model.dart';
 
 /// How often to re-read the list while a material is still being processed.
@@ -37,15 +40,30 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
   }
 
   Future<List<MaterialModel>> _fetch(String userId) async {
-    final response = await Supabase.instance.client
-        .from('materials')
-        .select('id, title, file_name, status, error_message, created_at, exam_date, subject_id, source')
-        .eq('user_id', userId)
-        .order('created_at', ascending: false);
+    return offlineFallback(
+      online: () async {
+        final response = await Supabase.instance.client
+            .from('materials')
+            .select('id, title, file_name, status, error_message, created_at, exam_date, subject_id, source')
+            .eq('user_id', userId)
+            .order('created_at', ascending: false);
 
-    return (response as List)
-        .map((e) => MaterialModel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+        // Metadata only — cheap to keep, and it is what makes the Materials tab
+        // render at all without a connection. The extracted text behind each
+        // row is far larger and is cached on its own budget.
+        await OfflineStore.putList(kMaterialsList, response as List);
+
+        return (response as List)
+            .map(
+                (e) => MaterialModel.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      },
+      cached: () {
+        final rows = OfflineStore.list(kMaterialsList);
+        if (rows == null) return null;
+        return [for (final row in rows) MaterialModel.fromJson(row)];
+      },
+    );
   }
 
   /// Documents are processed by a background task on the server, so a material
@@ -148,12 +166,43 @@ final materialsProvider =
 );
 
 /// Fetches a single material by ID — used on the detail screen.
+///
+/// This is the one query that pulls `raw_text`, so it is also where a document
+/// earns its place in the offline cache: opening a material is the clearest
+/// signal that the user might want to read it again.
 final materialDetailProvider =
     FutureProvider.family<MaterialModel?, String>((ref, id) async {
-  final response = await Supabase.instance.client
-      .from('materials')
-      .select('id, title, file_name, status, error_message, raw_text, created_at, exam_date, source')
-      .eq('id', id)
-      .single();
-  return MaterialModel.fromJson(Map<String, dynamic>.from(response as Map));
+  return offlineFallback(
+    online: () async {
+      final response = await Supabase.instance.client
+          .from('materials')
+          .select('id, title, file_name, status, error_message, raw_text, created_at, exam_date, source')
+          .eq('id', id)
+          .single();
+      final row = Map<String, dynamic>.from(response as Map);
+
+      final text = row['raw_text'];
+      if (text is String && text.isNotEmpty) {
+        await OfflineStore.putMaterialText(id, text);
+      }
+
+      return MaterialModel.fromJson(row);
+    },
+    cached: () => cachedMaterial(id),
+  );
 });
+
+/// Rebuild a material from the device: its metadata from the cached list, its
+/// text from the text cache if that document is one of the ones being kept.
+MaterialModel? cachedMaterial(String id) {
+  final rows = OfflineStore.list(kMaterialsList);
+  if (rows == null) return null;
+  for (final row in rows) {
+    if (row['id'] != id) continue;
+    return MaterialModel.fromJson({
+      ...row,
+      'raw_text': OfflineStore.materialText(id),
+    });
+  }
+  return null;
+}

@@ -93,6 +93,58 @@ async function loadTokens(
   return grouped;
 }
 
+/// Writes the message into the in-app notification feed.
+///
+/// Push is fire-and-forget: a user with notifications disabled at the OS level,
+/// or who swipes the shade away, would otherwise never see an admin message
+/// again. The feed row is what the app's bell renders, so it is written for
+/// every targeted user — including those filtered out of the push by
+/// `respect_preferences`, since that preference governs interruptions, not
+/// whether a message exists to read.
+///
+/// Never throws: a feed write failing must not fail a push that already went
+/// out. Returns how many rows landed.
+async function writeFeedRows(
+  userIds: string[],
+  row: {
+    title: string;
+    body: string;
+    route: string;
+    imageUrl?: string;
+    data?: unknown;
+  },
+): Promise<number> {
+  if (userIds.length === 0) return 0;
+
+  const supabase = getServiceClient();
+  const payload = userIds.map((userId) => ({
+    user_id: userId,
+    kind: "admin",
+    title: row.title,
+    body: row.body,
+    // "home" is the push handler's default route, not a real destination worth
+    // navigating to from a list that already sits on top of home.
+    route: row.route && row.route !== "home" ? row.route : null,
+    image_url: row.imageUrl ?? null,
+    data: row.data ?? null,
+  }));
+
+  let written = 0;
+  // Chunked: a broadcast can target thousands of users, and one oversized
+  // insert failing would drop the whole feed for everyone.
+  for (let i = 0; i < payload.length; i += 500) {
+    const chunk = payload.slice(i, i + 500);
+    const { error } = await supabase.from("notifications").insert(chunk);
+    if (error) {
+      console.warn("Failed to write notification feed rows", error.message);
+      continue;
+    }
+    written += chunk.length;
+  }
+
+  return written;
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return emptyResponse(request, { status: 204 });
@@ -156,6 +208,7 @@ Deno.serve(async (request) => {
         dry_run: true,
         requested_by: adminUser.id,
         target_users: eligibleProfiles.length,
+        feed_rows_would_write: profiles.length,
         target_tokens: dedupedTokens.length,
         respects_preferences: respectPreferences,
         platforms,
@@ -193,6 +246,11 @@ Deno.serve(async (request) => {
     const successCount = results.filter((result) => result.ok).length;
     const failureCount = results.length - successCount;
 
+    const feedRowsWritten = await writeFeedRows(
+      profiles.map((profile) => profile.id),
+      { title, body: messageBody, route, imageUrl, data: body.data },
+    );
+
     return jsonResponse(request, {
       ok: true,
       requested_by: adminUser.id,
@@ -200,6 +258,7 @@ Deno.serve(async (request) => {
       target_tokens: dedupedTokens.length,
       notifications_sent: successCount,
       notifications_failed: failureCount,
+      feed_rows_written: feedRowsWritten,
       stale_tokens_pruned: [...new Set(staleTokens)].length,
       respects_preferences: respectPreferences,
       platforms,

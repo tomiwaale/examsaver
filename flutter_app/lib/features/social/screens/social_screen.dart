@@ -12,6 +12,7 @@ import '../../challenge/models/challenge_models.dart';
 import '../../challenge/models/quiz_room_models.dart';
 import '../../challenge/providers/challenge_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
+import '../../challenge/widgets/active_challenge_card.dart';
 import '../../challenge/widgets/active_room_card.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../providers/share_provider.dart';
@@ -855,6 +856,8 @@ class _SharedTabState extends ConsumerState<_SharedTab> {
     final challengesAsync = ref.watch(pendingChallengesProvider);
     final roomInvitesAsync = ref.watch(pendingRoomInvitesProvider);
     final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
+    final activeChallenges =
+        ref.watch(activeChallengesProvider).valueOrNull ?? const [];
 
     return RefreshIndicator(
       color: AppColors.primary,
@@ -864,6 +867,7 @@ class _SharedTabState extends ConsumerState<_SharedTab> {
           ref.refresh(pendingChallengesProvider.future),
           ref.refresh(pendingRoomInvitesProvider.future),
           ref.refresh(activeRoomsProvider.future),
+          ref.refresh(activeChallengesProvider.future),
         ]);
       },
       child: inboxAsync.when(
@@ -896,6 +900,7 @@ class _SharedTabState extends ConsumerState<_SharedTab> {
                     challenges.isEmpty &&
                     roomInvites.isEmpty &&
                     activeRooms.isEmpty &&
+                    activeChallenges.isEmpty &&
                     followers.isEmpty) {
                   return const _EmptyState(
                     icon: Icons.inbox_rounded,
@@ -921,10 +926,19 @@ class _SharedTabState extends ConsumerState<_SharedTab> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (activeRooms.isNotEmpty) ...[
+                    if (activeRooms.isNotEmpty ||
+                        activeChallenges.isNotEmpty) ...[
                       const Text('Continue where you left off',
                           style: AppTextStyles.headingSmall),
                       const SizedBox(height: 12),
+                      // Challenges first: a live match runs on a timer that is
+                      // already counting down.
+                      ...activeChallenges.map(
+                        (challenge) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ActiveChallengeCard(challenge: challenge),
+                        ),
+                      ),
                       ...activeRooms.map(
                         (room) => Padding(
                           padding: const EdgeInsets.only(bottom: 10),

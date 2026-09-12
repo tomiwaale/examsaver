@@ -13,6 +13,7 @@ class PlanLimits {
   final bool canExport;
   final bool canSendSharedSets;
   final int streakFreezesPerMonth; // -1 = unlimited
+  final int streakRestoresPerMonth; // -1 = unlimited
   final bool hasAnalytics;
   final bool hasOfflineMode;
   final bool hasExamSimulation;
@@ -30,6 +31,7 @@ class PlanLimits {
     required this.canExport,
     required this.canSendSharedSets,
     required this.streakFreezesPerMonth,
+    required this.streakRestoresPerMonth,
     required this.hasAnalytics,
     required this.hasOfflineMode,
     required this.hasExamSimulation,
@@ -49,6 +51,8 @@ class PlanLimits {
         canExport: j['can_export'] as bool,
         canSendSharedSets: j['can_send_shared_sets'] as bool,
         streakFreezesPerMonth: j['streak_freezes_per_month'] as int,
+        // Nullable: a backend deployed before migration 101 omits this key.
+        streakRestoresPerMonth: j['streak_restores_per_month'] as int? ?? 0,
         hasAnalytics: j['has_analytics'] as bool,
         hasOfflineMode: j['has_offline_mode'] as bool,
         hasExamSimulation: j['has_exam_simulation'] as bool,
@@ -67,6 +71,7 @@ class PlanLimits {
     canExport: false,
     canSendSharedSets: false,
     streakFreezesPerMonth: 0,
+    streakRestoresPerMonth: 0,
     hasAnalytics: false,
     hasOfflineMode: false,
     hasExamSimulation: false,

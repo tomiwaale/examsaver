@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/offline/offline_access.dart';
+import '../../../core/offline/offline_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/saved_quiz.dart';
+import '../services/library_sync.dart';
 import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
 
@@ -236,6 +239,8 @@ class _QuizMenu extends ConsumerWidget {
             await showQuizHistorySheet(context, quiz);
           case 'rename':
             await _rename(context, ref);
+          case 'offline':
+            await _toggleOffline(context, ref);
           case 'delete':
             await _confirmDelete(context, ref);
         }
@@ -258,6 +263,19 @@ class _QuizMenu extends ConsumerWidget {
           value: 'rename',
           child: _MenuRow(icon: Icons.edit_rounded, label: 'Rename'),
         ),
+        // Offline study is a premium entitlement, so the control only exists
+        // where it would do something.
+        if (OfflineAccess.enabled)
+          PopupMenuItem(
+            value: 'offline',
+            child: OfflineStore.isPinned(quiz.id)
+                ? const _MenuRow(
+                    icon: Icons.offline_pin_rounded,
+                    label: 'Stop keeping offline')
+                : const _MenuRow(
+                    icon: Icons.download_for_offline_outlined,
+                    label: 'Keep offline'),
+          ),
         const PopupMenuItem(
           value: 'delete',
           child: _MenuRow(
@@ -267,6 +285,41 @@ class _QuizMenu extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+
+  /// Pin or unpin this quiz for offline study.
+  ///
+  /// A pin taken with no connection still sticks — the next sync honours it —
+  /// so the confirmation has to distinguish "it's on your device now" from
+  /// "it will be", rather than claiming the first in both cases.
+  Future<void> _toggleOffline(BuildContext context, WidgetRef ref) async {
+    final wasPinned = OfflineStore.isPinned(quiz.id);
+
+    if (wasPinned) {
+      await LibrarySync.unpin(quiz.id);
+      if (!context.mounted) return;
+      _toast(context, 'No longer kept offline');
+      return;
+    }
+
+    final ready = await LibrarySync.pin(quiz.id);
+    if (!context.mounted) return;
+    _toast(
+      context,
+      ready
+          ? 'Saved for offline study'
+          : "Saved — we'll download it next time you're online",
+    );
+  }
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 

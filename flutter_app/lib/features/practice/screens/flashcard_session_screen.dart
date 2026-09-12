@@ -13,6 +13,7 @@ import '../../billing/utils/upgrade_guard.dart';
 import '../../achievements/providers/achievements_provider.dart';
 import '../../home/providers/home_provider.dart';
 import '../providers/study_set_provider.dart';
+import '../services/offline_practice.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
 
@@ -340,7 +341,7 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
     setState(() => _submittingRating = true);
 
     try {
-      final review = await reviewFlashcard(
+      final review = await submitFlashcardReview(
         studySetId: card.studySetId,
         cardId: card.cardId,
         cardIndex: card.cardIndex,

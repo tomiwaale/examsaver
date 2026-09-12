@@ -8,17 +8,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/constants/app_constants.dart';
+import 'core/offline/connectivity.dart';
+import 'core/offline/offline_access.dart';
+import 'core/offline/offline_store.dart';
+import 'core/offline/outbox.dart';
 import 'core/router/app_router.dart';
+import 'core/services/app_update_service.dart';
 import 'core/services/engagement_service.dart';
 import 'core/services/home_widget_bridge.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/providers/auth_provider.dart';
 import 'features/billing/providers/subscription_provider.dart';
 import 'features/challenge/providers/challenge_provider.dart';
 import 'features/challenge/providers/room_invites_provider.dart';
 import 'features/social/providers/social_provider.dart';
 import 'features/messages/providers/messages_provider.dart';
+import 'features/notifications/providers/notifications_provider.dart';
+import 'features/practice/services/library_sync.dart';
+import 'features/practice/services/offline_practice.dart';
 import 'features/referrals/services/deep_link_service.dart';
 import 'features/referrals/services/pending_referral.dart';
 import 'firebase_options.dart';
@@ -70,6 +79,23 @@ Future<void> main() async {
   // ── Home screen widget bridge (no-op on web) ───────────────────────────────
   await HomeWidgetBridge.init();
 
+  // ── Build identity ────────────────────────────────────────────────────────
+  // Read before the first frame so the version shown in Settings and stamped
+  // on feedback is right on the very first screen, rather than filling in a
+  // beat later. The update check itself happens after the UI is up.
+  await AppUpdateService.init();
+
+  // ── Offline study (premium) ───────────────────────────────────────────────
+  // Before the first frame and before anything reaches for the network: a
+  // premium user opening the app in airplane mode has to find their library
+  // already there, and the outbox has to be readable so work queued in a
+  // previous run is not lost.
+  await OfflineStore.init();
+  await Outbox.init();
+  await OfflineAccess.restore();
+  registerPracticeOutboxSenders();
+  await ConnectivityService.init();
+
   // ── Referral code from a /join/:code invite ────────────────────────────────
   // Restored before the first frame so a cold start from an invite link has
   // the code ready when the register screen builds its field.
@@ -93,6 +119,7 @@ class ExamSaverApp extends ConsumerWidget {
     ref.watch(roomInviteSyncProvider);
     ref.watch(followSyncProvider);
     ref.watch(messageSyncProvider);
+    ref.watch(notificationSyncProvider);
     NotificationService.bindRouteHandler((route) => router.go(route));
 
     return _AppWithLifecycle(router: router);
@@ -112,6 +139,7 @@ class _AppWithLifecycle extends ConsumerStatefulWidget {
 class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     with WidgetsBindingObserver {
   Timer? _heartbeatTimer;
+  StreamSubscription<void>? _reconnectSub;
 
   @override
   void initState() {
@@ -119,6 +147,7 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     WidgetsBinding.instance.addObserver(this);
     EngagementService.startSession();
     _startHeartbeat();
+    _bindOfflineStudy();
     // Eagerly instantiate the subscription notifier so the user's plan loads on
     // cold start. It's a lazy StateNotifierProvider whose constructor kicks off
     // the initial fetch (and listens for login) — without this read nothing
@@ -128,6 +157,33 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     // Referral invite links. Handled here rather than in build() so the
     // cold-start link is consumed exactly once.
     DeepLinkService.init((route) => widget.router.go(route));
+    // Update prompts. Deferred past the first frame so a slow or hanging check
+    // cannot delay the app appearing, and so the navigator key has a context
+    // to hang a dialog on.
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => AppUpdateService.promptIfNeeded());
+  }
+
+  /// Keep the offline cache pointed at the right user, and flush anything they
+  /// studied without a connection as soon as one returns.
+  void _bindOfflineStudy() {
+    ref.listenManual<User?>(
+      currentUserProvider,
+      (previous, next) => OfflineAccess.switchUser(next?.id),
+      fireImmediately: true,
+    );
+
+    _reconnectSub = ConnectivityService.onReconnected.listen((_) {
+      Outbox.drain();
+      LibrarySync.run(force: true);
+    });
+
+    // A previous run may have been killed with work still queued, so drain once
+    // on startup too rather than waiting for the next connectivity change.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Outbox.drain();
+      LibrarySync.run();
+    });
   }
 
   @override
@@ -135,6 +191,7 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
     WidgetsBinding.instance.removeObserver(this);
     EngagementService.endSession();
     _stopHeartbeat();
+    _reconnectSub?.cancel();
     super.dispose();
   }
 
@@ -146,6 +203,13 @@ class _AppWithLifecycleState extends ConsumerState<_AppWithLifecycle>
         _startHeartbeat();
         ref.read(subscriptionProvider.notifier).fetchStatus();
         HomeWidgetBridge.syncNow();
+        // Connectivity may well have changed while the app was away.
+        Outbox.drain();
+        LibrarySync.run();
+        // Catches a release published while the app sat in the background, and
+        // re-raises the wall if the user backgrounded a forced prompt instead
+        // of updating. Self-throttling — see AppUpdateService.promptIfNeeded.
+        AppUpdateService.promptIfNeeded();
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:

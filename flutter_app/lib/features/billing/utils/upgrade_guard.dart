@@ -217,6 +217,20 @@ class UpgradeGuard {
     return ref.read(planLimitsProvider).streakFreezesPerMonth != 0;
   }
 
+  /// Streak restore is a paid feature. The server re-checks the allowance in
+  /// restore_streak(), so this gate is only about showing the paywall before
+  /// the user taps into a refusal.
+  static Future<bool> checkStreakRestore(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
+    if (ref.read(planLimitsProvider).streakRestoresPerMonth != 0) return true;
+    await _showPaywall(context, ref, UpgradeReason.streakRestoreLocked);
+    return ref.read(planLimitsProvider).streakRestoresPerMonth != 0;
+  }
+
   /// Called after receiving HTTP 402 from backend.
   /// Parses the reason from the error body and shows the right paywall copy.
   static Future<bool> handleBackendUpgradeError(
@@ -247,6 +261,7 @@ class UpgradeGuard {
         'share_locked' => UpgradeReason.shareLocked,
         'analytics_locked' => UpgradeReason.analyticsLocked,
         'streak_freeze_locked' => UpgradeReason.streakFreezeLocked,
+        'streak_restore_locked' => UpgradeReason.streakRestoreLocked,
         _ => UpgradeReason.generic,
       };
 }

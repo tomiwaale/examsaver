@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/haptic_service.dart';
-import '../../../core/utils/local_date.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -15,6 +14,7 @@ import '../../achievements/providers/achievements_provider.dart';
 import '../providers/quiz_draft_provider.dart';
 import '../providers/saved_quizzes_provider.dart';
 import '../providers/study_set_provider.dart';
+import '../services/offline_practice.dart';
 import '../widgets/session_scaffolds.dart';
 import 'quiz_result_screen.dart';
 
@@ -267,31 +267,17 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
   }
 
   Future<void> _finishSession() async {
-    try {
-      final userId = Supabase.instance.client.auth.currentUser?.id;
-      if (userId != null) {
-        await Supabase.instance.client.rpc('update_streak', params: {
-          'p_user_id': userId,
-          'p_today': localDateString(DateTime.now()),
-        });
-        await Supabase.instance.client
-            .rpc('award_xp', params: {'p_user_id': userId, 'p_amount': 5});
-        await Supabase.instance.client.rpc('log_activity', params: {
-          'p_user_id': userId,
-          'p_type': 'quiz_completed',
-          'p_metadata': {
-            'title': widget.params.materialTitle?.isNotEmpty == true
-                ? widget.params.materialTitle
-                : 'Fill-in-the-blank Quiz',
-            'score': _score,
-            'total': _items.length,
-          },
-        });
-
-        // Record per-question mastery + spaced-repetition schedule if we
-        // have a study set ID
-        final studySetId = widget.sessionData.studySetId;
-        if (studySetId != null) {
+    // Each step below stands on its own. They used to share one try block with
+    // the streak RPCs at the top, which meant the first failure discarded
+    // everything after it — and with no network the first call always fails, so
+    // a quiz finished offline lost its results entirely.
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId != null) {
+      // 1. The answers. Queued when there is no connection, so nothing that can
+      //    throw is allowed to sit in front of it.
+      final studySetId = widget.sessionData.studySetId;
+      if (studySetId != null) {
+        try {
           final questionResults = List.generate(
               _items.length,
               (i) => {
@@ -301,7 +287,7 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
           // Attempt is complete — the paused-progress draft is obsolete.
           await deleteQuizDraft(studySetId);
           ref.invalidate(quizDraftProvider(studySetId));
-          await recordQuizResults(
+          await submitQuizResults(
             studySetId: studySetId,
             results: questionResults,
             durationSeconds: _elapsedSeconds,
@@ -309,8 +295,33 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
           // Score history just changed — refresh the saved-quizzes lists.
           invalidateSavedQuizzes(ref, materialId: widget.params.materialId);
           ref.invalidate(quizAttemptsProvider(studySetId));
+        } catch (e) {
+          debugPrint('[fill-blank] recording results failed: $e');
         }
+      }
 
+      // 2. Streak, XP and the activity feed — one idempotent call, queued when
+      //    offline and credited to the day the user actually studied.
+      try {
+        await submitSessionCompletion(
+          xp: 5,
+          activityType: 'quiz_completed',
+          activityMetadata: {
+            'title': widget.params.materialTitle?.isNotEmpty == true
+                ? widget.params.materialTitle
+                : 'Fill-in-the-blank Quiz',
+            'score': _score,
+            'total': _items.length,
+          },
+        );
+      } catch (e) {
+        debugPrint('[fill-blank] session completion failed: $e');
+      }
+
+      // 3. The streak celebration needs the server's new number, so offline it
+      //    is simply skipped. The streak itself is still credited when the
+      //    queue drains; only the confetti waits.
+      try {
         final row = await Supabase.instance.client
             .from('profiles')
             .select('streak')
@@ -325,8 +336,10 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
           await checkStreakBadges(streakNow, context: context, ref: ref);
         }
         if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
+      } catch (e) {
+        debugPrint('[fill-blank] streak celebration skipped: $e');
       }
-    } catch (_) {}
+    }
 
     if (!mounted) return;
     Navigator.of(context).pushReplacement(

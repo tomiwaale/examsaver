@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/offline/offline_read.dart';
+import '../../../core/offline/offline_store.dart';
+import '../../../core/utils/explanation_text.dart';
 import '../../../core/utils/local_date.dart';
 
 // ── Generate params — passed as FutureProvider.family key ─────────────────────
@@ -161,7 +164,10 @@ class McqQuestion {
         question: j['question'] as String,
         options: List<String>.from(j['options'] as List),
         correctIndex: j['correct_index'] as int,
-        explanation: j['explanation'] as String?,
+        explanation: reconcileExplanation(
+          j['explanation'] as String?,
+          j['correct_index'] as int,
+        ),
         reference: j['reference'] as String?,
       );
 }
@@ -359,11 +365,31 @@ Future<Map<String, dynamic>> _post(
   return jsonDecode(response.body) as Map<String, dynamic>;
 }
 
+/// Send one flashcard rating to the server, which owns the schedule it
+/// returns.
+///
+/// Prefer `submitFlashcardReview` in
+/// `features/practice/services/offline_reviews.dart` for anything the user
+/// triggers — it falls back to the on-device schedule when there is no network.
+/// This is the raw wire call, used directly only by that wrapper and by the
+/// outbox when it replays.
+///
+/// [reviewedAt] and [localDate] exist for replay: a review taken on a plane and
+/// sent three days later must still be scheduled from the moment the user
+/// answered, and must still count toward the streak for the day they studied.
+/// Both default to now, which is what a live review wants.
+///
+/// [clientMutationId] makes the call idempotent. The backend records it and
+/// refuses a repeat, so a response lost on a flaky connection can be retried
+/// without crediting the XP, the streak and the review event twice.
 Future<FlashcardReviewResult> reviewFlashcard({
   required String studySetId,
   required String cardId,
   required int cardIndex,
   required String rating,
+  DateTime? reviewedAt,
+  String? localDate,
+  String? clientMutationId,
 }) async {
   final data = await _post(
       '/flashcards/review',
@@ -373,7 +399,10 @@ Future<FlashcardReviewResult> reviewFlashcard({
         'card_index': cardIndex,
         'rating': rating,
         // Streak days are the device's local days, not the server's UTC ones.
-        'local_date': localDateString(DateTime.now()),
+        'local_date': localDate ?? localDateString(DateTime.now()),
+        if (reviewedAt != null)
+          'reviewed_at': reviewedAt.toUtc().toIso8601String(),
+        if (clientMutationId != null) 'client_mutation_id': clientMutationId,
       },
       timeout: _quickTimeout);
   return FlashcardReviewResult.fromJson(data);
@@ -383,10 +412,17 @@ Future<FlashcardReviewResult> reviewFlashcard({
 /// session, schedules each question for spaced re-review (same SM-2 engine
 /// flashcards use), and updates the mastery latch — replaces the old direct
 /// `record_quiz_results` RPC call.
+///
+/// [answeredAt] and [clientMutationId] serve offline replay, exactly as they do
+/// for [reviewFlashcard]: the first schedules the questions from when the quiz
+/// was actually taken, the second keeps a retried send from recording the
+/// attempt twice.
 Future<void> recordQuizResults({
   required String studySetId,
   required List<Map<String, dynamic>> results,
   int? durationSeconds,
+  DateTime? answeredAt,
+  String? clientMutationId,
 }) async {
   await _post(
       '/quiz/results',
@@ -394,6 +430,9 @@ Future<void> recordQuizResults({
         'study_set_id': studySetId,
         'results': results,
         if (durationSeconds != null) 'duration_seconds': durationSeconds,
+        if (answeredAt != null)
+          'answered_at': answeredAt.toUtc().toIso8601String(),
+        if (clientMutationId != null) 'client_mutation_id': clientMutationId,
       },
       timeout: _quickTimeout);
 }
@@ -554,40 +593,58 @@ final dueReviewSessionProvider = FutureProvider<FlashcardSession>((ref) async {
   final userId = sb.auth.currentUser?.id;
   if (userId == null) return _emptyDueSession;
 
-  // UTC, not local: Postgres reads an offset-less timestamp as UTC, so a local
-  // one would pull in cards that only fall due later today for east-of-UTC
-  // users.
-  final now = DateTime.now().toUtc().toIso8601String();
-  final dueRows = await sb
-      .from('card_reviews')
-      .select(
-          'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
-      .eq('user_id', userId)
-      .lte('next_review_at', now);
+  return offlineFallback(
+    online: () async {
+      // UTC, not local: Postgres reads an offset-less timestamp as UTC, so a
+      // local one would pull in cards that only fall due later today for
+      // east-of-UTC users.
+      final now = DateTime.now().toUtc().toIso8601String();
+      final dueRows = await sb
+          .from('card_reviews')
+          .select(
+              'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
+          .eq('user_id', userId)
+          .lte('next_review_at', now);
 
-  final reviews = [
-    for (final row in dueRows as List) Map<String, dynamic>.from(row as Map),
-  ];
-  if (reviews.isEmpty) return _emptyDueSession;
+      final reviews = [
+        for (final row in dueRows as List) Map<String, dynamic>.from(row as Map),
+      ];
+      await OfflineStore.putCardReviews(reviews);
+      if (reviews.isEmpty) return _emptyDueSession;
 
-  // Only live flashcard sets. RLS already limits these to the user's own
-  // materials, so a set that comes back is one they still own; anything
-  // archived or deleted simply does not appear, and its reviews drop out with
-  // it in the lookup below.
-  final setRows = await sb
-      .from('study_sets')
-      .select('id, items')
-      .inFilter('id',
-          reviews.map((r) => r['study_set_id'] as String).toSet().toList())
-      .eq('type', 'flashcard')
-      .eq('is_archived', false);
+      // Only live flashcard sets. RLS already limits these to the user's own
+      // materials, so a set that comes back is one they still own; anything
+      // archived or deleted simply does not appear, and its reviews drop out
+      // with it in the lookup below.
+      final setRows = await sb
+          .from('study_sets')
+          .select(_setColumns)
+          .inFilter('id',
+              reviews.map((r) => r['study_set_id'] as String).toSet().toList())
+          .eq('type', 'flashcard')
+          .eq('is_archived', false);
 
-  final deck = buildDueDeck(reviews: reviews, sets: setRows as List);
+      final sets = [
+        for (final row in setRows as List) Map<String, dynamic>.from(row as Map),
+      ];
+      await OfflineStore.putStudySets(sets);
 
-  // Shuffled rather than grouped by deck: interleaving material is what makes
-  // this worth doing as one session instead of several.
+      return _dueSessionFrom(reviews: reviews, sets: sets);
+    },
+    cached: _cachedDueReviewSession,
+  );
+});
+
+/// Shuffle a due deck into a session.
+///
+/// Shuffled rather than grouped by deck: interleaving material is what makes
+/// this worth doing as one session instead of several.
+FlashcardSession _dueSessionFrom({
+  required List<Map<String, dynamic>> reviews,
+  required List<dynamic> sets,
+}) {
+  final deck = buildDueDeck(reviews: reviews, sets: sets);
   deck.shuffle(Random());
-
   return FlashcardSession(
     deck: deck,
     studyMode: FlashcardStudyMode.dueOnly,
@@ -595,7 +652,37 @@ final dueReviewSessionProvider = FutureProvider<FlashcardSession>((ref) async {
     dueCards: deck.length,
     hiddenCards: 0,
   );
-});
+}
+
+/// The due deck rebuilt from the device.
+///
+/// Returns null — rather than an empty session — when nothing has ever been
+/// cached. The difference matters: an empty session is the confident claim
+/// "you have nothing to review", and making that claim out of an empty cache
+/// would tell a user with reviews waiting that they were done for the day.
+FlashcardSession? _cachedDueReviewSession() {
+  final counts = OfflineStore.counts;
+  if (counts.reviews == 0 && counts.sets == 0) return null;
+
+  final now = DateTime.now();
+  final due = [
+    for (final review in OfflineStore.allCardReviews())
+      if (_isDue(review, now)) review,
+  ];
+  if (due.isEmpty) return _emptyDueSession;
+
+  return _dueSessionFrom(
+    reviews: due,
+    sets: OfflineStore.studySets(type: 'flashcard'),
+  );
+}
+
+bool _isDue(Map<String, dynamic> review, DateTime now) {
+  final next = DateTime.tryParse(review['next_review_at'] as String? ?? '');
+  // A row with no readable schedule is treated as due: showing a card one time
+  // too many is a smaller failure than silently dropping it from the rotation.
+  return next == null || !next.isAfter(now);
+}
 
 const _emptyDueSession = FlashcardSession(
   deck: [],
@@ -616,132 +703,204 @@ final dueReviewsCountProvider = FutureProvider<int>((ref) async {
 
 // ── Flashcard session provider ────────────────────────────────────────────────
 
+/// Build a deck from a set's raw `items` and whatever SM-2 state exists for it.
+///
+/// Pure, and shared by the live and cached paths on purpose: a deck assembled
+/// from the on-device copy has to be ordered and counted exactly like one
+/// assembled from the server, or the same session would look different
+/// depending on whether the user had signal when they opened it.
+FlashcardSession assembleFlashcardSession({
+  required String setId,
+  required List<dynamic> items,
+  required Map<String, Map<String, dynamic>> reviewsByCardId,
+  required FlashcardStudyMode studyMode,
+  DateTime? now,
+  Random? random,
+}) {
+  final at = now ?? DateTime.now();
+  final rng = random ?? Random();
+
+  final deck = <FlashcardCard>[];
+  for (var i = 0; i < items.length; i++) {
+    final item = items[i];
+    if (item is! Map) continue;
+    final card = Map<String, dynamic>.from(item);
+    final front = card['front'];
+    final back = card['back'];
+    if (front is! String || back is! String) continue;
+    // Same identity rule as buildDueDeck, so a card keeps its schedule across
+    // both entry points.
+    final rawCardId = (card['id'] as String?)?.trim();
+    final cardId =
+        (rawCardId != null && rawCardId.isNotEmpty) ? rawCardId : '$setId:$i';
+    final review = reviewsByCardId[cardId];
+    deck.add(FlashcardCard(
+      cardId: cardId,
+      cardIndex: i,
+      front: front,
+      back: back,
+      studySetId: setId,
+      easeFactor: (review?['ease_factor'] as num?)?.toDouble() ?? 2.5,
+      intervalDays: (review?['interval_days'] as num?)?.toInt() ?? 0,
+      repetitions: (review?['repetitions'] as num?)?.toInt() ?? 0,
+    ));
+  }
+
+  // Due (or never-seen) cards first, each group shuffled for variety.
+  final due = <FlashcardCard>[];
+  final notDue = <FlashcardCard>[];
+  for (final card in deck) {
+    final review = reviewsByCardId[card.cardId];
+    final nextReview = review == null
+        ? null
+        : DateTime.tryParse(review['next_review_at'] as String? ?? '');
+    if (nextReview == null || !nextReview.isAfter(at)) {
+      due.add(card);
+    } else {
+      notDue.add(card);
+    }
+  }
+  due.shuffle(rng);
+  notDue.shuffle(rng);
+
+  // Review mode respects the SRS schedule and drops not-due cards; "study all"
+  // is an explicit request for the whole deck, so they follow the due ones.
+  final studyAll = studyMode == FlashcardStudyMode.allCards;
+
+  return FlashcardSession(
+    studySetId: setId,
+    deck: studyAll ? [...due, ...notDue] : due,
+    studyMode: studyMode,
+    totalCards: deck.length,
+    dueCards: due.length,
+    hiddenCards: studyAll ? 0 : notDue.length,
+  );
+}
+
+/// The columns every cached set needs: enough to rebuild a session and to find
+/// the set again by material without a network.
+const _setColumns = 'id, material_id, type, title, items, created_at';
+
+/// Newest cached set of [type] for a material — the offline counterpart of
+/// [_latestSet].
+Map<String, dynamic>? _latestCachedSet(String materialId, String type) {
+  final rows = [
+    for (final row in OfflineStore.studySets(type: type))
+      if (row['material_id'] == materialId) row,
+  ];
+  if (rows.isEmpty) return null;
+  rows.sort((a, b) => ((b['created_at'] as String?) ?? '')
+      .compareTo((a['created_at'] as String?) ?? ''));
+  return rows.first;
+}
+
+/// Rebuild a flashcard session entirely from the device, or null when this set
+/// was never cached.
+FlashcardSession? _cachedFlashcardSession(GenerateParams params) {
+  final row = params.studySetId != null
+      ? OfflineStore.studySet(params.studySetId!)
+      : _latestCachedSet(params.materialId, 'flashcard');
+  final setId = row?['id'];
+  if (row == null || setId is! String) return null;
+
+  final reviewsByCardId = <String, Map<String, dynamic>>{
+    for (final review in OfflineStore.cardReviewsForSet(setId))
+      if (review['card_id'] is String) review['card_id'] as String: review,
+  };
+
+  return assembleFlashcardSession(
+    setId: setId,
+    items: (row['items'] as List?) ?? const [],
+    reviewsByCardId: reviewsByCardId,
+    studyMode: params.flashcardMode,
+  );
+}
+
 /// Loads flashcards from the existing study_set if one exists, otherwise
 /// calls the backend to generate and save them. SM-2 state is always loaded
 /// fresh from card_reviews. Deck is shuffled with due cards first.
+///
+/// With no network, a premium user gets the cached copy of the same set; a
+/// set that was never cached — or a generation, which needs the server by
+/// definition — still surfaces the connection error.
 final flashcardSessionProvider =
     FutureProvider.family<FlashcardSession, GenerateParams>(
         (ref, params) async {
   final userId = Supabase.instance.client.auth.currentUser?.id;
   final materialId = params.materialId;
 
-  // 1. Check Supabase for an existing study set — avoids AI call on repeat visits
-  //    Skip cache if non-default params requested (user wants fresh generation)
-  String setId;
-  List<({int index, Map<String, dynamic> card})> rawCards;
-
-  // Skip cache when user explicitly chose a count (fresh generation requested)
+  // Skip the saved set when the user explicitly chose a count, a difficulty or
+  // USMLE mode — those are a request for fresh generation.
   final bool useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  final existing = params.studySetId != null
-      ? await Supabase.instance.client
-          .from('study_sets')
-          .select('id, items')
-          .eq('id', params.studySetId!)
-          .maybeSingle()
-      : useCache
-          ? await _latestSet(materialId, 'flashcard')
-          : null;
+  return offlineFallback(
+    online: () async {
+      String setId;
+      List<dynamic> items;
 
-  if (existing != null) {
-    setId = existing['id'] as String;
-    final items = existing['items'] as List;
-    rawCards = items
-        .asMap()
-        .entries
-        .map((e) =>
-            (index: e.key, card: Map<String, dynamic>.from(e.value as Map)))
-        .toList();
-  } else {
-    // Generate via AI and persist
-    final data = await _post('/generate/flashcards', {
-      'material_id': materialId,
-      'difficulty': params.difficulty,
-      'usmle_mode': params.usmleMode,
-      if (params.count != null) 'count': params.count,
-    });
-    setId = data['set_id'] as String;
-    rawCards = (data['cards'] as List)
-        .asMap()
-        .entries
-        .map((e) => (index: e.key, card: e.value as Map<String, dynamic>))
-        .toList();
-  }
+      final existing = params.studySetId != null
+          ? await Supabase.instance.client
+              .from('study_sets')
+              .select(_setColumns)
+              .eq('id', params.studySetId!)
+              .maybeSingle()
+          : useCache
+              ? await _latestSet(materialId, 'flashcard', columns: _setColumns)
+              : null;
 
-  // 2. Load existing SM-2 state for all cards in this set
-  Map<String, Map<String, dynamic>> reviewsByCardId = {};
-  if (userId != null) {
-    final reviews = await Supabase.instance.client
-        .from('card_reviews')
-        .select(
-            'card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
-        .eq('user_id', userId)
-        .eq('study_set_id', setId);
-    for (final r in reviews as List) {
-      final review = Map<String, dynamic>.from(r as Map);
-      final cardId = review['card_id'] as String?;
-      if (cardId != null && cardId.isNotEmpty) {
-        reviewsByCardId[cardId] = review;
-      }
-    }
-  }
-
-  // 3. Build enriched deck
-  final now = DateTime.now();
-  final deck = rawCards.map((e) {
-    final rawCardId = (e.card['id'] as String?)?.trim();
-    final cardId = (rawCardId != null && rawCardId.isNotEmpty)
-        ? rawCardId
-        : '$setId:${e.index}';
-    final review = reviewsByCardId[cardId];
-    return FlashcardCard(
-      cardId: cardId,
-      cardIndex: e.index,
-      front: e.card['front'] as String,
-      back: e.card['back'] as String,
-      studySetId: setId,
-      easeFactor: (review?['ease_factor'] as num?)?.toDouble() ?? 2.5,
-      intervalDays: (review?['interval_days'] as int?) ?? 0,
-      repetitions: (review?['repetitions'] as int?) ?? 0,
-    );
-  }).toList();
-
-  // 4. Sort: due (or never-seen) cards first, then by next_review_at ascending
-  final rng = Random();
-  final due = <FlashcardCard>[];
-  final notDue = <FlashcardCard>[];
-
-  for (final card in deck) {
-    final review = reviewsByCardId[card.cardId];
-    if (review == null) {
-      due.add(card); // never reviewed → always due
-    } else {
-      final nextReview = DateTime.parse(review['next_review_at'] as String);
-      if (!nextReview.isAfter(now)) {
-        due.add(card);
+      if (existing != null) {
+        setId = existing['id'] as String;
+        items = (existing['items'] as List?) ?? const [];
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
       } else {
-        notDue.add(card);
+        final data = await _post('/generate/flashcards', {
+          'material_id': materialId,
+          'difficulty': params.difficulty,
+          'usmle_mode': params.usmleMode,
+          if (params.count != null) 'count': params.count,
+        });
+        setId = data['set_id'] as String;
+        items = (data['cards'] as List?) ?? const [];
+        await OfflineStore.putStudySet({
+          'id': setId,
+          'material_id': materialId,
+          'type': 'flashcard',
+          'title': params.materialTitle,
+          'items': items,
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+        });
       }
-    }
-  }
 
-  // Shuffle each group independently for variety
-  due.shuffle(rng);
-  notDue.shuffle(rng);
+      // SM-2 state for every card in this set.
+      final reviewsByCardId = <String, Map<String, dynamic>>{};
+      if (userId != null) {
+        final reviewRows = await Supabase.instance.client
+            .from('card_reviews')
+            .select(
+                'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
+            .eq('user_id', userId)
+            .eq('study_set_id', setId);
+        final rows = [
+          for (final r in reviewRows as List) Map<String, dynamic>.from(r as Map),
+        ];
+        await OfflineStore.putCardReviews(rows);
+        for (final review in rows) {
+          final cardId = review['card_id'] as String?;
+          if (cardId != null && cardId.isNotEmpty) {
+            reviewsByCardId[cardId] = review;
+          }
+        }
+      }
 
-  // Review mode respects the SRS schedule and drops not-due cards; "study all"
-  // is an explicit request for the whole deck, so they follow the due ones.
-  // due contains both never-reviewed cards and cards whose next_review_at <= now.
-  final studyAll = params.flashcardMode == FlashcardStudyMode.allCards;
-
-  return FlashcardSession(
-    studySetId: setId,
-    deck: studyAll ? [...due, ...notDue] : due,
-    studyMode: params.flashcardMode,
-    totalCards: deck.length,
-    dueCards: due.length,
-    hiddenCards: studyAll ? 0 : notDue.length,
+      return assembleFlashcardSession(
+        setId: setId,
+        items: items,
+        reviewsByCardId: reviewsByCardId,
+        studyMode: params.flashcardMode,
+      );
+    },
+    cached: () => _cachedFlashcardSession(params),
   );
 });
 
@@ -750,52 +909,100 @@ final flashcardSessionProvider =
 final mcqProvider =
     FutureProvider.family<McqSession, GenerateParams>((ref, params) async {
   if (params.studySetId != null) {
-    final existing = await Supabase.instance.client
-        .from('study_sets')
-        .select('items')
-        .eq('id', params.studySetId!)
-        .maybeSingle();
-    if (existing == null) {
-      // Reached for both shared sets and saved-quiz redos.
-      throw Exception('This quiz is no longer available.');
-    }
-    return McqSession(
-      studySetId: params.studySetId,
-      questions: (existing['items'] as List)
-          .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
-          .toList(),
+    final setId = params.studySetId!;
+    return offlineFallback(
+      online: () async {
+        final existing = await Supabase.instance.client
+            .from('study_sets')
+            .select('id, material_id, type, title, items')
+            .eq('id', setId)
+            .maybeSingle();
+        if (existing == null) {
+          // Reached for both shared sets and saved-quiz redos.
+          throw Exception('This quiz is no longer available.');
+        }
+        // Cache on the way past: a quiz the user just opened is the one they
+        // are most likely to reopen without a connection.
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return McqSession(
+          studySetId: setId,
+          questions: _mcqsFrom(existing['items']),
+        );
+      },
+      cached: () {
+        final row = OfflineStore.studySet(setId);
+        if (row == null) return null;
+        return McqSession(studySetId: setId, questions: _mcqsFrom(row['items']));
+      },
     );
   }
 
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  // The newest saved quiz, so reopening Practice doesn't burn an AI call.
-  // Older quizzes stay reachable from the saved-quizzes library.
-  final existing = useCache ? await _latestSet(params.materialId, 'mcq') : null;
+  return offlineFallback(
+    online: () async {
+      // The newest saved quiz, so reopening Practice doesn't burn an AI call.
+      // Older quizzes stay reachable from the saved-quizzes library.
+      final existing = useCache
+          ? await _latestSet(params.materialId, 'mcq', columns: _setColumns)
+          : null;
 
-  if (existing != null) {
-    return McqSession(
-      studySetId: existing['id'] as String?,
-      questions: (existing['items'] as List)
-          .map((q) => McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)))
-          .toList(),
-    );
-  }
+      if (existing != null) {
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return McqSession(
+          studySetId: existing['id'] as String?,
+          questions: _mcqsFrom(existing['items']),
+        );
+      }
 
-  final data = await _post('/generate/mcqs', {
-    'material_id': params.materialId,
-    'difficulty': params.difficulty,
-    'usmle_mode': params.usmleMode,
-    if (params.count != null) 'count': params.count,
-  });
-  return McqSession(
-    studySetId: data['set_id'] as String?,
-    questions: (data['questions'] as List)
-        .map((q) => McqQuestion.fromJson(q as Map<String, dynamic>))
-        .toList(),
+      final data = await _post('/generate/mcqs', {
+        'material_id': params.materialId,
+        'difficulty': params.difficulty,
+        'usmle_mode': params.usmleMode,
+        if (params.count != null) 'count': params.count,
+      });
+      final setId = data['set_id'] as String?;
+      if (setId != null) {
+        await OfflineStore.putStudySet(
+            _freshSetRow(setId, params, 'mcq', data['questions']));
+      }
+      return McqSession(
+        studySetId: setId,
+        questions: _mcqsFrom(data['questions']),
+      );
+    },
+    // A request for a specific count, difficulty or USMLE mode is a request to
+    // generate, which needs the server. Only the plain "open my quiz" case has
+    // an offline answer.
+    cached: () {
+      if (!useCache) return null;
+      final row = _latestCachedSet(params.materialId, 'mcq');
+      if (row == null) return null;
+      return McqSession(
+        studySetId: row['id'] as String?,
+        questions: _mcqsFrom(row['items']),
+      );
+    },
   );
 });
+
+/// A `study_sets`-shaped row for content that was just generated, so the cache
+/// holds the same fields a fetched row would.
+Map<String, dynamic> _freshSetRow(
+  String setId,
+  GenerateParams params,
+  String type,
+  dynamic items,
+) =>
+    {
+      'id': setId,
+      'material_id': params.materialId,
+      'type': type,
+      'title': params.materialTitle,
+      'items': items,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
 
 // ── Fill-blank provider ───────────────────────────────────────────────────────
 
@@ -803,50 +1010,77 @@ final fillBlankProvider =
     FutureProvider.family<FillBlankSessionData, GenerateParams>(
         (ref, params) async {
   if (params.studySetId != null) {
-    final existing = await Supabase.instance.client
-        .from('study_sets')
-        .select('items')
-        .eq('id', params.studySetId!)
-        .maybeSingle();
-    if (existing == null) {
-      // Reached for both shared sets and saved-quiz redos.
-      throw Exception('This quiz is no longer available.');
-    }
-    return FillBlankSessionData(
-      studySetId: params.studySetId,
-      items: (existing['items'] as List)
-          .map((q) =>
-              FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
-          .toList(),
+    final setId = params.studySetId!;
+    return offlineFallback(
+      online: () async {
+        final existing = await Supabase.instance.client
+            .from('study_sets')
+            .select('id, material_id, type, title, items')
+            .eq('id', setId)
+            .maybeSingle();
+        if (existing == null) {
+          // Reached for both shared sets and saved-quiz redos.
+          throw Exception('This quiz is no longer available.');
+        }
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return FillBlankSessionData(
+          studySetId: setId,
+          items: _fillBlanksFrom(existing['items']),
+        );
+      },
+      cached: () {
+        final row = OfflineStore.studySet(setId);
+        if (row == null) return null;
+        return FillBlankSessionData(
+          studySetId: setId,
+          items: _fillBlanksFrom(row['items']),
+        );
+      },
     );
   }
 
   final useCache =
       params.difficulty == 'basic' && !params.usmleMode && params.count == null;
 
-  final existing =
-      useCache ? await _latestSet(params.materialId, 'fill_blank') : null;
+  return offlineFallback(
+    online: () async {
+      final existing = useCache
+          ? await _latestSet(params.materialId, 'fill_blank',
+              columns: _setColumns)
+          : null;
 
-  if (existing != null) {
-    return FillBlankSessionData(
-      studySetId: existing['id'] as String?,
-      items: (existing['items'] as List)
-          .map((q) =>
-              FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)))
-          .toList(),
-    );
-  }
+      if (existing != null) {
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return FillBlankSessionData(
+          studySetId: existing['id'] as String?,
+          items: _fillBlanksFrom(existing['items']),
+        );
+      }
 
-  final data = await _post('/generate/fill-blank', {
-    'material_id': params.materialId,
-    'difficulty': params.difficulty,
-    if (params.count != null) 'count': params.count,
-  });
-  return FillBlankSessionData(
-    studySetId: data['set_id'] as String?,
-    items: (data['questions'] as List)
-        .map((q) => FillBlankItem.fromJson(q as Map<String, dynamic>))
-        .toList(),
+      final data = await _post('/generate/fill-blank', {
+        'material_id': params.materialId,
+        'difficulty': params.difficulty,
+        if (params.count != null) 'count': params.count,
+      });
+      final setId = data['set_id'] as String?;
+      if (setId != null) {
+        await OfflineStore.putStudySet(
+            _freshSetRow(setId, params, 'fill_blank', data['questions']));
+      }
+      return FillBlankSessionData(
+        studySetId: setId,
+        items: _fillBlanksFrom(data['questions']),
+      );
+    },
+    cached: () {
+      if (!useCache) return null;
+      final row = _latestCachedSet(params.materialId, 'fill_blank');
+      if (row == null) return null;
+      return FillBlankSessionData(
+        studySetId: row['id'] as String?,
+        items: _fillBlanksFrom(row['items']),
+      );
+    },
   );
 });
 
@@ -855,37 +1089,84 @@ final fillBlankProvider =
 final summaryProvider =
     FutureProvider.family<SummaryContent, GenerateParams>((ref, params) async {
   if (params.studySetId != null) {
-    final existing = await Supabase.instance.client
-        .from('study_sets')
-        .select('id, items')
-        .eq('id', params.studySetId!)
-        .maybeSingle();
-    if (existing == null) {
-      throw Exception('Shared summary not found.');
-    }
-    return SummaryContent(
-      content: _summaryTextFromItems(existing['items']),
-      studySetId: existing['id'] as String,
+    final setId = params.studySetId!;
+    return offlineFallback(
+      online: () async {
+        final existing = await Supabase.instance.client
+            .from('study_sets')
+            .select('id, material_id, type, title, items')
+            .eq('id', setId)
+            .maybeSingle();
+        if (existing == null) {
+          throw Exception('Shared summary not found.');
+        }
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return SummaryContent(
+          content: _summaryTextFromItems(existing['items']),
+          studySetId: existing['id'] as String,
+        );
+      },
+      cached: () {
+        final row = OfflineStore.studySet(setId);
+        if (row == null) return null;
+        return SummaryContent(
+          content: _summaryTextFromItems(row['items']),
+          studySetId: setId,
+        );
+      },
     );
   }
 
-  final existing = await _latestSet(params.materialId, 'summary');
+  return offlineFallback(
+    online: () async {
+      final existing =
+          await _latestSet(params.materialId, 'summary', columns: _setColumns);
 
-  if (existing != null) {
-    return SummaryContent(
-      content: _summaryTextFromItems(existing['items']),
-      studySetId: existing['id'] as String,
-    );
-  }
+      if (existing != null) {
+        await OfflineStore.putStudySet(Map<String, dynamic>.from(existing));
+        return SummaryContent(
+          content: _summaryTextFromItems(existing['items']),
+          studySetId: existing['id'] as String,
+        );
+      }
 
-  final data = await _post('/generate/summary', {
-    'material_id': params.materialId,
-  });
-  return SummaryContent(
-    content: data['summary'] as String,
-    studySetId: data['set_id'] as String?,
+      final data = await _post('/generate/summary', {
+        'material_id': params.materialId,
+      });
+      final setId = data['set_id'] as String?;
+      final summary = data['summary'] as String;
+      if (setId != null) {
+        await OfflineStore.putStudySet(_freshSetRow(
+            setId, params, 'summary', [
+          {'content': summary}
+        ]));
+      }
+      return SummaryContent(content: summary, studySetId: setId);
+    },
+    cached: () {
+      final row = _latestCachedSet(params.materialId, 'summary');
+      if (row == null) return null;
+      return SummaryContent(
+        content: _summaryTextFromItems(row['items']),
+        studySetId: row['id'] as String?,
+      );
+    },
   );
 });
+
+/// Parse the `items` column of an mcq study set.
+///
+/// Shared by the online and cached paths so a quiz opened from the cache is
+/// built exactly the way the live one is.
+List<McqQuestion> _mcqsFrom(dynamic items) => [
+      for (final q in (items as List? ?? const []))
+        McqQuestion.fromJson(Map<String, dynamic>.from(q as Map)),
+    ];
+
+List<FillBlankItem> _fillBlanksFrom(dynamic items) => [
+      for (final q in (items as List? ?? const []))
+        FillBlankItem.fromJson(Map<String, dynamic>.from(q as Map)),
+    ];
 
 String _summaryTextFromItems(dynamic items) {
   if (items is List && items.isNotEmpty) {

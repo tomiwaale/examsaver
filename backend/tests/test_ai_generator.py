@@ -402,3 +402,94 @@ class MalformedResponseTests(unittest.IsolatedAsyncioTestCase):
 
 async def _no_sleep(_seconds):
     return None
+
+
+class ExplanationLetterTests(unittest.TestCase):
+    """Explanations name the answer by letter; shuffling must not strand them.
+
+    Before this, "The correct answer is D." sat under a ticked option A — the
+    student is told two different things on the same screen.
+    """
+
+    def shuffled(self, question, seed):
+        import random
+
+        random.seed(seed)
+        return generator._shuffle_mcq_options([dict(question)])[0]
+
+    def test_explanation_letters_follow_the_options_through_the_shuffle(self):
+        question = {
+            "options": ["Urea cycle disorder", "Phenylketonuria", "Galactosaemia", "MSUD"],
+            "correct_index": 1,
+            "explanation": "The correct answer is B. Phenylketonuria is a defect of "
+                           "phenylalanine hydroxylase. Options A, C, and D involve other pathways.",
+        }
+        # Several seeds, because the bug only shows for permutations that move
+        # the answer, and a single seed could pick the identity one.
+        for seed in range(10):
+            q = self.shuffled(question, seed)
+            answer_letter = chr(65 + q["correct_index"])
+            self.assertIn(
+                f"The correct answer is {answer_letter}.",
+                q["explanation"],
+                f"seed {seed}: explanation contradicts correct_index",
+            )
+            distractors = sorted(
+                letter for letter in "ABCD" if letter != answer_letter
+            )
+            named = sorted(
+                q["explanation"].split("Options ")[1].split(" involve")[0].replace("and ", "").replace(",", "").split()
+            )
+            self.assertEqual(named, distractors, f"seed {seed}: wrong distractors named")
+            # The letters moved with the content they describe.
+            self.assertEqual(q["options"][q["correct_index"]], "Phenylketonuria")
+
+    def test_an_already_stale_letter_is_realigned_before_the_shuffle(self):
+        # What a row banked before this fix looks like: stored options say the
+        # answer is index 0, the stored explanation still says D.
+        question = {
+            "options": ["Intoxication effects", "Complex molecules", "Carbohydrate", "Energy deficiency"],
+            "correct_index": 0,
+            "explanation": "The correct answer is D. PKU is listed under intoxication "
+                           "effects. Options A, B, and C are other categories.",
+        }
+        for seed in range(10):
+            q = self.shuffled(question, seed)
+            answer_letter = chr(65 + q["correct_index"])
+            self.assertIn(f"The correct answer is {answer_letter}.", q["explanation"])
+            self.assertEqual(q["options"][q["correct_index"]], "Intoxication effects")
+
+    def test_the_word_introducing_the_letters_is_not_rewritten(self):
+        # "Choice" and "Alternatives" open with a letter in the A-H range, so a
+        # substitution across the whole match would mangle the word itself.
+        self.assertEqual(
+            generator._relabel_letter_refs(
+                "Choice C and Alternatives A and D are distractors.",
+                {"C": "B", "B": "C"},
+            ),
+            "Choice B and Alternatives A and D are distractors.",
+        )
+
+    def test_letters_that_are_not_option_references_are_left_alone(self):
+        for text in (
+            "The answer is A protein produced in the liver.",
+            "The correct answer is vitamin B12 deficiency.",
+            "Blood group B individuals carry the B antigen.",
+        ):
+            self.assertEqual(
+                generator._relabel_letter_refs(text, {"A": "C", "B": "D"}),
+                text,
+                f"rewrote a non-option letter in: {text}",
+            )
+
+    def test_an_explanation_naming_no_letter_is_untouched(self):
+        question = {
+            "options": ["ATP synthase", "Complex I", "Glycolysis", "Ubiquinone"],
+            "correct_index": 0,
+            "explanation": "ATP synthase uses the proton gradient to phosphorylate ADP.",
+        }
+        q = self.shuffled(question, 3)
+        self.assertEqual(
+            q["explanation"],
+            "ATP synthase uses the proton gradient to phosphorylate ADP.",
+        )

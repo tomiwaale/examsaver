@@ -632,6 +632,12 @@ async def get_billing_status(
             "can_export": p.get("can_export", False),
             "can_send_shared_sets": p.get("can_send_shared_sets", False),
             "streak_freezes_per_month": p.get("streak_freezes_per_month", 0),
+            # Default by plan, not to 0: before migration 101 lands this would
+            # otherwise hide the restore offer from a paid user whose RPC would
+            # have allowed it.
+            "streak_restores_per_month": p.get(
+                "streak_restores_per_month", 0 if plan_id == "free" else 1
+            ),
             "has_analytics": p.get("has_analytics", False),
             "has_offline_mode": p.get("has_offline_mode", False),
             "has_exam_simulation": p.get("has_exam_simulation", False),

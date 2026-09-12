@@ -237,6 +237,26 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
     }
   }
 
+  /// Rebuilds the questions for a challenge whose send failed partway through.
+  ///
+  /// Generation runs after the session row is inserted, so a backend error
+  /// there leaves a live invite with nothing to answer. The endpoint is
+  /// idempotent (it returns the existing questions if any were written) and
+  /// only accepts a pending session, so retrying is safe. The push is re-sent
+  /// because the original never ran — it comes after generation.
+  Future<void> retryQuestionGeneration(String sessionId) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await _generateQuestions(sessionId);
+      await _sendChallengeNotification(sessionId);
+      final questions = await _fetchQuestions(sessionId);
+      state = state.copyWith(questions: questions, loading: false);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+      rethrow;
+    }
+  }
+
   Future<void> acceptChallenge(String sessionId) async {
     state = state.copyWith(loading: true, clearError: true);
     try {
@@ -247,6 +267,18 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
       }
       if (currentSession.status == 'declined') {
         throw Exception('This challenge was already declined.');
+      }
+
+      // A send whose question generation failed leaves a session with no
+      // questions. Flipping that to 'active' strands both players on a live
+      // screen with nothing to answer and no way to finish, so refuse it while
+      // the invite is still pending and can simply expire.
+      final pendingQuestions = await _fetchQuestions(sessionId);
+      if (pendingQuestions.isEmpty) {
+        throw Exception(
+          'This challenge didn\'t finish setting up. Ask '
+          '${currentSession.challengerName ?? 'your friend'} to send it again.',
+        );
       }
 
       // started_at is intentionally omitted — the DB trigger sets it to
@@ -266,11 +298,10 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
 
       final session =
           ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map));
-      final questions = await _fetchQuestions(sessionId);
 
       state = state.copyWith(
         session: session,
-        questions: questions,
+        questions: pendingQuestions,
         myAnswers: const {},
         opponentAnswers: const {},
         loading: false,
@@ -579,6 +610,7 @@ final challengeInviteSyncProvider = Provider<void>((ref) {
           unawaited(_showChallengeInviteBanner(client, session.id));
         }
         ref.invalidate(pendingChallengesProvider);
+        ref.invalidate(activeChallengesProvider);
       },
     )
     ..onPostgresChanges(
@@ -592,6 +624,7 @@ final challengeInviteSyncProvider = Provider<void>((ref) {
       ),
       callback: (_) {
         ref.invalidate(pendingChallengesProvider);
+        ref.invalidate(activeChallengesProvider);
       },
     )
     ..subscribe();
@@ -666,6 +699,9 @@ final challengeOutcomeSyncProvider = Provider<void>((ref) {
       callback: (payload) {
         final newStatus = payload.newRecord['status'] as String?;
         final oldStatus = payload.oldRecord['status'] as String?;
+        // Any status move changes whether this challenge is still resumable —
+        // accepted, declined and expired all reshape the "jump back in" list.
+        ref.invalidate(activeChallengesProvider);
         if (oldStatus != 'pending') return;
 
         final sessionId = payload.newRecord['id'] as String?;
@@ -779,3 +815,64 @@ final unreadChallengeInviteCountProvider = FutureProvider<int>((ref) async {
   final challenges = await ref.watch(pendingChallengesProvider.future);
   return challenges.where((challenge) => !challenge.hasBeenSeen).length;
 });
+
+/// 1-on-1 challenges the user can jump back into — one they sent that is still
+/// waiting on an answer, or a match already running on either side. This is the
+/// re-entry path for someone who left the pending/live screen (or the app): a
+/// challenge lives at a session id nothing else links to, so without this it is
+/// simply lost. Mirrors [activeRoomsProvider] for quiz rooms.
+///
+/// Invites *received* are deliberately excluded — those already have their own
+/// accept/decline card in the Social inbox via [pendingChallengesProvider], and
+/// listing them here would show the same challenge twice.
+final activeChallengesProvider =
+    FutureProvider<List<ChallengeSession>>((ref) async {
+  final me = ref.watch(currentUserProvider);
+  if (me == null) return [];
+
+  final client = Supabase.instance.client;
+  try {
+    await client.rpc('expire_challenge_sessions');
+  } catch (_) {}
+
+  final rows = await client
+      .from('challenge_sessions')
+      .select(_sessionSelect)
+      .or('challenger_id.eq.${me.id},opponent_id.eq.${me.id}')
+      .inFilter('status', ['pending', 'active'])
+      .order('created_at', ascending: false);
+
+  return filterResumableChallenges(
+    (rows as List).map((row) =>
+        ChallengeSession.fromJson(Map<String, dynamic>.from(row as Map))),
+    userId: me.id,
+    now: DateTime.now().toUtc(),
+  );
+});
+
+/// The rule behind [activeChallengesProvider]: which of the user's open
+/// sessions are still worth a "jump back in" card.
+List<ChallengeSession> filterResumableChallenges(
+  Iterable<ChallengeSession> sessions, {
+  required String userId,
+  required DateTime now,
+}) {
+  return sessions.where((session) {
+    switch (session.status) {
+      case 'active':
+        // A running match ends on the wall clock, not on a status write: once
+        // the last question's timer is up it belongs on the results screen, so
+        // it is no longer something to jump back into. A match with no start
+        // time (the trigger sets it on accept) has no clock to rejoin either.
+        final endAt = session.endAt;
+        return endAt != null && now.isBefore(endAt);
+      case 'pending':
+        // Invites received belong to the inbox's accept/decline card, not here.
+        if (session.challengerId != userId) return false;
+        final deadline = session.expiresAt;
+        return deadline == null || now.isBefore(deadline);
+      default:
+        return false;
+    }
+  }).toList();
+}

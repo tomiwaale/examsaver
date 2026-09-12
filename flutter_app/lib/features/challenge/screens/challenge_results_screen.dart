@@ -38,6 +38,9 @@ class _ChallengeResultsScreenState
       await ref
           .read(challengeProvider.notifier)
           .completeSessionIfFinished(widget.sessionId);
+      // The match is over, so it must drop off the "continue where you left
+      // off" lists rather than linger as something to rejoin.
+      if (mounted) ref.invalidate(activeChallengesProvider);
     });
   }
 

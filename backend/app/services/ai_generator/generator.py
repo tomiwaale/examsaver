@@ -83,7 +83,8 @@ def _mcq_json_shape(*, topic_rule: str = "", reference: bool = True) -> str:
         '      "question": "Clear, focused question stem posing a concrete problem (passes the Cover Test).",',
         '      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],',
         '      "correct_index": 2,',
-        '      "explanation": "Why the correct answer is right AND why the key distractor traps are wrong.",',
+        '      "explanation": "Why the correct answer is right AND why the key distractor '
+        'traps are wrong. Name options by their content, never by letter.",',
     ]
     if reference:
         fields.append(
@@ -295,8 +296,82 @@ async def _enforce_mcq_quality(
 _OPTION_PREFIX_RE = re.compile(r"^\s*[A-Ha-h][.)]\s+")
 
 
+# Explanations name options by letter all the time — "The correct answer is D.",
+# "Options A, B and C are other categories" — however firmly the prompt asks them
+# not to. Those letters describe the order the model emitted, so shuffling the
+# options below turns every one of them into a contradiction: the UI ticks option
+# A while the explanation underneath insists the answer is D. The question bank
+# re-shuffles on every draw, so a banked question breaks afresh each time it is
+# served. The letters are therefore rewritten along with the options.
+#
+# Only letters in an option-referring context are touched — a bare "B" elsewhere
+# is far more likely to be vitamin B or a blood group than an option.
+_LETTER = r"\(?[A-H]\)?"
+_LETTER_JOIN = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+|\s*[&/]\s*)"
+_LETTER_LIST = rf"{_LETTER}(?:{_LETTER_JOIN}{_LETTER})*"
+
+# The lead phrase is captured separately from the letters so only the letters are
+# ever rewritten: "Choice C" and "Alternatives A and B" lead with a letter that
+# is itself in A–H, and a blind substitution over the whole match mangles them.
+_LETTER_REF_RE = re.compile(
+    # "option B", "options A, B and C", "the correct choice is D"
+    rf"(?P<lead>\b(?:[Oo]ptions?|[Cc]hoices?|[Aa]lternatives?)\s+(?:is\s+|are\s+)?)"
+    rf"(?P<letters>{_LETTER_LIST})(?![A-Za-z])"
+    # "the answer is D." — a trailing letter only, so "the answer is A protein"
+    # (a real sentence) is left alone.
+    rf"|(?P<lead2>\b[Aa]nswers?\s+(?:is|are|was|were)\s*:?\s*)"
+    rf"(?P<letters2>{_LETTER_LIST})(?=\s*(?:[.,;:!?)\]]|$))"
+)
+
+# The claim an explanation makes about which option is right, so a stale claim
+# can be spotted: "the correct answer is D", "option D is correct".
+_ANSWER_CLAIM_RE = re.compile(
+    rf"\b[Aa]nswers?\s+(?:is|was)\s*:?\s*\(?(?P<letter>[A-H])\)?(?=\s*(?:[.,;:!?)\]]|$))"
+    rf"|\b(?:[Oo]ption|[Cc]hoice)\s+\(?(?P<letter2>[A-H])\)?\s+(?:is|was)\s+"
+    rf"(?:the\s+)?(?:correct|right)\b"
+)
+
+
+def _relabel_letter_refs(text: str, letters: dict[str, str]) -> str:
+    """Rewrite option letters inside option-referring phrases only."""
+    def swap(match: re.Match) -> str:
+        lead = match.group("lead") or match.group("lead2")
+        found = match.group("letters")
+        if found is None:
+            found = match.group("letters2")
+        return lead + re.sub(
+            r"[A-H]", lambda m: letters.get(m.group(0), m.group(0)), found
+        )
+
+    return _LETTER_REF_RE.sub(swap, text)
+
+
+def _answer_claim_letter(text: str) -> Optional[str]:
+    """The option letter an explanation claims is correct, if it names one."""
+    match = _ANSWER_CLAIM_RE.search(text)
+    if not match:
+        return None
+    return match.group("letter") or match.group("letter2")
+
+
+def _repair_stale_answer_claim(text: str, correct: int) -> str:
+    """Realign an explanation that names the wrong option letter.
+
+    Rows banked before explanations were shuffled alongside their options carry
+    letters that no longer match what they were written about, and a model
+    occasionally miscounts its own list. Transposing the claimed letter with the
+    real one fixes the headline claim and keeps collective statements about the
+    distractors ("options A, B and C are...") naming exactly the other three.
+    """
+    claimed = _answer_claim_letter(text)
+    actual = chr(65 + correct)
+    if claimed is None or claimed == actual:
+        return text
+    return _relabel_letter_refs(text, {claimed: actual, actual: claimed})
+
+
 def _shuffle_mcq_options(questions: list) -> list:
-    """Shuffle each question's options and remap correct_index to match.
+    """Shuffle each question's options, remapping the answer and its explanation.
 
     The model overwhelmingly parks the correct answer at index 0 (the prompt's
     JSON example shows `"correct_index": 0`, and LLMs list the right answer
@@ -315,11 +390,25 @@ def _shuffle_mcq_options(questions: list) -> list:
             or not 0 <= correct < len(options)
         ):
             continue
+        explanation = q.get("explanation")
+        if isinstance(explanation, str) and explanation:
+            # Realign before shuffling, so the remap below carries a claim that
+            # was already true rather than propagating a stale one.
+            q["explanation"] = explanation = _repair_stale_answer_claim(
+                explanation, correct
+            )
+
         stripped = [_OPTION_PREFIX_RE.sub("", str(o)) for o in options]
         order = list(range(len(options)))
         random.shuffle(order)
         q["options"] = [stripped[j] for j in order]
         q["correct_index"] = order.index(correct)
+
+        if isinstance(explanation, str) and explanation:
+            letters = {
+                chr(65 + old): chr(65 + new) for new, old in enumerate(order)
+            }
+            q["explanation"] = _relabel_letter_refs(explanation, letters)
     return questions
 
 
@@ -723,6 +812,7 @@ def _generation_rules(
             "Option Symmetry: Keep all 4 answer options balanced in length, grammatical structure, and complexity so the correct answer never gives itself away.",
             "Prohibited Choices: Strictly NEVER use 'All of the above', 'None of the above', 'Both A and B', or similar options.",
             "Diagnostic Explanations: Explain why the correct answer is right AND briefly clarify why key distractor traps are incorrect.",
+            "Letter-Free Explanations: NEVER identify an option by letter or position in the explanation ('the correct answer is B', 'options A and C'). The options are re-ordered before the student sees them, so letters are meaningless. Refer to an option by its content instead.",
             "Answer Placement: Vary which option is correct across the set — do not park the answer at the same index each time.",
         ])
     elif kind == "fill_blank":

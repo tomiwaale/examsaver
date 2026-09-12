@@ -115,6 +115,11 @@ def is_period_expired(
 # would erase the bonus.
 BONUS_PLAN = "premium"
 
+# How many days a recorded streak loss stays restorable — 1 means "recorded
+# today or yesterday", i.e. the 48-hour window the restore sheet promises.
+# Must equal streak_restore_window_days() in migration 101.
+STREAK_RESTORE_WINDOW_DAYS = 1
+
 
 def is_bonus_active(
     bonus_pro_until: Optional[str],
@@ -215,6 +220,7 @@ UpgradeReason = Literal[
     "share_locked",
     "analytics_locked",
     "streak_freeze_locked",
+    "streak_restore_locked",
     "exam_simulation_locked",
 ]
 
@@ -236,6 +242,7 @@ class PlanLimits:
     can_export: bool
     can_send_shared_sets: bool
     streak_freezes_per_month: int
+    streak_restores_per_month: int
     has_analytics: bool
     has_offline_mode: bool
     has_exam_simulation: bool
@@ -261,6 +268,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "can_export": True,
             "can_send_shared_sets": True,
             "streak_freezes_per_month": 5,
+            "streak_restores_per_month": 2,
             "has_analytics": True,
             "has_offline_mode": True,
             "has_exam_simulation": True,
@@ -280,6 +288,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "can_export": True,
             "can_send_shared_sets": True,
             "streak_freezes_per_month": 2,
+            "streak_restores_per_month": 1,
             "has_analytics": True,
             "has_offline_mode": False,
             "has_exam_simulation": False,
@@ -298,6 +307,7 @@ def _default_plan_row(plan_id: str) -> dict:
         "can_export": False,
         "can_send_shared_sets": False,
         "streak_freezes_per_month": 0,
+        "streak_restores_per_month": 0,
         "has_analytics": False,
         "has_offline_mode": False,
         "has_exam_simulation": False,
@@ -432,6 +442,12 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         can_export=p["can_export"],
         can_send_shared_sets=p["can_send_shared_sets"],
         streak_freezes_per_month=p["streak_freezes_per_month"],
+        # .get(): same pre-migration guard as above — the backend can
+        # deploy before migration 101 lands.
+        streak_restores_per_month=p.get(
+            "streak_restores_per_month",
+            _default_plan_row(plan_id)["streak_restores_per_month"],
+        ),
         has_analytics=p["has_analytics"],
         has_offline_mode=p["has_offline_mode"],
         has_exam_simulation=p["has_exam_simulation"],

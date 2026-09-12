@@ -1,3 +1,5 @@
+import '../../../core/utils/explanation_text.dart';
+
 // ─── Competition ──────────────────────────────────────────────────────────────
 class CompetitionModel {
   final String id;
@@ -143,7 +145,10 @@ class CompetitionQuestion {
         questionText: j['question_text'] as String,
         options: List<String>.from(j['options'] as List),
         correctOption: (j['correct_option'] as num?)?.toInt(),
-        explanation: j['explanation'] as String?,
+        explanation: reconcileExplanation(
+          j['explanation'] as String?,
+          (j['correct_option'] as num?)?.toInt() ?? -1,
+        ),
         topic: j['topic'] as String?,
         difficulty: (j['difficulty'] as String?) ?? 'medium',
         displayOrder: (j['display_order'] as num?)?.toInt() ?? 0,
@@ -172,7 +177,10 @@ class AnswerReveal {
         isCorrect: (j['is_correct'] as bool?) ?? false,
         selectedOption: (j['selected_option'] as num?)?.toInt() ?? -1,
         correctOption: (j['correct_option'] as num?)?.toInt(),
-        explanation: j['explanation'] as String?,
+        explanation: reconcileExplanation(
+          j['explanation'] as String?,
+          (j['correct_option'] as num?)?.toInt() ?? -1,
+        ),
         timedOut: (j['timed_out'] as bool?) ?? false,
       );
 }

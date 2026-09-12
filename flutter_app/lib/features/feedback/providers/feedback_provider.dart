@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/services/app_update_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/feedback_models.dart';
 
@@ -39,7 +39,7 @@ class FeedbackRepository {
       'p_category': category.id,
       'p_message': message.trim(),
       'p_contact_email': contactEmail?.trim(),
-      'p_app_version': AppConstants.appVersion,
+      'p_app_version': AppUpdateService.displayVersion,
       'p_platform': _currentPlatform(),
       'p_screen': screen,
       'p_metadata': <String, dynamic>{},

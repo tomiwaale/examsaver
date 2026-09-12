@@ -21,6 +21,7 @@ import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
 import '../../features/challenge/screens/challenge_invite_screen.dart';
+import '../../features/notifications/screens/notifications_screen.dart';
 import '../../features/challenge/screens/challenge_live_screen.dart';
 import '../../features/challenge/screens/challenge_pending_screen.dart';
 import '../../features/challenge/screens/challenge_results_screen.dart';
@@ -420,6 +421,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             )),
       ),
       GoRoute(
+        path: AppRoutes.notifications,
+        pageBuilder: (context, state) =>
+            slideForward(state, const NotificationsScreen()),
+      ),
+      GoRoute(
         path: AppRoutes.challengeSetup,
         pageBuilder: (context, state) => slideForward(
             state,
@@ -560,6 +566,7 @@ class AppRoutes {
   // typed into the browser; stashes the code and forwards to register.
   static const join = '/join/:code';
   static const chat = '/chat/:materialId';
+  static const notifications = '/notifications';
   static const challengeSetup = '/challenge/setup';
   static const challengeInvite = '/challenge/invite/:sessionId';
   static const challengePending = '/challenge/pending/:sessionId';
@@ -575,4 +582,15 @@ class AppRoutes {
 
   static const messages = '/messages';
   static const messageThread = '/messages/:conversationId';
+}
+
+extension SafeBackNavigation on BuildContext {
+  /// Go back, or to [fallback] when there is no page underneath.
+  ///
+  /// Notification taps and in-app invite banners route with `router.go()`
+  /// (see `bindRouteHandler` in main.dart), which replaces the stack rather
+  /// than pushing onto it. A screen opened that way has nothing to pop, so a
+  /// bare `context.pop()` is a dead button — which is exactly what a user who
+  /// arrived from a notification ends up tapping.
+  void popOr(String fallback) => canPop() ? pop() : go(fallback);
 }

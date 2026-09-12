@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/offline/offline_access.dart';
+import '../../../core/offline/offline_store.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../practice/services/library_sync.dart';
 import '../../practice/providers/saved_quizzes_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../../practice/widgets/generate_options_sheet.dart';
@@ -311,6 +314,7 @@ class _DetailBodyState extends ConsumerState<_DetailBody> {
                     ),
                   ),
                 ),
+                _KeepOfflineTile(materialId: material.id),
               ],
               const SizedBox(height: 24),
               const Text('Study Tools', style: AppTextStyles.headingMedium),
@@ -1058,6 +1062,97 @@ class _ExtractedTextSheet extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Keeps this document's text on the device so it can be re-read with no
+/// connection.
+///
+/// Separate from keeping a *quiz* offline: the questions generated from a
+/// document are a few kilobytes, while the document itself is the one payload
+/// large enough to need a budget. So this is opt-in per material rather than
+/// something the automatic sync does for everything.
+class _KeepOfflineTile extends StatefulWidget {
+  final String materialId;
+  const _KeepOfflineTile({required this.materialId});
+
+  @override
+  State<_KeepOfflineTile> createState() => _KeepOfflineTileState();
+}
+
+class _KeepOfflineTileState extends State<_KeepOfflineTile> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool wantOffline) async {
+    setState(() => _busy = true);
+    final message = wantOffline
+        ? _messageFor(await LibrarySync.pinMaterial(widget.materialId))
+        : await LibrarySync
+            .unpinMaterial(widget.materialId)
+            .then((_) => 'No longer kept offline');
+
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  String _messageFor(PinResult result) => switch (result) {
+        PinResult.ready => 'Saved for offline reading',
+        PinResult.queued =>
+          "Saved — we'll download it next time you're online",
+        PinResult.nothingToKeep =>
+          "This material has no extracted text to keep",
+        PinResult.tooLarge =>
+          "This document is too large to keep on your device",
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    if (!OfflineAccess.enabled) return const SizedBox.shrink();
+
+    final pinned = OfflineStore.isMaterialPinned(widget.materialId);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: pinned,
+          onChanged: _busy ? null : _toggle,
+          title: Text(
+            'Keep offline',
+            style: AppTextStyles.bodySmall
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          subtitle: Text(
+            pinned
+                ? 'Readable without a connection'
+                : 'Download the text to read it anywhere',
+            style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+          ),
+          secondary: Icon(
+            pinned
+                ? Icons.offline_pin_rounded
+                : Icons.download_for_offline_outlined,
+            size: 20,
+            color: pinned ? AppColors.primary : AppColors.textSecondary,
+          ),
         ),
       ),
     );

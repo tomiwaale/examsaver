@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
@@ -64,6 +65,7 @@ class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
       await ref
           .read(challengeProvider.notifier)
           .acceptChallenge(widget.sessionId);
+      if (mounted) ref.invalidate(activeChallengesProvider);
       // Navigation is handled by ref.listen below when session status → 'active'.
     } catch (e) {
       if (!mounted) return;
@@ -87,7 +89,7 @@ class _ChallengeInviteScreenState extends ConsumerState<ChallengeInviteScreen> {
           .read(challengeProvider.notifier)
           .declineChallenge(widget.sessionId);
       if (mounted) {
-        context.pop();
+        context.popOr(AppRoutes.social);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Challenge declined.'),
@@ -277,7 +279,7 @@ class _InviteBody extends StatelessWidget {
                   if (session.status == 'active') {
                     context.go('/challenge/live/${session.id}');
                   } else {
-                    context.pop();
+                    context.popOr(AppRoutes.social);
                   }
                 },
               ),

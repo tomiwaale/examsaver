@@ -39,6 +39,7 @@ enum UpgradeReason {
   shareLocked,
   analyticsLocked,
   streakFreezeLocked,
+  streakRestoreLocked,
   generic,
 }
 
@@ -73,6 +74,8 @@ extension UpgradeReasonX on UpgradeReason {
         return 'See your weak spots';
       case UpgradeReason.streakFreezeLocked:
         return "Protect your streak";
+      case UpgradeReason.streakRestoreLocked:
+        return 'Get your streak back';
       case UpgradeReason.generic:
         return 'Upgrade your plan';
     }
@@ -110,6 +113,9 @@ extension UpgradeReasonX on UpgradeReason {
         return 'See exactly which topics you struggle with most.';
       case UpgradeReason.streakFreezeLocked:
         return "Don't lose your streak. Freeze it and come back tomorrow.";
+      case UpgradeReason.streakRestoreLocked:
+        return 'Broke a long streak? Paid plans can restore it within 48 '
+            'hours and pick up where you left off.';
       case UpgradeReason.generic:
         return 'Get more out of ExamSaver with a paid plan.';
     }

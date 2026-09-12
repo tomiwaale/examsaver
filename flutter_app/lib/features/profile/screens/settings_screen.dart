@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/offline/connectivity.dart';
+import '../../../core/offline/offline_access.dart';
+import '../../../core/offline/offline_store.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/app_update_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/push_permission.dart';
 import '../../../core/theme/app_colors.dart';
@@ -12,6 +17,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../practice/services/library_sync.dart';
 import '../providers/notification_preferences_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -84,6 +90,7 @@ class SettingsScreen extends ConsumerWidget {
               context.push(AppRoutes.export);
             },
           ),
+          const _OfflineStudySection(),
           const SizedBox(height: 24),
           const _SectionHeader('About'),
           _ActionTile(
@@ -107,7 +114,7 @@ class SettingsScreen extends ConsumerWidget {
               mode: LaunchMode.externalApplication,
             ),
           ),
-          _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: AppConstants.appVersion),
+          _ActionTile(label: 'App Version', icon: Icons.info_outline_rounded, onTap: () {}, trailing: AppUpdateService.displayVersion),
           const SizedBox(height: 24),
           const _SectionHeader('Danger Zone'),
           _DeleteAccountTile(),
@@ -308,6 +315,123 @@ class _PushBlockedNoticeState extends ConsumerState<_PushBlockedNotice> {
 
 // ── Shared widgets ────────────────────────────────────────────────────────────
 
+/// What the device is holding for offline study, and the two controls worth
+/// giving the user over it.
+///
+/// Hidden entirely on plans without offline access — there is nothing stored to
+/// report, and a permanently empty panel would read as something broken rather
+/// than something unavailable.
+class _OfflineStudySection extends StatefulWidget {
+  const _OfflineStudySection();
+
+  @override
+  State<_OfflineStudySection> createState() => _OfflineStudySectionState();
+}
+
+class _OfflineStudySectionState extends State<_OfflineStudySection> {
+  bool _updating = false;
+
+  Future<void> _updateNow() async {
+    setState(() => _updating = true);
+    await LibrarySync.run(force: true);
+    if (mounted) setState(() => _updating = false);
+  }
+
+  Future<void> _clear() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear downloaded library?'),
+        content: const Text(
+          'Your quizzes, flashcards and documents stay in your account — they '
+          "just won't be available offline until you download them again.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    await OfflineStore.clearContent();
+    // Pins too: the user asked for this to be gone, and leaving them set would
+    // have the next sync download it all straight back.
+    await OfflineStore.clearPins();
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Downloaded library cleared'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge(
+          [OfflineAccess.notifier, ConnectivityService.isOnline]),
+      builder: (context, _) {
+        if (!OfflineAccess.enabled) return const SizedBox.shrink();
+
+        final counts = OfflineStore.counts;
+        final syncedAt = LibrarySync.lastSyncedAt;
+        final online = ConnectivityService.isOnline.value;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 24),
+            const _SectionHeader('Offline Study'),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 10),
+              child: Text(
+                counts.sets == 0 && counts.documents == 0
+                    ? 'Nothing downloaded yet.'
+                    : '${counts.sets} ${counts.sets == 1 ? 'set' : 'sets'} downloaded'
+                        '${counts.reviews > 0 ? ' · ${counts.reviews} cards scheduled' : ''}'
+                        '${counts.documents > 0 ? '\n${counts.documents} ${counts.documents == 1 ? 'document' : 'documents'} kept · ${_formatBytes(counts.textBytes)}' : ''}'
+                        '${syncedAt != null ? '\nUpdated ${timeago.format(syncedAt)}' : ''}',
+                style: AppTextStyles.caption,
+              ),
+            ),
+            _ActionTile(
+              label: _updating ? 'Updating…' : 'Update now',
+              icon: Icons.sync_rounded,
+              // Nothing to sync from with no connection, and a tap that
+              // silently does nothing is worse than one that is plainly off.
+              onTap: (_updating || !online) ? null : _updateNow,
+              trailing: online ? null : 'Offline',
+            ),
+            if (counts.sets > 0 || counts.documents > 0)
+              _ActionTile(
+                label: 'Clear downloaded library',
+                icon: Icons.delete_outline_rounded,
+                onTap: _clear,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Bytes as something a person reads at a glance. Document text is the only
+/// part of the cache big enough to be worth showing a size for.
+String _formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
 class _SectionHeader extends StatelessWidget {
   final String title;
   const _SectionHeader(this.title);
@@ -434,7 +558,10 @@ class _DeleteAccountTile extends ConsumerWidget {
 class _ActionTile extends StatelessWidget {
   final String label;
   final IconData icon;
-  final VoidCallback onTap;
+
+  /// Null renders the tile inert — ListTile drops the ripple, which is the
+  /// honest treatment for an action that cannot run right now.
+  final VoidCallback? onTap;
   final String? trailing;
   const _ActionTile({required this.label, required this.icon, required this.onTap, this.trailing});
 

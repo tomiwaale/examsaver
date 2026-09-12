@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/offline/offline_access.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/subscription_model.dart';
 
@@ -31,6 +32,9 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
         fetchStatus();
       } else if (next == null) {
         state = const SubscriptionState();
+        // Signed out: stop caching and drop what was cached. The outbox is
+        // cleared separately, by OfflineAccess.switchUser.
+        OfflineAccess.update(false);
       }
     });
   }
@@ -70,6 +74,11 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       state = _parseStatus(data);
+      // Offline study is a premium entitlement. Push it out only here, on a
+      // confirmed 200 — the catch below leaves a free-looking state behind, and
+      // treating that as an answer would wipe a premium user's offline library
+      // every time this call failed.
+      await OfflineAccess.update(state.limits.hasOfflineMode);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }

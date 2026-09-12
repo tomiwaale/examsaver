@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/offline/offline_read.dart';
+import '../../../core/offline/offline_store.dart';
 import '../models/saved_quiz.dart';
+import '../services/library_sync.dart';
 
 /// Every quiz the user has generated, newest activity first.
 final savedQuizzesProvider =
@@ -20,17 +23,47 @@ Future<List<SavedQuiz>> _fetchSavedQuizzes({required String? materialId}) async 
   final userId = Supabase.instance.client.auth.currentUser?.id;
   if (userId == null) return [];
 
-  final rows = await Supabase.instance.client.rpc(
-    'get_saved_quizzes',
-    params: {
-      'p_user_id': userId,
-      'p_material_id': materialId,
-    },
-  );
+  return offlineFallback(
+    online: () async {
+      final rows = await Supabase.instance.client.rpc(
+        'get_saved_quizzes',
+        params: {
+          'p_user_id': userId,
+          'p_material_id': materialId,
+        },
+      );
 
-  return (rows as List)
-      .map((r) => SavedQuiz.fromJson(Map<String, dynamic>.from(r as Map)))
-      .toList();
+      // Only the unfiltered list is cached — it is a superset of every
+      // per-material one, which is then served by filtering it below.
+      if (materialId == null) {
+        await OfflineStore.putList(kSavedQuizzesList, rows as List);
+      }
+
+      return (rows as List)
+          .map((r) => SavedQuiz.fromJson(Map<String, dynamic>.from(r as Map)))
+          .toList();
+    },
+    cached: () => _cachedSavedQuizzes(materialId),
+  );
+}
+
+/// The saved-quiz library as far as the device knows it.
+///
+/// Quizzes whose questions were never cached are dropped rather than shown
+/// greyed out: a row the user can tap and nothing happens is worse than a
+/// shorter list that works. Returns null when nothing has been cached at all,
+/// so the caller still surfaces the connection error instead of an empty
+/// library.
+List<SavedQuiz>? _cachedSavedQuizzes(String? materialId) {
+  final rows = OfflineStore.list(kSavedQuizzesList);
+  if (rows == null) return null;
+
+  return [
+    for (final row in rows)
+      if (OfflineStore.studySet(row['id'] as String? ?? '') != null &&
+          (materialId == null || row['material_id'] == materialId))
+        SavedQuiz.fromJson(row),
+  ];
 }
 
 /// Attempt history for one saved quiz, most recent first.

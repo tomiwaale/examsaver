@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/offline/offline_read.dart';
+import '../../../core/offline/offline_store.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../practice/services/library_sync.dart';
 import '../models/subject_model.dart';
 
 class SubjectsNotifier extends AsyncNotifier<List<SubjectModel>> {
@@ -10,15 +13,28 @@ class SubjectsNotifier extends AsyncNotifier<List<SubjectModel>> {
     final user = ref.watch(currentUserProvider);
     if (user == null) return [];
 
-    final response = await Supabase.instance.client
-        .from('subjects')
-        .select('id, name, color_hex, created_at')
-        .eq('user_id', user.id)
-        .order('created_at', ascending: true);
+    return offlineFallback(
+      online: () async {
+        final response = await Supabase.instance.client
+            .from('subjects')
+            .select('id, name, color_hex, created_at')
+            .eq('user_id', user.id)
+            .order('created_at', ascending: true);
 
-    return (response as List)
-        .map((e) => SubjectModel.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList();
+        // A handful of tiny rows, but the materials screen groups by them —
+        // without these the offline library would render as one flat pile.
+        await OfflineStore.putList(kSubjectsList, response as List);
+
+        return (response as List)
+            .map((e) => SubjectModel.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      },
+      cached: () {
+        final rows = OfflineStore.list(kSubjectsList);
+        if (rows == null) return null;
+        return [for (final row in rows) SubjectModel.fromJson(row)];
+      },
+    );
   }
 
   Future<SubjectModel> create(String name, String colorHex) async {

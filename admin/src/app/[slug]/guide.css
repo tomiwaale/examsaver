@@ -139,7 +139,7 @@
   color: #fff;
   display: grid;
   place-items: center;
-  font-family: "Bricolage Grotesque", sans-serif;
+  font-family: var(--font-display);
   font-weight: 700;
   font-size: 18px;
 }
@@ -181,7 +181,7 @@
   cursor: pointer;
   padding: 24px 34px 24px 4px;
   position: relative;
-  font-family: "Bricolage Grotesque", sans-serif;
+  font-family: var(--font-display);
   font-weight: 700;
   font-size: 19px;
   color: var(--t-strong);

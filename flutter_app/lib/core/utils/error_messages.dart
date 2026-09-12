@@ -200,3 +200,11 @@ String? _authMessage(AuthException error) {
   }
   return null;
 }
+
+/// True when [error] means the request never reached the server, as opposed to
+/// the server answering with a refusal.
+///
+/// The offline layer needs this distinction to decide whether a failed write
+/// should be queued for replay or reported to the user: a lost connection is
+/// worth retrying, a 402 or a deleted study set never is.
+bool isNetworkError(Object error) => _isNetworkError(error);

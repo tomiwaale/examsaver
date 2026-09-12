@@ -11,16 +11,20 @@ import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
 import '../../exam/widgets/readiness_widgets.dart';
+import '../../challenge/providers/challenge_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
+import '../../challenge/widgets/active_challenge_card.dart';
 import '../../challenge/widgets/active_room_card.dart';
 import '../../materials/models/material_model.dart';
+import '../../messages/providers/messages_provider.dart';
+import '../../notifications/providers/notifications_provider.dart';
 import '../../materials/providers/materials_provider.dart';
 import '../../practice/providers/study_set_provider.dart';
 import '../../practice/widgets/topic_quiz_sheet.dart';
 import '../../streak/providers/freeze_provider.dart';
 import '../../streak/widgets/freeze_sheet.dart';
-import '../../social/providers/social_provider.dart';
-import '../../social/providers/share_provider.dart';
+import '../../streak/providers/restore_provider.dart';
+import '../../streak/widgets/restore_sheet.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../profile/widgets/profile_ui.dart';
 import '../providers/home_provider.dart';
@@ -54,6 +58,8 @@ class HomeScreen extends ConsumerWidget {
       ...materials.where((m) => !m.isReady),
     ].take(6).toList();
     final activeRooms = ref.watch(activeRoomsProvider).valueOrNull ?? const [];
+    final activeChallenges =
+        ref.watch(activeChallengesProvider).valueOrNull ?? const [];
 
     return Scaffold(
       floatingActionButton: FloatingActionButton(
@@ -69,6 +75,10 @@ class HomeScreen extends ConsumerWidget {
             ref.invalidate(homeStatsProvider);
             ref.invalidate(materialsProvider);
             ref.invalidate(activeRoomsProvider);
+            ref.invalidate(activeChallengesProvider);
+            // The bell lives on this screen, so a pull here is the user's way
+            // to recover its count if the realtime channel missed an event.
+            ref.invalidate(unreadMessageCountProvider);
             ref.invalidate(currentAvatarUrlProvider);
             HomeWidgetBridge.syncNow();
             try {
@@ -76,6 +86,7 @@ class HomeScreen extends ConsumerWidget {
                 ref.read(homeStatsProvider.future),
                 ref.read(materialsProvider.future),
                 ref.read(activeRoomsProvider.future),
+                ref.read(activeChallengesProvider.future),
               ]);
             } catch (_) {}
           },
@@ -190,11 +201,13 @@ class HomeScreen extends ConsumerWidget {
                       ),
                 ),
               ),
-              if (activeRooms.isNotEmpty) ...[
+              // Rooms and 1-on-1 challenges share one section: both are things
+              // already in flight that the user can only reach again from here.
+              if (activeRooms.isNotEmpty || activeChallenges.isNotEmpty) ...[
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: _SectionHeading('Live rooms'),
+                    child: _SectionHeading('Continue where you left off'),
                   ),
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 10)),
@@ -203,6 +216,13 @@ class HomeScreen extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                       children: [
+                        // Challenges first: a live match is on a timer that is
+                        // already running, so it is the more urgent of the two.
+                        for (final challenge in activeChallenges)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ActiveChallengeCard(challenge: challenge),
+                          ),
                         for (final room in activeRooms)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
@@ -377,7 +397,7 @@ class _NotificationBell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(socialInboxBadgeCountProvider);
+    final count = ref.watch(notificationBadgeCountProvider);
 
     final button = IconButton(
       icon: const Icon(
@@ -385,10 +405,11 @@ class _NotificationBell extends ConsumerWidget {
         color: AppColors.textPrimary,
       ),
       tooltip: 'Notifications',
-      // Straight to the tab, with no global state written first: the previous
-      // version set a provider on the line before this one, so anything that
-      // threw there took the navigation down with it silently.
-      onPressed: () => context.go(SocialTabs.route(SocialTabs.inbox)),
+      // The feed itself, not a shortcut to one of the places things land. No
+      // global state is written on the way: an earlier version set a provider
+      // on the line before this one, so anything that threw there took the
+      // navigation down with it silently.
+      onPressed: () => context.push(AppRoutes.notifications),
     );
 
     if (count == 0) return button;
@@ -561,6 +582,12 @@ class _MomentumStrip extends ConsumerWidget {
     // a number, with nothing to tap.
     final showFreeze = freeze != null && !freeze.isLocked;
 
+    // A recoverable broken streak outranks the freeze: a shield means nothing
+    // to someone staring at a zero. Free users see the offer too — that is the
+    // one moment the upgrade actually means something to them.
+    final restore = ref.watch(restoreStateProvider).valueOrNull;
+    final showRestore = restore != null && restore.hasOffer;
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -592,15 +619,21 @@ class _MomentumStrip extends ConsumerWidget {
                 color: AppColors.streakFire,
                 value: '${stats.streak}',
                 label: 'Day streak',
-                badge: showFreeze ? _FreezeChip(freeze: freeze) : null,
-                onTap: showFreeze
-                    ? () => showFreezeSheet(
-                          context: context,
-                          ref: ref,
-                          streak: stats.streak,
-                          studiedToday: stats.studiedToday,
-                        )
-                    : null,
+                badge: showRestore
+                    ? _RestoreChip(restore: restore)
+                    : showFreeze
+                        ? _FreezeChip(freeze: freeze)
+                        : null,
+                onTap: showRestore
+                    ? () => _openRestore(context, ref, stats)
+                    : showFreeze
+                        ? () => showFreezeSheet(
+                              context: context,
+                              ref: ref,
+                              streak: stats.streak,
+                              studiedToday: stats.studiedToday,
+                            )
+                        : null,
               ),
             ),
             const VerticalDivider(
@@ -617,6 +650,32 @@ class _MomentumStrip extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Opens the restore sheet and honours the exit it hands back: the sheet can
+/// send the user to the cheaper freeze, or straight into a session when the
+/// restored streak still needs today's study to survive the night.
+Future<void> _openRestore(
+  BuildContext context,
+  WidgetRef ref,
+  HomeStats stats,
+) async {
+  final exit = await showRestoreSheet(context: context, ref: ref);
+  if (!context.mounted) return;
+
+  switch (exit) {
+    case RestoreSheetExit.useFreeze:
+      await showFreezeSheet(
+        context: context,
+        ref: ref,
+        streak: stats.streak,
+        studiedToday: stats.studiedToday,
+      );
+    case RestoreSheetExit.studyNow:
+      context.go(AppRoutes.practice);
+    case null:
+      break;
   }
 }
 
@@ -728,6 +787,42 @@ class _FreezeChip extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(fontSize: 10, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sits where the freeze chip normally sits, because it answers the same
+/// question — "what can I do about this streak?" — with a different answer.
+class _RestoreChip extends StatelessWidget {
+  final RestoreState restore;
+
+  const _RestoreChip({required this.restore});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.streakFire.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.restore_rounded,
+              size: 11, color: AppColors.streakFire),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              'Restore ${restore.lostStreak}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption
+                  .copyWith(fontSize: 10, color: AppColors.streakFire),
             ),
           ),
         ],

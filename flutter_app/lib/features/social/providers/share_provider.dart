@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../challenge/providers/challenge_provider.dart';
+import '../../messages/providers/messages_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
 import '../../auth/providers/auth_provider.dart'; // currentUserProvider used by FutureProviders
 import 'social_provider.dart';
@@ -103,9 +104,25 @@ final socialInboxBadgeCountProvider = Provider<int>((ref) {
       (ref.watch(unreadShareCountProvider).valueOrNull ?? 0) +
       (ref.watch(unreadChallengeInviteCountProvider).valueOrNull ?? 0) +
       (ref.watch(unreadRoomInviteCountProvider).valueOrNull ?? 0) +
-      // Rooms the user can still jump back into — surfaces a left-behind room
-      // on the Social tab so it isn't silently lost.
-      (ref.watch(activeRoomsProvider).valueOrNull?.length ?? 0);
+      // Rooms and 1-on-1 challenges the user can still jump back into —
+      // surfaces a left-behind one on the Social tab so it isn't silently lost.
+      // activeChallenges excludes invites received, so nothing is counted twice
+      // against unreadChallengeInviteCountProvider above.
+      (ref.watch(activeRoomsProvider).valueOrNull?.length ?? 0) +
+      (ref.watch(activeChallengesProvider).valueOrNull?.length ?? 0);
+});
+
+/// Everything waiting for the user anywhere under Social — the inbox count
+/// plus unread DMs, which sit on their own screen behind the Social tab rather
+/// than in the inbox list.
+///
+/// Drives the home bell and the Social nav tab, both of which stand for the
+/// whole section. The Inbox *tab* keeps [socialInboxBadgeCountProvider], since
+/// badging it for a message that isn't in the inbox would send the user to a
+/// list with nothing new in it.
+final socialBadgeCountProvider = Provider<int>((ref) {
+  return ref.watch(socialInboxBadgeCountProvider) +
+      (ref.watch(unreadMessageCountProvider).valueOrNull ?? 0);
 });
 
 // ── Mutual followers (eligible recipients) ────────────────────────────────────

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../models/challenge_models.dart';
@@ -52,7 +53,7 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Leave match?'),
         content: const Text(
-          'Your remaining questions will be unanswered and your opponent will keep their score. You can\'t rejoin once you leave.',
+          'The clock keeps running, so any question that passes while you\'re away is scored as unanswered. You can rejoin from Home or your Social inbox before time is up.',
         ),
         actions: [
           TextButton(
@@ -69,7 +70,7 @@ class _ChallengeLiveScreenState extends ConsumerState<ChallengeLiveScreen> {
         ],
       ),
     );
-    if (confirmed == true && mounted) context.pop();
+    if (confirmed == true && mounted) context.popOr(AppRoutes.social);
   }
 
   Future<void> _onTick() async {

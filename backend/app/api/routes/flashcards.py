@@ -4,6 +4,7 @@ POST /api/v1/flashcards/review
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,8 +14,35 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.spaced_repetition import compute_sm2
+from app.services.sync_mutations import claim_mutation
 
 router = APIRouter()
+
+# How far back a client may date a review. Offline work is replayed with the
+# timestamp of the moment the user actually answered, so the schedule counts
+# from there rather than from whenever the queue happened to drain. The bound
+# exists because that timestamp comes from the device clock: without it, a phone
+# set to 2035 would push a card years out of rotation, and one set to 1999 would
+# make every card permanently overdue.
+MAX_REVIEW_BACKDATE = timedelta(days=30)
+
+
+def resolve_reviewed_at(raw: Optional[datetime]) -> datetime:
+    """Clamp a client-supplied review time into a range we will honour.
+
+    Anything in the future is treated as now — a clock ahead of ours is never a
+    reason to delay a card. Anything older than [MAX_REVIEW_BACKDATE] is pulled
+    forward to that floor, which still credits a long-offline session roughly
+    where it belongs without letting a wrong clock rewrite the schedule.
+    """
+    now = datetime.now(timezone.utc)
+    if raw is None:
+        return now
+    if raw.tzinfo is None:
+        raw = raw.replace(tzinfo=timezone.utc)
+    if raw > now:
+        return now
+    return max(raw, now - MAX_REVIEW_BACKDATE)
 
 
 class FlashcardReviewRequest(BaseModel):
@@ -26,6 +54,13 @@ class FlashcardReviewRequest(BaseModel):
     # days, not UTC ones; update_streak() falls back to CURRENT_DATE and
     # clamps anything more than a day off the server date.
     local_date: Optional[str] = None
+    # When the user actually answered. Sent by the offline queue so a review
+    # taken on a plane is scheduled from then, not from when it synced.
+    # Clamped by resolve_reviewed_at() — the device clock is not trusted.
+    reviewed_at: Optional[datetime] = None
+    # Idempotency key for that same queue: replaying a mutation the server
+    # already applied must not award the XP or the streak day twice.
+    client_mutation_id: Optional[str] = None
 
 
 class FlashcardReviewResponse(BaseModel):
@@ -61,17 +96,36 @@ async def review_flashcard(
         ).execute()
 
     current_state_resp = await sb.table("card_reviews").select(
-        "interval_days, ease_factor, repetitions"
+        "interval_days, ease_factor, repetitions, reviewed_at, next_review_at"
     ).eq("user_id", current_user.id).eq("study_set_id", req.study_set_id).eq(
         "card_id", canonical_card_id
     ).maybe_single().execute()
 
     current_state = _response_data(current_state_resp) or {}
+
+    # Claim the mutation before anything is written. A replay that loses this
+    # race has already been applied, so hand back the state it produced rather
+    # than scheduling the card a second time.
+    first_time = await claim_mutation(
+        sb,
+        user_id=current_user.id,
+        client_mutation_id=req.client_mutation_id,
+        kind="flashcard_review",
+    )
+    if not first_time and current_state:
+        return _response_from_state(
+            card_id=canonical_card_id,
+            card_index=card_index,
+            rating=req.rating,
+            state=current_state,
+        )
+
     next_state = compute_sm2(
         rating=req.rating,
         prev_repetitions=int(current_state.get("repetitions") or 0),
         prev_ease_factor=float(current_state.get("ease_factor") or 2.5),
         prev_interval_days=int(current_state.get("interval_days") or 0),
+        now=resolve_reviewed_at(req.reviewed_at),
     )
 
     state_payload = {
@@ -112,6 +166,26 @@ async def review_flashcard(
         repetitions=next_state.repetitions,
         reviewed_at=next_state.reviewed_at.isoformat(),
         next_review_at=next_state.next_review_at.isoformat(),
+    )
+
+
+def _response_from_state(
+    *,
+    card_id: str,
+    card_index: int,
+    rating: str,
+    state: dict[str, Any],
+) -> FlashcardReviewResponse:
+    """Rebuild the response for a review that was already applied."""
+    return FlashcardReviewResponse(
+        card_id=card_id,
+        card_index=card_index,
+        rating=rating,
+        interval_days=int(state.get("interval_days") or 0),
+        ease_factor=float(state.get("ease_factor") or 2.5),
+        repetitions=int(state.get("repetitions") or 0),
+        reviewed_at=str(state.get("reviewed_at") or ""),
+        next_review_at=str(state.get("next_review_at") or ""),
     )
 
 

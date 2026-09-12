@@ -4,9 +4,9 @@ class AppConstants {
   static const String appName = 'ExamSaver';
   static const String appTagline = 'Study smarter, not harder.';
 
-  /// Shown in Settings and attached to every feedback submission so a bug
-  /// report says which build it came from. Bump on release.
-  static const String appVersion = '1.0.0';
+  // The app version is deliberately NOT a constant here. It sat at '1.0.0'
+  // through three releases, so every bug report arrived stamped with the wrong
+  // build. Read it from the binary instead: AppUpdateService.displayVersion.
 
   // Supabase — replace with your actual project URL and anon key
   // Format: https://your-project-ref.supabase.co

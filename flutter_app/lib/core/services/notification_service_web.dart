@@ -300,6 +300,8 @@ class NotificationService {
 
   static Future<void> onFreezeActivated() async {}
 
+  static Future<void> onStreakRestored(int restoredStreak) async {}
+
   static Future<void> onQuizComplete({
     required double pct,
     String? materialTitle,

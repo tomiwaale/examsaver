@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap");
 
 /* ============================================================
    ExamSaver landing page — scoped under .lp
@@ -34,6 +34,14 @@
   --shadow-mint: 0 16px 40px rgba(31,214,176,.30);
   --maxw: 1200px;
   --ease: cubic-bezier(.22,.61,.36,1);
+
+  /* The app ships SF Pro Text/Display (flutter_app/assets/fonts). On Apple
+     devices -apple-system resolves to the same face — and auto-switches
+     Text/Display by optical size — so the landing page matches the app for
+     free. Everywhere else Inter stands in; it is the closest widely
+     available SF-alike and is already the admin UI font. */
+  --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 .lp * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -41,7 +49,7 @@
 html { scroll-behavior: smooth; }
 
 .lp {
-  font-family: "Hanken Grotesk", system-ui, sans-serif;
+  font-family: var(--font-text);
   color: var(--t-body);
   background: var(--cream);
   line-height: 1.55;
@@ -51,7 +59,7 @@ html { scroll-behavior: smooth; }
 }
 
 .lp h1, .lp h2, .lp h3, .lp h4 {
-  font-family: "Bricolage Grotesque", "Hanken Grotesk", sans-serif;
+  font-family: var(--font-display);
   color: var(--t-strong);
   line-height: 1.02;
   font-weight: 800;
@@ -100,7 +108,7 @@ html { scroll-behavior: smooth; }
 .lp .store-badge:hover { transform: translateY(-3px); border-color: var(--mint); box-shadow: 0 18px 40px rgba(0,0,0,.28); }
 .lp .store-badge svg { width: 26px; height: 26px; flex: none; }
 .lp .store-badge .sb-small { font-size: 11px; color: var(--t-on-dark-soft); letter-spacing: .04em; line-height: 1; }
-.lp .store-badge .sb-big { font-size: 17px; font-weight: 700; color: #fff; line-height: 1.2; font-family: "Bricolage Grotesque", sans-serif; }
+.lp .store-badge .sb-big { font-size: 17px; font-weight: 700; color: #fff; line-height: 1.2; font-family: var(--font-display); }
 .lp .store-badge-img { display: inline-flex; transition: transform .35s var(--ease), opacity .25s; }
 .lp .store-badge-img:hover { transform: translateY(-3px); opacity: .88; }
 .lp .store-badge-img img { width: 160px; height: 52px; object-fit: contain; display: block; }
@@ -120,7 +128,7 @@ html { scroll-behavior: smooth; }
   border-bottom-color: var(--line);
   box-shadow: 0 4px 24px rgba(16,14,46,.05);
 }
-.lp .brand { display: flex; align-items: center; gap: 11px; font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; font-size: 21px; letter-spacing: -.02em; }
+.lp .brand { display: flex; align-items: center; gap: 11px; font-family: var(--font-display); font-weight: 800; font-size: 21px; letter-spacing: -.02em; }
 .lp .brand .logo {
   width: 38px; height: 38px; border-radius: 11px; display: block; flex: none;
   box-shadow: 0 6px 18px rgba(31,214,176,.4);
@@ -204,7 +212,7 @@ html { scroll-behavior: smooth; }
   position: relative; display: flex; flex-direction: column;
 }
 .lp .ps-top { background: var(--indigo-800); color: #fff; padding: 40px 18px 16px; }
-.lp .ps-top .ps-title { font-family: "Bricolage Grotesque",sans-serif; font-weight: 800; font-size: 16px; }
+.lp .ps-top .ps-title { font-family: var(--font-display); font-weight: 800; font-size: 16px; }
 .lp .ps-top .ps-meta { font-size: 11px; color: var(--t-on-dark-soft); margin-top: 2px; }
 .lp .ps-body { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 11px; }
 
@@ -218,7 +226,7 @@ html { scroll-behavior: smooth; }
 }
 .lp .mini-front { background: #fff; }
 .lp .mini-front .q-tag { font-size: 9px; font-weight: 800; letter-spacing: .12em; color: var(--mint-deep); text-transform: uppercase; }
-.lp .mini-front .q-text { font-family: "Bricolage Grotesque",sans-serif; font-weight: 700; font-size: 15px; color: var(--t-strong); margin-top: 7px; line-height: 1.2; }
+.lp .mini-front .q-text { font-family: var(--font-display); font-weight: 700; font-size: 15px; color: var(--t-strong); margin-top: 7px; line-height: 1.2; }
 .lp .mini-back { background: linear-gradient(150deg, var(--indigo-700), var(--indigo-900)); transform: rotateY(180deg); color: #fff; }
 .lp .mini-back .q-tag { color: var(--mint-bright); }
 .lp .mini-back .q-text { color: #fff; font-size: 13px; font-weight: 600; }
@@ -257,7 +265,7 @@ html { scroll-behavior: smooth; }
 .lp .stats { background: var(--cream); padding: 64px 0; }
 .lp .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
 .lp .stat { text-align: center; padding: 8px; }
-.lp .stat .num { font-family: "Bricolage Grotesque",sans-serif; font-weight: 800; font-size: clamp(38px, 4vw, 54px); color: var(--indigo-700); letter-spacing: -.03em; line-height: 1; }
+.lp .stat .num { font-family: var(--font-display); font-weight: 800; font-size: clamp(38px, 4vw, 54px); color: var(--indigo-700); letter-spacing: -.03em; line-height: 1; }
 .lp .stat .num .suffix { color: var(--mint-deep); }
 .lp .stat .label { margin-top: 10px; font-size: 15px; color: var(--t-muted); font-weight: 600; }
 .lp .stat + .stat { border-left: 1px solid var(--line); }
@@ -299,7 +307,7 @@ html { scroll-behavior: smooth; }
 .lp .fc-back { background: linear-gradient(155deg, var(--indigo-700), var(--indigo-950)); transform: rotateY(180deg); color: #fff; }
 .lp .fc-tag { font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--mint-deep); }
 .lp .fc-back .fc-tag { color: var(--mint-bright); }
-.lp .fc-q { font-family: "Bricolage Grotesque",sans-serif; font-weight: 700; font-size: 26px; color: var(--t-strong); margin-top: 16px; line-height: 1.15; }
+.lp .fc-q { font-family: var(--font-display); font-weight: 700; font-size: 26px; color: var(--t-strong); margin-top: 16px; line-height: 1.15; }
 .lp .fc-back .fc-q { color: #fff; font-size: 20px; font-weight: 600; line-height: 1.4; }
 .lp .fc-hint { margin-top: auto; font-size: 13px; color: var(--t-muted); display: flex; align-items: center; gap: 7px; }
 .lp .fc-back .fc-hint { color: var(--t-on-dark-soft); }
@@ -311,7 +319,7 @@ html { scroll-behavior: smooth; }
 .lp .fc-count { font-weight: 700; color: var(--t-muted); font-size: 14px; min-width: 56px; text-align: center; }
 
 .lp .mcq-demo { width: 100%; max-width: 460px; margin: 0 auto; }
-.lp .mcq-q { font-family: "Bricolage Grotesque",sans-serif; font-weight: 700; font-size: 22px; color: var(--t-strong); margin-bottom: 22px; line-height: 1.2; }
+.lp .mcq-q { font-family: var(--font-display); font-weight: 700; font-size: 22px; color: var(--t-strong); margin-bottom: 22px; line-height: 1.2; }
 .lp .mcq-opts { display: flex; flex-direction: column; gap: 12px; }
 .lp .mcq-opt {
   display: flex; align-items: center; gap: 14px; text-align: left; width: 100%;
@@ -380,7 +388,7 @@ html { scroll-behavior: smooth; }
 .lp .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; position: relative; z-index: 2; }
 .lp .steps::before { content: ""; position: absolute; top: 33px; left: 16%; right: 16%; height: 2px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 8px, transparent 8px 16px); z-index: 0; }
 .lp .step { text-align: center; position: relative; }
-.lp .step-num { width: 66px; height: 66px; border-radius: 50%; margin: 0 auto 22px; display: grid; place-items: center; font-family: "Bricolage Grotesque",sans-serif; font-weight: 800; font-size: 26px; color: var(--ink); background: linear-gradient(150deg, var(--mint-bright), var(--mint)); box-shadow: 0 12px 30px rgba(31,214,176,.4); position: relative; z-index: 2; }
+.lp .step-num { width: 66px; height: 66px; border-radius: 50%; margin: 0 auto 22px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 800; font-size: 26px; color: var(--ink); background: linear-gradient(150deg, var(--mint-bright), var(--mint)); box-shadow: 0 12px 30px rgba(31,214,176,.4); position: relative; z-index: 2; }
 .lp .step h3 { color: #fff; font-size: 22px; margin-bottom: 12px; }
 .lp .step p { color: var(--t-on-dark-soft); font-size: 15.5px; max-width: 280px; margin: 0 auto; }
 
@@ -405,7 +413,7 @@ html { scroll-behavior: smooth; }
 .lp .case-doc .cd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .lp .case-doc .cd-ico { width: 38px; height: 38px; border-radius: 10px; background: var(--indigo-800); color: var(--mint-bright); display: grid; place-items: center; }
 .lp .case-doc .cd-ico svg { width: 19px; height: 19px; }
-.lp .case-doc .cd-title { font-family: "Bricolage Grotesque",sans-serif; font-weight: 700; color: var(--t-strong); font-size: 15px; }
+.lp .case-doc .cd-title { font-family: var(--font-display); font-weight: 700; color: var(--t-strong); font-size: 15px; }
 .lp .case-doc .cd-sub { font-size: 12px; color: var(--t-muted); }
 .lp .cd-line { height: 10px; border-radius: 5px; background: var(--cream-2); margin-top: 9px; }
 .lp .cd-line.w80 { width: 80%; } .lp .cd-line.w60 { width: 60%; } .lp .cd-line.w95 { width: 95%; }
@@ -422,7 +430,7 @@ html { scroll-behavior: smooth; }
 .lp .testi-card .t-stars svg { width: 17px; height: 17px; }
 .lp .testi-card blockquote { font-size: 16.5px; color: var(--t-strong); line-height: 1.55; font-weight: 500; flex: 1; }
 .lp .testi-card .t-who { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
-.lp .t-avatar { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, var(--indigo-500), var(--mint-deep)); display: grid; place-items: center; color: #fff; font-weight: 800; font-family: "Bricolage Grotesque",sans-serif; }
+.lp .t-avatar { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, var(--indigo-500), var(--mint-deep)); display: grid; place-items: center; color: #fff; font-weight: 800; font-family: var(--font-display); }
 .lp .t-name { font-weight: 700; color: var(--t-strong); font-size: 15px; }
 .lp .t-role { font-size: 13px; color: var(--t-muted); }
 
@@ -432,7 +440,7 @@ html { scroll-behavior: smooth; }
 .lp .faq { background: var(--paper); }
 .lp .faq-list { max-width: 760px; margin: 0 auto; }
 .lp .faq-item { border-bottom: 1px solid var(--line); }
-.lp .faq-q { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 26px 4px; text-align: left; font-family: "Bricolage Grotesque",sans-serif; font-weight: 700; font-size: 20px; color: var(--t-strong); transition: color .2s; }
+.lp .faq-q { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 26px 4px; text-align: left; font-family: var(--font-display); font-weight: 700; font-size: 20px; color: var(--t-strong); transition: color .2s; }
 .lp .faq-q:hover { color: var(--indigo-700); }
 .lp .faq-icon { width: 32px; height: 32px; border-radius: 50%; background: var(--cream); display: grid; place-items: center; flex: none; transition: all .35s var(--ease); color: var(--indigo-700); }
 .lp .faq-icon svg { width: 18px; height: 18px; transition: transform .35s var(--ease); }

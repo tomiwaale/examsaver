@@ -68,6 +68,7 @@ class _ChallengeSetupScreenState extends ConsumerState<ChallengeSetupScreen> {
                 materialTitle: _useMaterial ? widget.materialTitle : null,
               );
       if (mounted) {
+        ref.invalidate(activeChallengesProvider);
         context.push('/challenge/pending/$sessionId');
       }
     } catch (e) {

@@ -9,6 +9,7 @@ import '../../core/router/app_router.dart';
 import '../../features/social/providers/share_provider.dart';
 import '../../features/widget/utils/widget_prompt_guard.dart';
 import '../../core/theme/app_text_styles.dart';
+import 'offline_banner.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -62,7 +63,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   Widget build(BuildContext context) {
     final idx = _selectedIndex(context);
-    final socialBadgeCount = ref.watch(socialInboxBadgeCountProvider);
+    final socialBadgeCount = ref.watch(socialBadgeCountProvider);
 
     return PopScope(
       canPop: false,
@@ -73,7 +74,17 @@ class _MainShellState extends ConsumerState<MainShell> {
         // unless a SelectionArea claims it. This sits inside the Navigator on
         // purpose — SelectableRegion needs an Overlay ancestor for its handles
         // and copy toolbar, which MaterialApp.builder cannot provide.
-        body: kIsWeb ? SelectionArea(child: widget.child) : widget.child,
+        // The offline strip sits under the content and above the tab bar: low
+        // enough not to displace any screen's own header, high enough to be
+        // read without hunting for it.
+        body: Column(
+          children: [
+            Expanded(
+              child: kIsWeb ? SelectionArea(child: widget.child) : widget.child,
+            ),
+            const OfflineBanner(),
+          ],
+        ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,

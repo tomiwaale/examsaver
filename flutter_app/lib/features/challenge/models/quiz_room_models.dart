@@ -1,3 +1,5 @@
+import '../../../core/utils/explanation_text.dart';
+
 class QuizRoom {
   final String id;
   final String hostId;
@@ -147,7 +149,10 @@ class QuizRoomQuestion {
         question: j['question'] as String,
         options: List<String>.from(j['options'] as List),
         correctIndex: j['correct_index'] as int,
-        explanation: j['explanation'] as String?,
+        explanation: reconcileExplanation(
+          j['explanation'] as String?,
+          j['correct_index'] as int,
+        ),
         reference: j['reference'] as String?,
       );
 }

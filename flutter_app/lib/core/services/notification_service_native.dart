@@ -477,6 +477,16 @@ class NotificationService {
     await cancelStreakAtRisk();
   }
 
+  // ── Called after restore_streak() brings a broken streak back ─────────────
+  //
+  // The restored chain is not safe yet — it still needs today's session to
+  // survive the night — so the "at risk" warning deliberately stays armed.
+
+  static Future<void> onStreakRestored(int restoredStreak) async {
+    await HapticService.streakMilestone();
+    unawaited(HomeWidgetBridge.syncNow(streak: restoredStreak));
+  }
+
   // ── Called when a quiz / flashcard / fill-blank session completes ──────────
 
   static Future<void> onQuizComplete({
