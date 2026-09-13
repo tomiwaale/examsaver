@@ -22,7 +22,12 @@ class CampaignCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(campaignStatusProvider).value;
+    // valueOrNull, not value: AsyncValue.value rethrows when the provider is
+    // in an error state, and this one reaches homeStatsProvider ->
+    // materialsProvider, which legitimately fails offline with an empty
+    // cache. That turned a missing campaign answer into a red crash box on
+    // Home, which is the opposite of the guarantee below.
+    final status = ref.watch(campaignStatusProvider).valueOrNull;
 
     // Nothing while it loads, and nothing outside the campaign. This card is
     // additive; it must never reserve space for an answer it does not have.
@@ -105,9 +110,7 @@ class _CampaignCopy {
 
   static _CampaignCopy of(CampaignStatus s) {
     final prizes = s.prizes;
-    final week = s.weekNumber == null
-        ? 'this week'
-        : 'week ${s.weekNumber}';
+    final week = s.weekNumber == null ? 'this week' : 'week ${s.weekNumber}';
 
     switch (s.blockedReason) {
       case CampaignBlock.banned:
@@ -122,9 +125,8 @@ class _CampaignCopy {
 
       case CampaignBlock.cooldown:
         final until = s.cooldownUntil;
-        final when = until == null
-            ? 'in a couple of weeks'
-            : 'on ${_shortDate(until)}';
+        final when =
+            until == null ? 'in a couple of weeks' : 'on ${_shortDate(until)}';
         return _CampaignCopy(
           title: s.lastWonAmount == null
               ? 'You won recently'
@@ -176,8 +178,18 @@ class _CampaignCopy {
   }
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   static String _shortDate(DateTime d) => '${d.day} ${_months[d.month - 1]}';

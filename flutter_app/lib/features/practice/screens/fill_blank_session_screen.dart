@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/offline/connectivity.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -27,12 +28,11 @@ class FillBlankSessionScreen extends ConsumerWidget {
     final sessionAsync = ref.watch(fillBlankProvider(params));
 
     return sessionAsync.when(
-      loading: () =>
-          SessionLoadingScaffold(
-            message: 'Generating questions…',
-            stages: kQuestionLoadingStages,
-            subtitle: params.materialTitle,
-          ),
+      loading: () => SessionLoadingScaffold(
+        message: 'Generating questions…',
+        stages: kQuestionLoadingStages,
+        subtitle: params.materialTitle,
+      ),
       error: (e, _) {
         if (e is UpgradeRequiredException) {
           return _FillBlankUpgradeScaffold(error: e);
@@ -164,9 +164,8 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
     setState(() {
       // A draft for a different question list (e.g. quiz regenerated) is
       // unusable — discard rather than resuming into the wrong questions.
-      _pendingDraft = draft != null && draft.totalQuestions == _items.length
-          ? draft
-          : null;
+      _pendingDraft =
+          draft != null && draft.totalQuestions == _items.length ? draft : null;
       _draftChecked = true;
     });
   }
@@ -321,23 +320,32 @@ class _FillBlankSessionState extends ConsumerState<_FillBlankSession> {
       // 3. The streak celebration needs the server's new number, so offline it
       //    is simply skipped. The streak itself is still credited when the
       //    queue drains; only the confetti waits.
-      try {
-        final row = await Supabase.instance.client
-            .from('profiles')
-            .select('streak')
-            .eq('id', userId)
-            .single();
-        final streakNow = (row['streak'] as int?) ?? 0;
-        await NotificationService.onStreakUpdated(
-          oldStreak: _streakBefore,
-          newStreak: streakNow,
-        );
-        if (mounted) {
-          await checkStreakBadges(streakNow, context: context, ref: ref);
+      //
+      //    The connectivity check is what makes that true. Without it this
+      //    was still attempted offline and merely caught, leaving an
+      //    unbounded await between the last answer and the results screen.
+      if (ConnectivityService.isOnline.value) {
+        try {
+          final row = await Supabase.instance.client
+              .from('profiles')
+              .select('streak')
+              .eq('id', userId)
+              .single()
+              .timeout(const Duration(seconds: 8));
+          final streakNow = (row['streak'] as int?) ?? 0;
+          await NotificationService.onStreakUpdated(
+            oldStreak: _streakBefore,
+            newStreak: streakNow,
+          );
+          if (mounted) {
+            await checkStreakBadges(streakNow, context: context, ref: ref);
+          }
+          if (mounted) {
+            await checkCardsMasteredBadge(context: context, ref: ref);
+          }
+        } catch (e) {
+          debugPrint('[fill-blank] streak celebration skipped: $e');
         }
-        if (mounted) await checkCardsMasteredBadge(context: context, ref: ref);
-      } catch (e) {
-        debugPrint('[fill-blank] streak celebration skipped: $e');
       }
     }
 

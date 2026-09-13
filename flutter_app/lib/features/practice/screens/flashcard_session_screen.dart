@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/offline/connectivity.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -390,25 +391,36 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
           _flipCtrl.reset();
         });
       } else {
-        // Session complete — check if streak incremented and fire haptic/notification
-        try {
-          final userId = Supabase.instance.client.auth.currentUser?.id;
-          if (userId != null) {
-            final row = await Supabase.instance.client
-                .from('profiles')
-                .select('streak')
-                .eq('id', userId)
-                .single();
-            final streakNow = (row['streak'] as int?) ?? 0;
-            await NotificationService.onStreakUpdated(
-              oldStreak: _streakBefore,
-              newStreak: streakNow,
-            );
-            if (mounted) {
-              await checkStreakBadges(streakNow, context: context, ref: ref);
+        // Session complete — check if streak incremented and fire haptic/notification.
+        //
+        // Skipped outright when offline rather than attempted and caught. The
+        // ratings are already durable in the outbox by this point, so this read
+        // buys nothing but a celebration — and an unbounded await here is what
+        // stranded the last card on "Saving review…" with the rating buttons
+        // inert, because _rate() short-circuits while _submittingRating is set.
+        // The timeout guards the online path against the same hang on a
+        // connection that is dying rather than already gone.
+        if (ConnectivityService.isOnline.value) {
+          try {
+            final userId = Supabase.instance.client.auth.currentUser?.id;
+            if (userId != null) {
+              final row = await Supabase.instance.client
+                  .from('profiles')
+                  .select('streak')
+                  .eq('id', userId)
+                  .single()
+                  .timeout(const Duration(seconds: 8));
+              final streakNow = (row['streak'] as int?) ?? 0;
+              await NotificationService.onStreakUpdated(
+                oldStreak: _streakBefore,
+                newStreak: streakNow,
+              );
+              if (mounted) {
+                await checkStreakBadges(streakNow, context: context, ref: ref);
+              }
             }
-          }
-        } catch (_) {}
+          } catch (_) {}
+        }
 
         if (!mounted) return;
         Navigator.of(context).pushReplacement(
@@ -428,7 +440,6 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _submittingRating = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(friendlyError(e,
@@ -436,6 +447,13 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } finally {
+      // Every exit from here has to give the buttons back. It used to be reset
+      // on just two of the paths, so anything that returned or hung in between
+      // left the card permanently showing "Saving review…".
+      if (mounted && _submittingRating) {
+        setState(() => _submittingRating = false);
+      }
     }
   }
 
