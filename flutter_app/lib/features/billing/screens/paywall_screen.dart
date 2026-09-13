@@ -169,6 +169,23 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
   StreamSubscription<PurchaseResult>? _iapSub;
 
+  /// Whether the weekly cycle can actually be bought on this platform.
+  ///
+  /// Checked against loaded products rather than against the platform: on
+  /// Android the weekly base plans have to exist in Play Console before
+  /// `subscribe()` can find a product, and until they do, showing the tab
+  /// dead-ends the user on a developer-facing "not found in Play Store"
+  /// string. Driving the tab off product availability means it appears by
+  /// itself once the base plans go live — a store rollout and an app rollout
+  /// are weeks apart, and this closes that gap.
+  ///
+  /// Web and iOS go through Flutterwave, where weekly is already live.
+  bool get _weeklyAvailable {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    final products = ref.read(iapServiceProvider).products;
+    return kIapWeeklyProductIds.every(products.containsKey);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -185,7 +202,17 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
 
     if (!kIsWeb && Platform.isAndroid) {
       // Pre-load Play Store products so the purchase sheet opens immediately.
-      ref.read(iapInitProvider.future);
+      // Products arrive after the first frame, so the weekly tab is hidden
+      // until they do — and the cycle is re-checked once they land, in case
+      // weekly was selected before we knew whether it could be bought.
+      ref.read(iapInitProvider.future).whenComplete(() {
+        if (!mounted) return;
+        if (_billingCycle == 'weekly' && !_weeklyAvailable) {
+          setState(() => _billingCycle = 'monthly');
+        } else {
+          setState(() {}); // Reveal the weekly tab if the products loaded.
+        }
+      });
 
       _iapSub = ref
           .read(iapServiceProvider)
@@ -265,6 +292,7 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
               // ── Billing cycle toggle ────────────────────────────────────
               _BillingCycleToggle(
                 selected: _billingCycle,
+                showWeekly: _weeklyAvailable,
                 onChanged: (v) => setState(() => _billingCycle = v),
               ),
               const SizedBox(height: 16),
@@ -700,7 +728,15 @@ class _BillingCycleToggle extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onChanged;
 
-  const _BillingCycleToggle({required this.selected, required this.onChanged});
+  /// Whether to offer the weekly tab at all. Hidden rather than disabled: a
+  /// greyed-out tab invites a tap and then explains nothing.
+  final bool showWeekly;
+
+  const _BillingCycleToggle({
+    required this.selected,
+    required this.onChanged,
+    this.showWeekly = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -716,12 +752,13 @@ class _BillingCycleToggle extends StatelessWidget {
           // value — it exists to get a first charge from someone who won't
           // commit to a month. The savings badge stays on yearly so the
           // cheapest-per-day option is still the one being recommended.
-          _Tab(
-            label: 'Weekly',
-            value: 'weekly',
-            selected: selected,
-            onTap: onChanged,
-          ),
+          if (showWeekly)
+            _Tab(
+              label: 'Weekly',
+              value: 'weekly',
+              selected: selected,
+              onTap: onChanged,
+            ),
           _Tab(
               label: 'Monthly',
               value: 'monthly',

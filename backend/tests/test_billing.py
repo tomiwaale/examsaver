@@ -221,6 +221,144 @@ class BillingCycleTests(unittest.TestCase):
                 self.assertGreater(weekly * 4, monthly, f"{plan}/{currency}")
 
 
+class PlayRenewalCycleTests(unittest.TestCase):
+    """
+    A Google Play renewal must carry the billing cycle through to profiles.
+
+    Dropping it leaves a weekly subscriber reading 'monthly', which buys them
+    campaign_grace_days('monthly') = 3 days of grace instead of 1 — long enough
+    to carry a lapsed weekly subscriber into the following week's draw on a
+    single charge. That is the free second entry migration 095 exists to stop.
+    """
+
+    def setUp(self):
+        self.now = datetime(2026, 7, 22, 12, 0, tzinfo=timezone.utc)
+
+    def test_weekly_renewal_writes_weekly_cycle(self):
+        payload = billing._play_renewal_payload(
+            {"plan": "standard", "billing_cycle": "weekly", "expires_at": None},
+            self.now,
+        )
+        self.assertEqual(payload["billing_cycle"], "weekly")
+        self.assertEqual(
+            payload["current_period_end"],
+            (self.now + timedelta(days=7)).isoformat(),
+        )
+
+    def test_monthly_renewal_still_runs_31_days(self):
+        payload = billing._play_renewal_payload(
+            {"plan": "premium", "billing_cycle": "monthly", "expires_at": None},
+            self.now,
+        )
+        self.assertEqual(payload["billing_cycle"], "monthly")
+        self.assertEqual(
+            payload["current_period_end"],
+            (self.now + timedelta(days=31)).isoformat(),
+        )
+
+    def test_googles_expiry_wins_over_the_fallback(self):
+        google_expiry = self.now + timedelta(days=3, hours=4)
+        payload = billing._play_renewal_payload(
+            {
+                "plan": "standard",
+                "billing_cycle": "weekly",
+                "expires_at": google_expiry,
+            },
+            self.now,
+        )
+        self.assertEqual(payload["current_period_end"], google_expiry.isoformat())
+
+    def test_unknown_cycle_falls_back_to_monthly(self):
+        payload = billing._play_renewal_payload(
+            {"plan": "standard", "billing_cycle": "fortnightly", "expires_at": None},
+            self.now,
+        )
+        self.assertEqual(payload["billing_cycle"], "monthly")
+
+    def test_renewal_marks_the_subscription_active_on_play(self):
+        payload = billing._play_renewal_payload(
+            {"plan": "premium", "billing_cycle": "yearly", "expires_at": None},
+            self.now,
+        )
+        self.assertEqual(payload["plan"], "premium")
+        self.assertEqual(payload["plan_status"], "active")
+        self.assertEqual(payload["billing_provider"], "google_play")
+
+
+class SubscriptionIdCaptureTests(unittest.TestCase):
+    """
+    Capturing the Flutterwave subscription ID is opportunistic: the provider
+    does not reliably expose it, so absence is normal and must never raise.
+    """
+
+    def test_reads_a_flat_subscription_id(self):
+        self.assertEqual(
+            billing._extract_subscription_id({"subscription_id": 90210}), "90210"
+        )
+
+    def test_reads_a_nested_subscription_object(self):
+        self.assertEqual(
+            billing._extract_subscription_id({"subscription": {"id": "abc-1"}}),
+            "abc-1",
+        )
+
+    def test_absent_or_malformed_payloads_return_none(self):
+        for payload in (
+            {},
+            {"subscription_id": None},
+            {"subscription_id": ""},
+            {"subscription": {}},
+            {"subscription": "  "},
+            None,
+        ):
+            self.assertIsNone(billing._extract_subscription_id(payload), payload)
+
+
+class CancelSubscriptionTests(unittest.IsolatedAsyncioTestCase):
+    """
+    /cancel has to stop the charge at Flutterwave, not just in our database.
+
+    Once a payment plan ID is configured, Flutterwave owns the recurrence: a
+    local-only flip leaves the card being charged on a subscription the user
+    has already cancelled.
+    """
+
+    async def test_only_active_subscriptions_are_cancelled(self):
+        listed = [
+            {"id": 1, "status": "active"},
+            {"id": 2, "status": "cancelled"},
+            {"id": 3, "status": "ACTIVE"},
+        ]
+        cancelled: list[str] = []
+
+        async def fake_list(**_kwargs):
+            return listed
+
+        async def fake_cancel(sub_id):
+            cancelled.append(str(sub_id))
+            return {}
+
+        with patch.object(flw, "list_subscriptions", fake_list), \
+                patch.object(flw, "cancel_subscription", fake_cancel):
+            result = await flw.cancel_subscriptions_for("a@b.com")
+
+        # Re-cancelling an already-cancelled subscription is a 400 that would
+        # abort the loop before reaching a genuinely live one.
+        self.assertEqual(cancelled, ["1", "3"])
+        self.assertEqual(result, ["1", "3"])
+
+    async def test_malformed_rows_are_skipped(self):
+        async def fake_list(**_kwargs):
+            return ["not-a-dict", {"status": "active"}, {"id": 7, "status": "active"}]
+
+        async def fake_cancel(_sub_id):
+            return {}
+
+        with patch.object(flw, "list_subscriptions", fake_list), \
+                patch.object(flw, "cancel_subscription", fake_cancel):
+            self.assertEqual(await flw.cancel_subscriptions_for("a@b.com"), ["7"])
+
+
 class ReferralBonusPlanTests(unittest.TestCase):
     """
     Referral bonus days (migration 091) layered on top of the paid plan.

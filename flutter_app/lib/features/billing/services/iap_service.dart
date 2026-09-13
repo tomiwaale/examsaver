@@ -11,10 +11,24 @@ import '../../../core/constants/app_constants.dart';
 // Product IDs must match exactly what is configured in Google Play Console.
 // Format: examsaver_{plan}_{cycle}
 const kIapProductIds = <String>{
+  'examsaver_standard_weekly',
   'examsaver_standard_monthly',
   'examsaver_standard_yearly',
+  'examsaver_premium_weekly',
   'examsaver_premium_monthly',
   'examsaver_premium_yearly',
+};
+
+/// The weekly products, which may not exist in Play Console yet.
+///
+/// Querying for an ID Play doesn't know is harmless — it comes back in
+/// `notFoundIDs` and never throws — so these can be listed before the base
+/// plans are created. The paywall checks [IapService.products] for them rather
+/// than checking the platform, which means the Weekly tab switches itself on
+/// the day the base plans go live, with no app release.
+const kIapWeeklyProductIds = <String>{
+  'examsaver_standard_weekly',
+  'examsaver_premium_weekly',
 };
 
 enum PurchaseResultStatus { pending, success, error, canceled }

@@ -278,6 +278,54 @@ async def charge_saved_card(
     return await _request("POST", "/tokenized-charges", json=payload)
 
 
+async def list_subscriptions(
+    *,
+    email: Optional[str] = None,
+    plan_id: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """
+    List subscriptions on this account, optionally narrowed by customer email
+    or payment plan.
+
+    Flutterwave keys subscriptions to the customer email rather than to
+    anything we store, which is why this exists: profiles.flw_subscription_id
+    was never populated for anyone who subscribed before we started writing it,
+    and those users still need a working cancel.
+    """
+    params = {k: v for k, v in (("email", email), ("plan", plan_id)) if v}
+    data = await _request("GET", "/subscriptions", params=params)
+    rows = data.get("data")
+    return rows if isinstance(rows, list) else []
+
+
+async def cancel_subscription(subscription_id: int | str) -> dict[str, Any]:
+    """Cancel one Flutterwave subscription so it stops charging the card."""
+    return await _request("PUT", f"/subscriptions/{subscription_id}/cancel")
+
+
+async def cancel_subscriptions_for(email: str) -> list[str]:
+    """
+    Cancel every active subscription on a customer email. Returns the IDs
+    cancelled, in the order they were cancelled.
+
+    Only rows reading 'active' are touched: Flutterwave returns cancelled
+    subscriptions from the same endpoint, and re-cancelling one is a 400 that
+    would abort the loop before reaching a genuinely live subscription.
+    """
+    cancelled: list[str] = []
+    for sub in await list_subscriptions(email=email):
+        if not isinstance(sub, dict):
+            continue
+        if str(sub.get("status", "")).lower() != "active":
+            continue
+        sub_id = sub.get("id")
+        if sub_id is None:
+            continue
+        await cancel_subscription(sub_id)
+        cancelled.append(str(sub_id))
+    return cancelled
+
+
 def verify_webhook_signature(_payload_bytes: bytes, signature: str) -> bool:
     """
     Verify Flutterwave webhook signature.

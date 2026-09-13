@@ -31,6 +31,7 @@ from app.services.plan_enforcement import (
     fetch_bonus_pro_until,
     is_bonus_active,
     is_period_expired,
+    normalize_cycle,
     period_days_for,
 )
 
@@ -62,6 +63,29 @@ async def _assert_no_active_play_sub(sb, user_id: str) -> None:
             "You have an active Google Play subscription. Manage or cancel it in "
             "the Play Store before subscribing on the web.",
         )
+
+
+def _extract_subscription_id(tx: dict) -> Optional[str]:
+    """
+    Pull a Flutterwave subscription ID out of a transaction or charge payload,
+    if one is there.
+
+    Flutterwave does not reliably expose the subscription on either payload,
+    so absence is the normal case and must never raise — this is an
+    opportunistic capture, not a contract. When it does land, it saves
+    /cancel a round trip through the email lookup, and it self-heals onto
+    profiles for users who subscribed before we started writing the column
+    at all.
+    """
+    if not isinstance(tx, dict):
+        return None
+    for key in ("subscription_id", "subscription"):
+        value = tx.get(key)
+        if isinstance(value, dict):
+            value = value.get("id")
+        if isinstance(value, (str, int)) and str(value).strip():
+            return str(value).strip()
+    return None
 
 
 async def resolve_plan_amount(
@@ -361,6 +385,11 @@ async def verify_payment(
     if trial_end:
         update_payload["trial_ends_at"] = trial_end.isoformat()
 
+    # Capture the subscription FLW will recur against, so /cancel can stop it.
+    subscription_id = _extract_subscription_id(tx)
+    if subscription_id:
+        update_payload["flw_subscription_id"] = subscription_id
+
     await sb.table("profiles").update(update_payload).eq("id", current_user.id).execute()
 
     # Log billing event — detect new subscription, upgrade, or downgrade
@@ -480,6 +509,13 @@ async def _handle_charge_completed(data: dict, sb) -> None:
     renewal_plan = meta.get("plan")
     if renewal_plan in ("standard", "premium"):
         renewal_update["plan"] = renewal_plan
+
+    # A renewal is the one moment the subscription is provably live, so it is
+    # also the best chance to learn its ID for anyone who subscribed before we
+    # started recording it.
+    renewal_subscription_id = _extract_subscription_id(data)
+    if renewal_subscription_id:
+        renewal_update["flw_subscription_id"] = renewal_subscription_id
 
     await sb.table("profiles").update(renewal_update).eq("id", user_id).execute()
 
@@ -681,13 +717,19 @@ async def cancel_subscription(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """
-    Marks subscription as cancelled. Access continues until current_period_end.
-    Actual card charges stop because we won't call charge_saved_card again.
+    Cancels the subscription at Flutterwave, then locally. Access continues
+    until current_period_end.
+
+    Telling Flutterwave is not optional. Once a payment plan ID is configured
+    (FLW_PLAN_*), Flutterwave owns the recurrence and keeps charging the card
+    on its own schedule — charge.completed keeps arriving and
+    _handle_charge_completed happily extends the period of a user who
+    cancelled. A purely local flip would bill people who told us to stop.
     """
     sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
 
     profile_res = await sb.table("profiles") \
-        .select("plan, plan_status") \
+        .select("plan, plan_status, billing_provider, flw_subscription_id, email") \
         .eq("id", current_user.id) \
         .single() \
         .execute()
@@ -696,19 +738,60 @@ async def cancel_subscription(
     if profile.get("plan") == "free":
         raise HTTPException(400, "No active subscription to cancel.")
 
-    await sb.table("profiles").update({
-        "plan_status": "cancelled",
-    }).eq("id", current_user.id).execute()
+    # Play subscriptions are Google's to cancel. Flipping plan_status here
+    # would stop access in our DB while Google kept billing the card.
+    if profile.get("billing_provider") == "google_play":
+        raise HTTPException(
+            400,
+            "This subscription was purchased through Google Play. Cancel it in "
+            "the Play Store — Subscriptions — ExamSaver.",
+        )
+
+    subscription_id = profile.get("flw_subscription_id")
+    email = profile.get("email") or current_user.email
+    provider_cancelled = False
+    provider_error: Optional[str] = None
+    cancelled_ids: list[str] = []
+
+    try:
+        if subscription_id:
+            await flw.cancel_subscription(subscription_id)
+            cancelled_ids = [str(subscription_id)]
+        elif email:
+            # Nothing recorded — ask Flutterwave what is live on this email.
+            cancelled_ids = await flw.cancel_subscriptions_for(email)
+        provider_cancelled = bool(cancelled_ids)
+    except flw.FlutterwaveError as exc:
+        provider_error = str(exc)
+
+    profile_update: dict = {"plan_status": "cancelled"}
+    # Remember what we cancelled, so a support query later has an answer.
+    if not subscription_id and cancelled_ids:
+        profile_update["flw_subscription_id"] = cancelled_ids[0]
+
+    await sb.table("profiles").update(profile_update).eq("id", current_user.id).execute()
 
     await sb.table("billing_events").insert({
         "user_id": current_user.id,
         "event_type": "subscription_cancelled",
         "from_plan": profile.get("plan"),
-        "metadata": {"reason": body.reason},
+        "metadata": {
+            "reason": body.reason,
+            "provider": "flutterwave",
+            "provider_cancelled": provider_cancelled,
+            "flw_subscription_ids": cancelled_ids,
+            # Present only when the provider call failed. This is the flag to
+            # alert on: the user is cancelled here and possibly still billable
+            # there, which needs a human in the Flutterwave dashboard.
+            **({"provider_cancel_error": provider_error} if provider_error else {}),
+        },
     }).execute()
 
     return {
         "success": True,
+        # The local cancellation stands either way. A Flutterwave outage must
+        # not be able to keep someone subscribed against their wishes.
+        "provider_cancelled": provider_cancelled,
         "message": "Subscription cancelled. You'll retain access until your billing period ends.",
     }
 
@@ -799,6 +882,35 @@ _PLAY_NOTIF_RECOVERED = 1   # recovered from account hold — treat like renewal
 _PLAY_NOTIF_REVOKED   = 12  # refunded; revoke access immediately
 _PLAY_NOTIF_EXPIRED   = 13  # subscription period ended without renewal
 
+
+def _play_renewal_payload(result: dict, now: datetime) -> dict:
+    """
+    Build the profiles update for a Play renewal (RTDN type 1 or 2).
+
+    Pure, so the cycle arithmetic is testable without a Supabase client.
+
+    billing_cycle is written, not discarded. A renewal that leaves a weekly
+    subscriber reading 'monthly' hands them campaign_grace_days('monthly') = 3
+    days of grace instead of 1, which is long enough to carry a lapsed weekly
+    subscriber into the following week's draw on one charge — exactly the free
+    second entry migration 095 exists to prevent.
+
+    The expiry fallback follows the same cycle for the same reason: Google
+    normally supplies expiryTimeMillis, and a hardcoded 31 days here would
+    quietly reintroduce the bug on the one path where it doesn't.
+    """
+    cycle = normalize_cycle(result.get("billing_cycle"))
+    expires_at = result.get("expires_at") or (now + timedelta(days=period_days_for(cycle)))
+    return {
+        "plan": result["plan"],
+        "plan_status": "active",
+        "billing_provider": "google_play",
+        "billing_cycle": cycle,
+        "current_period_start": now.isoformat(),
+        "current_period_end": expires_at.isoformat(),
+    }
+
+
 @router.post("/play-webhook")
 async def play_webhook(
     request: Request,
@@ -879,25 +991,19 @@ async def play_webhook(
         except play.PlayVerificationError:
             return {"status": "ok"}
 
-        expires_at = result["expires_at"] or (now + timedelta(days=31))
-        plan, _ = result["plan"], result["billing_cycle"]
+        update = _play_renewal_payload(result, now)
 
-        await sb.table("profiles").update({
-            "plan": plan,
-            "plan_status": "active",
-            "billing_provider": "google_play",
-            "current_period_start": now.isoformat(),
-            "current_period_end": expires_at.isoformat(),
-        }).eq("id", user_id).execute()
+        await sb.table("profiles").update(update).eq("id", user_id).execute()
 
         await sb.table("billing_events").insert({
             "user_id": user_id,
             "event_type": "subscription_renewed",
-            "to_plan": plan,
+            "to_plan": update["plan"],
             "metadata": {
                 "source": "google_play",
                 "product_id": product_id,
                 "notification_type": notif_type,
+                "billing_cycle": update["billing_cycle"],
             },
         }).execute()
 
