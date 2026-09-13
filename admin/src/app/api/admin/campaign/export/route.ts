@@ -68,6 +68,9 @@ export async function GET(req: NextRequest) {
     const { data, error } = await adminClient.rpc("campaign_eligible_users", {
       p_min_streak: minStreak,
       p_sources: rawType === "eligible" ? ["paid"] : ["trial", "comped", "bonus"],
+      // Cooldown users are listed with a flag rather than dropped: a payout
+      // record that silently omits someone cannot be checked against.
+      p_exclude_cooldown: false,
     });
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -93,6 +96,8 @@ export async function GET(req: NextRequest) {
         "Quizzes (7d)",
         "XP",
         "Joined",
+        "In cooldown",
+        "Eligible again",
         "User ID",
       ],
       rows.map((u) => [
@@ -113,6 +118,8 @@ export async function GET(req: NextRequest) {
         u.quizzes_7d,
         u.xp,
         u.joined_at,
+        u.in_cooldown ? "yes" : "no",
+        u.cooldown_until,
         u.user_id,
       ])
     );

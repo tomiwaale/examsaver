@@ -389,6 +389,16 @@ function EligibleTable({
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1.5">
                     <Badge variant={source.variant}>{source.label}</Badge>
+                    {/* A recent winner sits out two weeks. Shown rather than
+                        filtered, so the exclusion is a decision you can see
+                        before a payout, not a row that quietly isn't there. */}
+                    {u.in_cooldown && (
+                      <Badge variant="warning">
+                        {u.cooldown_until
+                          ? `Sits out to ${u.cooldown_until}`
+                          : "Sits out"}
+                      </Badge>
+                    )}
                     <span className="text-xs text-gray-400 capitalize">{u.plan}</span>
                   </div>
                 </td>

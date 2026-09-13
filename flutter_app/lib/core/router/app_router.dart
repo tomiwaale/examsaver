@@ -21,6 +21,7 @@ import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
 import '../../features/challenge/screens/challenge_invite_screen.dart';
+import '../../features/campaign/screens/campaign_screen.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
 import '../../features/challenge/screens/challenge_live_screen.dart';
 import '../../features/challenge/screens/challenge_pending_screen.dart';
@@ -426,6 +427,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             slideForward(state, const NotificationsScreen()),
       ),
       GoRoute(
+        path: AppRoutes.campaign,
+        pageBuilder: (context, state) =>
+            slideForward(state, const CampaignScreen()),
+      ),
+      GoRoute(
         path: AppRoutes.challengeSetup,
         pageBuilder: (context, state) => slideForward(
             state,
@@ -567,6 +573,7 @@ class AppRoutes {
   static const join = '/join/:code';
   static const chat = '/chat/:materialId';
   static const notifications = '/notifications';
+  static const campaign = '/campaign';
   static const challengeSetup = '/challenge/setup';
   static const challengeInvite = '/challenge/invite/:sessionId';
   static const challengePending = '/challenge/pending/:sessionId';

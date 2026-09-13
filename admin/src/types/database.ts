@@ -399,6 +399,11 @@ export interface CampaignEligibleUser {
   quizzes_7d: number;
   xp: number;
   joined_at: string;
+  /** Sitting out after a recent win (migration 102). Excluded from the draw by
+   *  default; the export still lists them so the exclusion is visible. */
+  in_cooldown: boolean;
+  /** First Monday they are eligible again, or null if not sitting out. */
+  cooldown_until: string | null;
 }
 
 export interface CampaignEligibilityStats {

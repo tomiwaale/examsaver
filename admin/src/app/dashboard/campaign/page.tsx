@@ -47,6 +47,10 @@ async function getCampaignData(minStreak: number) {
     supabase.rpc("campaign_eligible_users", {
       p_min_streak: minStreak,
       p_sources: ["paid"],
+      // Past winners sitting out their two weeks stay on the list, flagged.
+      // Same reasoning as the line below: an exclusion with money behind it
+      // should be a decision you can see, not a row that quietly isn't there.
+      p_exclude_cooldown: false,
     }),
     // Same streak bar, everyone else: shown so an exclusion is a decision you
     // can see and override, not a silent omission.

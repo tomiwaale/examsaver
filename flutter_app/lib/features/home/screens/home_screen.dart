@@ -11,6 +11,7 @@ import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
 import '../../exam/widgets/readiness_widgets.dart';
+import '../../campaign/widgets/campaign_card.dart';
 import '../../challenge/providers/challenge_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
 import '../../challenge/widgets/active_challenge_card.dart';
@@ -167,6 +168,17 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 22)),
+
+              // The weekly draw. Sits here, right under the streak number the
+              // draw is decided by, and renders nothing at all when there is
+              // no campaign running or no answer yet.
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: CampaignCard(),
+                ),
+              ),
+
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
