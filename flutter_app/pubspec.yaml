@@ -1,6 +1,6 @@
 name: examsaver
 description: Transform your documents into smart study tools — MCQs, flashcards, summaries, and more.
-version: 1.4.0+11
+version: 1.4.1+12
 publish_to: none
 
 environment:
