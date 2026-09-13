@@ -326,7 +326,11 @@ class _JumpBackIn extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 104,
+          // The padding and gaps inside a card are fixed; its three text rows
+          // are what grow with the reader's system font. The old fixed 104
+          // left the two-line title with no room to spare, so the second line
+          // was clipped mid-glyph — hence both the slack and the scaling.
+          height: 42 + MediaQuery.textScalerOf(context).scale(76),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -350,7 +354,7 @@ class _ResumeCard extends StatelessWidget {
     final accent = inProgress ? AppColors.warning : AppColors.primary;
 
     return SizedBox(
-      width: 210,
+      width: 232,
       child: Material(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
