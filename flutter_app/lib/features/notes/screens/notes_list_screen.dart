@@ -6,6 +6,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/examsaver_button.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
 import '../../../shared/widgets/skeleton.dart';
 import '../models/note_model.dart';
@@ -69,7 +70,7 @@ class NotesListView extends ConsumerWidget {
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: const [
-                SizedBox(height: 80),
+                SizedBox(height: 60),
                 _Empty(
                   icon: Icons.mic_none_rounded,
                   title: 'No recordings yet',
@@ -77,21 +78,46 @@ class NotesListView extends ConsumerWidget {
                       'transcribe it, so you can read it back and turn it '
                       'into questions.',
                 ),
+                SizedBox(height: 24),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 40),
+                  child: _RecordButton(),
+                ),
               ],
             );
           }
+          // The list carries its own Record button because it is embedded in
+          // the Materials tab, which has no FAB of its own — without it there
+          // is no way to start a recording from the tab that shows them.
           return ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-            itemCount: items.length,
+            itemCount: items.length + 1,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, i) => FadeSlideIn(
-              delay: Duration(milliseconds: 30 * i),
-              child: _NoteTile(note: items[i]),
-            ),
+            itemBuilder: (context, i) {
+              if (i == 0) return const _RecordButton();
+              return FadeSlideIn(
+                delay: Duration(milliseconds: 30 * (i - 1)),
+                child: _NoteTile(note: items[i - 1]),
+              );
+            },
           );
         },
       ),
+    );
+  }
+}
+
+class _RecordButton extends StatelessWidget {
+  const _RecordButton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ExamSaverButton(
+      label: 'Record',
+      icon: Icons.mic_rounded,
+      variant: ExamSaverButtonVariant.outline,
+      onTap: () => context.push(AppRoutes.recordNote),
     );
   }
 }

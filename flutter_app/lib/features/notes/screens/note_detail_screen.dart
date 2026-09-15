@@ -38,7 +38,12 @@ class NoteDetailScreen extends ConsumerStatefulWidget {
 
 class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(length: 2, vsync: this)
+    // The edit action belongs to the Notes tab only, so the bar has to
+    // rebuild when the tab changes.
+    ..addListener(() {
+      if (mounted) setState(() {});
+    });
 
   final _notes = TextEditingController();
   final _transcript = TextEditingController();
@@ -244,6 +249,27 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
                 ),
               ),
             ),
+          // Edit lives here rather than on a floating button: the Notes tab
+          // is a reading surface, and a FAB parked over the text is in the way
+          // of the thing you came to read.
+          if (_tabs.index == 0 && note.hasNotes)
+            IconButton(
+              tooltip: _editingNotes ? 'Done' : 'Edit',
+              icon: Icon(_editingNotes
+                  ? Icons.check_rounded
+                  : Icons.edit_outlined),
+              onPressed: () {
+                if (_editingNotes) {
+                  _notesFocus.unfocus();
+                  setState(() => _editingNotes = false);
+                  _debounce?.cancel();
+                  _saveNow();
+                } else {
+                  setState(() => _editingNotes = true);
+                  _notesFocus.requestFocus();
+                }
+              },
+            ),
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'rewrite') _rewrite(note);
@@ -281,12 +307,10 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
                     controller: _notes,
                     focusNode: _notesFocus,
                     editing: _editingNotes,
+                    converting: _converting,
                     onChanged: _scheduleSave,
-                    onEdit: () {
-                      setState(() => _editingNotes = true);
-                      _notesFocus.requestFocus();
-                    },
                     onRewrite: () => _rewrite(note),
+                    onMakeMaterial: () => _makeMaterial(note),
                   ),
                   _TranscriptTab(
                     note: note,
@@ -301,23 +325,6 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
           ],
         ),
       ),
-      bottomNavigationBar: _editingNotes
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: ExamSaverButton(
-                  label: note.hasMaterial
-                      ? 'Open study material'
-                      : 'Make questions from this',
-                  icon: note.hasMaterial
-                      ? Icons.auto_stories_rounded
-                      : Icons.auto_awesome_rounded,
-                  loading: _converting,
-                  onTap: () => _makeMaterial(note),
-                ),
-              ),
-            ),
     );
   }
 
@@ -353,18 +360,20 @@ class _NotesTab extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool editing;
+  final bool converting;
   final VoidCallback onChanged;
-  final VoidCallback onEdit;
   final VoidCallback onRewrite;
+  final VoidCallback onMakeMaterial;
 
   const _NotesTab({
     required this.note,
     required this.controller,
     required this.focusNode,
     required this.editing,
+    required this.converting,
     required this.onChanged,
-    required this.onEdit,
     required this.onRewrite,
+    required this.onMakeMaterial,
   });
 
   @override
@@ -424,26 +433,27 @@ class _NotesTab extends StatelessWidget {
       );
     }
 
-    return Stack(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
-        ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
-          children: [
-            MarkdownContent(note.notesMd!),
-            const SizedBox(height: 24),
-            const _Provenance(),
-          ],
-        ),
-        Positioned(
-          right: 20,
-          bottom: 16,
-          child: FloatingActionButton.small(
-            heroTag: 'edit-notes',
-            onPressed: onEdit,
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-            child: const Icon(Icons.edit_rounded),
-          ),
+        MarkdownContent(note.notesMd!),
+        const SizedBox(height: 20),
+        const _Provenance(),
+        const SizedBox(height: 24),
+        // Inline rather than pinned to the bottom of the screen. This screen
+        // already sits above the app's own nav bar, and a second full-width
+        // bar stacked on it was both cramped and — because ExamSaverButton
+        // centres its content with no fixed height — able to expand into the
+        // whole body when Scaffold handed it bounded constraints.
+        ExamSaverButton(
+          label: note.hasMaterial
+              ? 'Open study material'
+              : 'Make questions from this',
+          icon: note.hasMaterial
+              ? Icons.auto_stories_rounded
+              : Icons.auto_awesome_rounded,
+          loading: converting,
+          onTap: onMakeMaterial,
         ),
       ],
     );

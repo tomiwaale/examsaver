@@ -16,6 +16,7 @@ library;
 import 'package:examsaver/features/notes/models/note_model.dart';
 import 'package:examsaver/features/notes/providers/notes_provider.dart';
 import 'package:examsaver/features/notes/screens/note_detail_screen.dart';
+import 'package:examsaver/shared/widgets/examsaver_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +83,31 @@ Future<FakeNotesNotifier> pumpDetail(
 }
 
 void main() {
+  testWidgets('the primary action is a button, not the whole screen',
+      (tester) async {
+    // It used to live in Scaffold.bottomNavigationBar. ExamSaverButton centres
+    // its content with no fixed height, which shrink-wraps under the unbounded
+    // constraints of a ListView but EXPANDS under the bounded constraints the
+    // bottom slot hands it — so the button swallowed the entire body and the
+    // tabs, title and notes all disappeared behind it.
+    await pumpDetail(
+      tester,
+      initial: note(
+        status: 'ready',
+        transcript: 'Something was said.',
+        notesMd: '## Causes\n- Gallstones',
+        notesStatus: 'ready',
+      ),
+    );
+
+    final button = find.text('Make questions from this');
+    expect(button, findsOneWidget);
+
+    final height = tester.getSize(find.byType(ExamSaverButton)).height;
+    expect(height, lessThan(120),
+        reason: 'a button that tall is not a button, it is a wall');
+  });
+
   testWidgets('a note opened while transcribing never saves an empty transcript',
       (tester) async {
     final fake = await pumpDetail(tester, initial: note());
@@ -164,7 +190,7 @@ void main() {
     // point of the screen, and what the student is waiting for.
     expect(find.textContaining('Transcribing'), findsNothing,
         reason: 'the wait is over once the write-up lands');
-    expect(find.byIcon(Icons.edit_rounded), findsOneWidget,
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget,
         reason: 'the notes are readable and there is a way into editing them');
   });
 }
