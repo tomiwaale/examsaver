@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/error_messages.dart';
 import '../../practice/providers/study_set_provider.dart'
     show UpgradeRequiredException;
 import '../services/note_recorder.dart';
@@ -220,11 +222,20 @@ class NoteRecorderNotifier extends StateNotifier<RecordingState> {
       );
     } on NoteUploadRefused catch (e) {
       state = state.copyWith(phase: RecordingPhase.failed, error: e.message);
-    } catch (e) {
+    } catch (e, stack) {
+      // The real reason never reached anyone: every failure became "check your
+      // connection", including the ones that had nothing to do with the
+      // network. Log it so `flutter run` shows what actually happened, and
+      // only blame the connection when the connection is actually at fault.
+      debugPrint('[note upload] failed: $e');
+      debugPrintStack(stackTrace: stack, maxFrames: 8);
       state = state.copyWith(
         phase: RecordingPhase.failed,
-        error: 'That recording is saved but could not be sent. '
-            'Check your connection and try again.',
+        error: isNetworkError(e)
+            ? 'That recording is saved but could not be sent. Check your '
+                'connection and try again.'
+            : 'That recording is saved, but something went wrong sending it. '
+                'Try again in a moment.',
       );
     }
   }

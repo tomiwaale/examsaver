@@ -33,8 +33,15 @@ class _RecordingWaveformState extends State<RecordingWaveform> {
     super.didUpdateWidget(old);
     if (old.amplitude == widget.amplitude) return;
     setState(() {
-      _levels.removeAt(0);
-      _levels.add(widget.active ? widget.amplitude : 0);
+      // Shift in place. `List.filled` is fixed-length by default, so the
+      // obvious removeAt(0)/add() pair throws "Cannot remove from a
+      // fixed-length list" on the very first amplitude tick — which is to say
+      // the moment recording starts. Shifting also avoids reallocating the
+      // buffer five times a second for the length of a lecture.
+      for (var i = 0; i < _barCount - 1; i++) {
+        _levels[i] = _levels[i + 1];
+      }
+      _levels[_barCount - 1] = widget.active ? widget.amplitude : 0;
     });
   }
 
