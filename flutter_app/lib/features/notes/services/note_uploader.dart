@@ -281,7 +281,13 @@ class NoteUploadService {
       );
     }
 
-    throw Exception('Upload failed ($statusCode)');
+    // Carry the body into the message. A bare status code means another
+    // round trip through the user to find out what the server actually said.
+    final detail = _detailString(body) ?? body.trim();
+    throw Exception(
+      'Upload failed ($statusCode)'
+      '${detail.isEmpty ? '' : ': ${detail.substring(0, detail.length.clamp(0, 300))}'}',
+    );
   }
 
   static Map<String, dynamic> _detail(String body) {
