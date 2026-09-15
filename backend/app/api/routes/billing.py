@@ -580,8 +580,14 @@ async def get_billing_status(
 
     async def fetch_usage():
         month = date.today().replace(day=1).isoformat()
+        # select("*") on purpose, matching plan_enforcement.fetch_usage: naming
+        # columns explicitly means the backend cannot deploy ahead of the
+        # migration that adds one. A missing note_seconds_used would 400 this
+        # whole request, and /billing/status is what every paywall and limit in
+        # the app reads — it would break far more than the feature that added
+        # the column.
         return await sb.table("usage_tracking") \
-            .select("uploads_used, chat_messages_used") \
+            .select("*") \
             .eq("user_id", current_user.id) \
             .eq("month", month) \
             .maybe_single() \
@@ -677,10 +683,18 @@ async def get_billing_status(
             "has_analytics": p.get("has_analytics", False),
             "has_offline_mode": p.get("has_offline_mode", False),
             "has_exam_simulation": p.get("has_exam_simulation", False),
+            # Default by plan, not to 0: before migration 105 lands this would
+            # otherwise tell a paid user they have no recording minutes while
+            # the backend would have accepted the upload.
+            "note_minutes_per_month": p.get(
+                "note_minutes_per_month",
+                30 if plan_id == "free" else (600 if plan_id == "standard" else 1800),
+            ),
         },
         "usage": {
             "uploads_used": u.get("uploads_used", 0),
             "chat_messages_used": u.get("chat_messages_used", 0),
+            "note_seconds_used": u.get("note_seconds_used", 0) or 0,
         },
     }
 

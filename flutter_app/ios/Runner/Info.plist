@@ -6,6 +6,10 @@
 	<array>
 		<string>remote-notification</string>
 		<string>fetch</string>
+		<!-- Ward round notes: a round runs 45-90 minutes with the phone in a
+		     pocket. Without this iOS suspends the app on screen lock and the
+		     recording silently stops a few minutes in. -->
+		<string>audio</string>
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>

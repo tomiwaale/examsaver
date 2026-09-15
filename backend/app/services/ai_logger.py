@@ -24,6 +24,16 @@ COST_PER_1K = {
     "gemini-embedding-001": {"input": 0.0000025, "output": 0},
 }
 
+# Audio models are billed by wall-clock minute, not by token. Kept in its own
+# table rather than faked into COST_PER_1K: generation_stats() (055) sums
+# tokens_used, and putting seconds in that column would corrupt every figure on
+# the admin dashboard permanently.
+COST_PER_MINUTE = {
+    "nova-3-medical": 0.0043,
+    "nova-3-general": 0.0043,
+    "nova-2-medical": 0.0043,
+}
+
 # The generator names its calls after the function ("generate_mcqs"), but
 # ai_logs reports on content types. Map to a canonical set so the dashboard
 # groups cleanly and one content type can't fragment across several names.
@@ -42,6 +52,16 @@ _ACTION_TYPE_ALIASES = {
     # Metered against the chat quota and conversational in shape, so it
     # groups with chat rather than inflating the summary count.
     "concept_explainer": "chat",
+    # All three transcription paths group together. These rows carry minutes in
+    # items_generated rather than a question count, and ai_logs_question_types()
+    # doesn't include 'transcribe', so they can't inflate the headline figures.
+    "transcribe_note": "transcribe",
+    # Organising a transcript into notes. Its own type rather than "summary":
+    # it is a different job on a different input, and folding it in would make
+    # the dashboard's summary count mean two things.
+    "format_notes": "notes",
+    "transcribe_media": "transcribe",
+    "transcribe_youtube": "transcribe",
 }
 
 
@@ -55,6 +75,12 @@ def estimate_cost(model: str, tokens: int) -> float:
     """Simple cost estimate — treats all tokens as 'input' for a quick approximation."""
     pricing = COST_PER_1K.get(model, {"input": 0.005, "output": 0})
     return round((tokens / 1000) * pricing["input"], 6)
+
+
+def estimate_audio_cost(model: str, seconds: float) -> float:
+    """Cost of transcribing `seconds` of audio with a per-minute model."""
+    per_minute = COST_PER_MINUTE.get(model, 0.01)
+    return round((seconds / 60.0) * per_minute, 6)
 
 
 @lru_cache(maxsize=1)
@@ -72,6 +98,7 @@ def log_ai_call(
     material_id: Optional[str] = None,
     items_generated: int = 0,
     error: Optional[str] = None,
+    cost_usd: Optional[float] = None,
 ) -> None:
     """
     Insert a record into the ai_logs table using the service role key.
@@ -79,6 +106,10 @@ def log_ai_call(
     Fire-and-forget: a logging failure must never break generation. Failures
     are logged at WARNING rather than discarded silently — swallowing them
     without a trace is what hid the dropped-rows bug.
+
+    Pass `cost_usd` for anything not billed by the token — transcription is
+    billed by the minute, so the token-based estimate would read zero. Every
+    other caller leaves it None and gets the usual estimate.
 
     This makes a blocking HTTP call; from async code, dispatch it with
     `asyncio.to_thread` so it doesn't stall the event loop.
@@ -90,7 +121,9 @@ def log_ai_call(
             "action_type": normalize_action_type(action_type),
             "model": model,
             "tokens_used": tokens_used,
-            "cost_usd": estimate_cost(model, tokens_used),
+            "cost_usd": (
+                cost_usd if cost_usd is not None else estimate_cost(model, tokens_used)
+            ),
             "duration_ms": duration_ms,
             "items_generated": items_generated,
             "error": error,

@@ -20,7 +20,6 @@ dependencies:
   go_router: ^13.2.0
 
   # UI
-  google_fonts: ^6.2.1
   flutter_svg: ^2.0.10+1
   cached_network_image: ^3.3.1
   shimmer: ^3.0.0
@@ -98,48 +97,44 @@ flutter:
   uses-material-design: true
 
   fonts:
+    # Inter, subsetted by scripts/subset_fonts.py. Two optical sizes, same as
+    # the Apple pairing this replaced: Inter below 20pt, Inter Display at 20pt
+    # and up. See AppTextStyles for which style belongs to which.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Inter Display
+      fonts:
+        - asset: assets/fonts/InterDisplay-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/InterDisplay-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/InterDisplay-Black.ttf
+          weight: 900
+    # Only the offline banner uses Nunito, and only at these two weights.
     - family: Nunito
       fonts:
-        - asset: assets/fonts/Nunito-Regular.ttf
-        - asset: assets/fonts/Nunito-Medium.ttf
-          weight: 500
         - asset: assets/fonts/Nunito-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/Nunito-Bold.ttf
-          weight: 700
-        - asset: assets/fonts/Nunito-ExtraBold.ttf
-          weight: 800
-    - family: Outfit
-      fonts:
-        - asset: assets/fonts/Outfit-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Outfit-Bold.ttf
-          weight: 700
-        - asset: assets/fonts/Outfit-ExtraBold.ttf
-          weight: 800
-    - family: SF Pro Display
-      fonts:
-        - asset: assets/fonts/SF-Pro-Display-Bold.otf
-          weight: 700
-        - asset: assets/fonts/SF-Pro-Display-Heavy.otf
-          weight: 800
-    - family: SF Pro Text
-      fonts:
-        - asset: assets/fonts/SF-Pro-Text-Light.otf
-          weight: 300
-        - asset: assets/fonts/SF-Pro-Text-Regular.otf
-          weight: 400
-        - asset: assets/fonts/SF-Pro-Text-Medium.otf
-          weight: 500
-        - asset: assets/fonts/SF-Pro-Text-Semibold.otf
-          weight: 600
-        - asset: assets/fonts/SF-Pro-Text-Bold.otf
           weight: 700
 
   assets:
     - assets/images/
     - assets/icons/
-    - assets/fonts/
+    # Read lazily by LicenseRegistry in main.dart. The OFL requires the
+    # licence to travel with the font, so it ships as a file rather than
+    # a string baked into the binary.
+    - assets/fonts/Inter-LICENSE.txt
 
 flutter_launcher_icons:
   android: true

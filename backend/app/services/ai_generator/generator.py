@@ -159,6 +159,40 @@ Format with clear headings using Markdown.
 Text:
 {text}"""
 
+# Turning a transcript into notes a student would actually revise from.
+#
+# Deliberately NOT _SUMMARY_PROMPT. A summary compresses — it is allowed to drop
+# the dosage, the exception, the thing the consultant said once. These notes
+# have to keep all of that and merely organise it: the student recorded a
+# lecture because they wanted what was said, not the gist of it.
+#
+# The "do not invent" line matters more here than anywhere else in this file.
+# A model filling a gap in a half-heard sentence produces a plausible,
+# confident, wrong fact — and the student will revise from it.
+_NOTES_PROMPT = """You are turning a recorded lecture or teaching session into
+clean study notes for a medical student.
+
+Rewrite the transcript below as structured notes in Markdown:
+
+- Group related points under `##` headings that name the topic being discussed.
+- Use `**bold**` for a term being defined, and `-` bullets for lists, criteria,
+  causes, doses and steps.
+- Keep every clinical fact: drug names, doses, values, thresholds, exceptions
+  and anything stated as important. Detail is the point.
+- Drop only what carries no information — filler, false starts, repetition,
+  crosstalk, "does that make sense", administrative chat about timetables.
+- Write in clean prose and bullets. Do not keep speaker labels.
+- If the speaker explicitly flags something as examinable or commonly missed,
+  keep that emphasis.
+
+Do not invent anything. If part of the transcript is garbled or a word is
+clearly mis-transcribed, keep the student's ability to spot it: write what was
+heard and mark it `[unclear]` rather than guessing at what was meant. Never
+add facts that were not said, and never add a closing summary.
+
+Transcript:
+{text}"""
+
 _TRANSCRIBE_PROMPT = (
     "Transcribe the spoken content of this recording verbatim. If it's a "
     "lecture or presentation, preserve structure (headings, bullet points) "
@@ -462,6 +496,25 @@ async def generate_summary(
     prompt = _SUMMARY_PROMPT.format(text=_truncate(text, max_tokens=12000))
     raw, tokens = await _chat(
         prompt, "generate_summary", material_id, json_output=False, user_id=user_id
+    )
+    return raw
+
+
+async def format_notes(
+    transcript: str,
+    user_id: Optional[str] = None,
+) -> str:
+    """Organise a raw transcript into study notes, without losing what was said.
+
+    Separate from generate_summary because the jobs are opposite: a summary is
+    allowed to compress a lecture down to its gist, and these notes must not.
+    The transcript stays on record either way, so a bad rewrite is recoverable
+    — which is why this is generated after the note is already `ready` rather
+    than gating it.
+    """
+    prompt = _NOTES_PROMPT.format(text=_truncate(transcript, max_tokens=24000))
+    raw, _tokens = await _chat(
+        prompt, "format_notes", json_output=False, user_id=user_id
     )
     return raw
 

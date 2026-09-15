@@ -35,6 +35,17 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // ── Font licence ──────────────────────────────────────────────────────────
+  // Inter is under the SIL Open Font License, which requires the licence to be
+  // distributed with the font. Registering it here puts it in the same list as
+  // every package licence, reachable from showLicensePage. The callback is
+  // lazy — Flutter only drains this stream if someone opens that page, so it
+  // costs nothing at startup.
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString('assets/fonts/Inter-LICENSE.txt');
+    yield LicenseEntryWithLineBreaks(const ['Inter'], text);
+  });
+
   // ── Web clipboard ─────────────────────────────────────────────────────────
   // Flutter paints the whole UI into a <canvas>, so the browser's own context
   // menu has no DOM text to act on — its Copy is a no-op over our content, and
@@ -52,60 +63,86 @@ Future<void> main() async {
     }
   }
 
-  // ── Firebase ──────────────────────────────────────────────────────────────
-  try {
-    if (kIsWeb) {
-      await Firebase.initializeApp(options: kFirebaseWebOptions);
-    } else {
-      await Firebase.initializeApp();
-    }
-  } catch (e) {
-    debugPrint('[ExamSaver] Firebase init failed: $e');
-  }
+  // ── Pre-frame init ────────────────────────────────────────────────────────
+  // Everything here has to be settled before the first frame, so it runs
+  // concurrently rather than one await after another. The groups below are
+  // independent of each other; only the offline chain has an internal order.
+  //
+  // Each of these used to be its own top-level await, which meant cold start
+  // paid the sum of every platform channel round-trip, disk read and network
+  // handshake in turn. Now it pays the slowest one.
+  await Future.wait([
+    // Firebase first-party init. Needed before any Firebase plugin call, so
+    // the deferred FCM setup below waits on this having finished.
+    _guard('Firebase init', () async {
+      if (kIsWeb) {
+        await Firebase.initializeApp(options: kFirebaseWebOptions);
+      } else {
+        await Firebase.initializeApp();
+      }
+    }),
 
-  // ── Supabase ──────────────────────────────────────────────────────────────
-  try {
-    await Supabase.initialize(
-      url: AppConstants.supabaseUrl,
-      anonKey: AppConstants.supabaseAnonKey,
-    );
-  } catch (e) {
-    debugPrint('[ExamSaver] Supabase init skipped: $e');
-  }
+    // Supabase. Must precede the first frame: the router's opening redirect
+    // reads the restored auth session to decide between the app and login.
+    _guard('Supabase init', () async {
+      await Supabase.initialize(
+        url: AppConstants.supabaseUrl,
+        anonKey: AppConstants.supabaseAnonKey,
+      );
+    }),
 
-  // ── Notifications (no-op on web via conditional export) ───────────────────
-  await NotificationService.init();
+    // Offline study (premium). Ordered within itself — the entitlement lives
+    // in the store, so it cannot be read until the boxes are open. A premium
+    // user opening the app in airplane mode has to find their library already
+    // there, and the outbox has to be readable so work queued in a previous
+    // run is not lost.
+    _guard('Offline store init', () async {
+      await OfflineStore.init();
+      await Outbox.init();
+      await OfflineAccess.restore();
+      registerPracticeOutboxSenders();
+    }),
 
-  // ── Home screen widget bridge (no-op on web) ───────────────────────────────
-  await HomeWidgetBridge.init();
+    // Build identity. Read before the first frame so the version shown in
+    // Settings and stamped on feedback is right on the very first screen,
+    // rather than filling in a beat later.
+    _guard('App update init', AppUpdateService.init),
 
-  // ── Build identity ────────────────────────────────────────────────────────
-  // Read before the first frame so the version shown in Settings and stamped
-  // on feedback is right on the very first screen, rather than filling in a
-  // beat later. The update check itself happens after the UI is up.
-  await AppUpdateService.init();
+    _guard('Connectivity init', ConnectivityService.init),
 
-  // ── Offline study (premium) ───────────────────────────────────────────────
-  // Before the first frame and before anything reaches for the network: a
-  // premium user opening the app in airplane mode has to find their library
-  // already there, and the outbox has to be readable so work queued in a
-  // previous run is not lost.
-  await OfflineStore.init();
-  await Outbox.init();
-  await OfflineAccess.restore();
-  registerPracticeOutboxSenders();
-  await ConnectivityService.init();
-
-  // ── Referral code from a /join/:code invite ────────────────────────────────
-  // Restored before the first frame so a cold start from an invite link has
-  // the code ready when the register screen builds its field.
-  await PendingReferral.restore();
+    // Referral code from a /join/:code invite. Restored before the first frame
+    // so a cold start from an invite link has the code ready when the register
+    // screen builds its field.
+    _guard('Pending referral restore', PendingReferral.restore),
+  ]);
 
   runApp(
     const ProviderScope(
       child: ExamSaverApp(),
     ),
   );
+
+  // ── Post-frame init ───────────────────────────────────────────────────────
+  // Deliberately not awaited before runApp. Notifications load the whole IANA
+  // timezone database and then walk a chain of platform channels, and the
+  // widget bridge is several more — none of which the first frame draws.
+  //
+  // A cold start from a tapped notification still lands on the right screen:
+  // NotificationService stashes the route when no handler is bound yet and
+  // bindRouteHandler replays it, so arriving after the router exists is fine.
+  unawaited(_guard('Notification init', NotificationService.init));
+  unawaited(_guard('Home widget init', HomeWidgetBridge.init));
+}
+
+/// Runs a startup step so that one failing initialiser cannot take the app
+/// down with it — a student with a corrupt cache or no Play Services still
+/// gets a usable app, minus that one feature.
+Future<void> _guard(String label, Future<void> Function() step) async {
+  try {
+    await step();
+  } catch (e) {
+    debugPrint('[ExamSaver] $label failed: $e');
+  }
 }
 
 class ExamSaverApp extends ConsumerWidget {

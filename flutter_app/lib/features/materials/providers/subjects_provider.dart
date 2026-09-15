@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,17 +10,40 @@ import '../../practice/services/library_sync.dart';
 import '../models/subject_model.dart';
 
 class SubjectsNotifier extends AsyncNotifier<List<SubjectModel>> {
+  bool _disposed = false;
+
   @override
   Future<List<SubjectModel>> build() async {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+
     final user = ref.watch(currentUserProvider);
     if (user == null) return [];
 
-    return offlineFallback(
+    final read = _read(user.id);
+    final cached = read.cached;
+    if (cached == null) return read.fresh;
+
+    // The materials screen groups by subject, so a missing subject list means
+    // the whole library renders as one flat pile. Paint the known grouping now
+    // and correct it when the refresh lands.
+    unawaited(read.fresh.then((subjects) {
+      if (_disposed) return;
+      state = AsyncData(subjects);
+    }, onError: (Object _) {}));
+
+    return cached;
+  }
+
+  ({List<SubjectModel>? cached, Future<List<SubjectModel>> fresh}) _read(
+    String userId,
+  ) {
+    return cacheFirst(
       online: () async {
         final response = await Supabase.instance.client
             .from('subjects')
             .select('id, name, color_hex, created_at')
-            .eq('user_id', user.id)
+            .eq('user_id', userId)
             .order('created_at', ascending: true);
 
         // A handful of tiny rows, but the materials screen groups by them —

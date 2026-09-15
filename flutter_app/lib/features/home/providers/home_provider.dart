@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -136,29 +138,75 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
   }
 
   final sb = Supabase.instance.client;
-  final materials = await ref.watch(materialsProvider.future);
-  final readyMaterials = materials.where((m) => m.isReady).toList();
-  final processingMaterials = materials.where((m) => m.isProcessing).toList();
 
-  // Fetch streak before reset so we can detect a loss
-  final before =
-      await sb.from('profiles').select('streak').eq('id', user.id).single();
-  final streakBefore = (before['streak'] as int?) ?? 0;
+  // Two independent chains, run side by side rather than end to end.
+  //
+  // This used to be eight round trips in a row — materials, streak-before,
+  // the reset RPC, streak-after, study sets, due reviews, deck contents, then
+  // notification preferences — and the home screen showed a shimmer for the
+  // sum of all of them. On a phone with 300ms of latency that is well over two
+  // seconds of nothing before the first real pixel.
+  //
+  // Only the ordering *within* each chain is real: the reset RPC has to sit
+  // between the two streak reads to detect a loss, and the mission needs the
+  // materials list before it can ask which decks have cards due. Across the
+  // two chains there is no dependency at all, so the screen now waits for the
+  // slower chain instead of for both.
+  final streakChain = () async {
+    // Fetch streak before reset so we can detect a loss
+    final before =
+        await sb.from('profiles').select('streak').eq('id', user.id).single();
+    final streakBefore = (before['streak'] as int?) ?? 0;
 
-  // Reset streak to 0 if user missed yesterday with no active freeze.
-  // The local date matters: CURRENT_DATE is UTC, so a user east of UTC opening
-  // the app just after midnight would otherwise be judged against yesterday.
-  await sb.rpc('check_streak_reset', params: {
-    'p_user_id': user.id,
-    'p_today': localDateString(DateTime.now()),
-  });
+    // Reset streak to 0 if user missed yesterday with no active freeze.
+    // The local date matters: CURRENT_DATE is UTC, so a user east of UTC
+    // opening the app just after midnight would otherwise be judged against
+    // yesterday.
+    await sb.rpc('check_streak_reset', params: {
+      'p_user_id': user.id,
+      'p_today': localDateString(DateTime.now()),
+    });
 
-  // Fetch current state after reset
-  final after = await sb
-      .from('profiles')
-      .select('streak, streak_last_date, reminder_time')
-      .eq('id', user.id)
-      .single();
+    // Fetch current state after reset
+    final after = await sb
+        .from('profiles')
+        .select('streak, streak_last_date, reminder_time')
+        .eq('id', user.id)
+        .single();
+
+    return (before: streakBefore, after: after);
+  }();
+
+  final missionChain = () async {
+    final materials = await ref.watch(materialsProvider.future);
+    final readyMaterials = materials.where((m) => m.isReady).toList();
+    final processingMaterials = materials.where((m) => m.isProcessing).toList();
+    final mission = await _loadHomeMission(
+      sb: sb,
+      userId: user.id,
+      readyMaterials: readyMaterials,
+      processingMaterials: processingMaterials,
+    );
+    return (
+      ready: readyMaterials.length,
+      processing: processingMaterials.length,
+      mission: mission,
+    );
+  }();
+
+  // `.wait` rather than two awaits, so a failure in one chain cannot leave the
+  // other's error unhandled — but it reports failures as a ParallelWaitError,
+  // which friendlyError does not recognise as a network problem. Unwrapped
+  // here so a user on a bad connection still gets "check your internet"
+  // instead of the generic fallback.
+  final (streak, missionResult) =
+      await _unwrapParallelErrors(() => (streakChain, missionChain).wait);
+
+  final streakBefore = streak.before;
+  final after = streak.after;
+  final readyMaterials = missionResult.ready;
+  final processingMaterials = missionResult.processing;
+  final mission = missionResult.mission;
 
   final streakNow = (after['streak'] as int?) ?? 0;
   final lastDateRaw = after['streak_last_date'] as String?;
@@ -167,9 +215,10 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
   // Update last_seen_at (fire and forget)
   sb.rpc('update_last_seen', params: {'p_user_id': user.id}).catchError((_) {});
 
-  // Detect streak loss and notify
+  // Detect streak loss and notify. Fire and forget: the banner is a side
+  // effect of opening the app, not something the screen is waiting to draw.
   if (streakBefore > 0 && streakNow == 0) {
-    await NotificationService.onStreakLost(streakBefore);
+    unawaited(NotificationService.onStreakLost(streakBefore));
   }
 
   // Schedule notifications for today
@@ -181,13 +230,41 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
       parsedLastDate.month == today.month &&
       parsedLastDate.year == today.year;
 
-  final mission = await _loadHomeMission(
-    sb: sb,
-    userId: user.id,
+  // Notification scheduling: deliberately off the critical path.
+  //
+  // This block reads the user's preferences over the network and then talks to
+  // the OS scheduler, which first has to load the IANA timezone database. None
+  // of it changes a single pixel of the home screen, but awaiting it here held
+  // the whole screen behind it. It now runs after HomeStats has been handed to
+  // the UI.
+  unawaited(_scheduleReminders(
+    ref: ref,
+    streakNow: streakNow,
+    studiedToday: studiedToday,
+    reminderTime: reminderTime,
+    mission: mission,
+  ));
+
+  return HomeStats(
+    streak: streakNow,
+    studiedToday: studiedToday,
+    dueReviews: mission.dueCards,
     readyMaterials: readyMaterials,
     processingMaterials: processingMaterials,
+    mission: mission,
   );
+});
 
+/// Keeps the daily reminder and the streak-at-risk alert in step with what the
+/// home screen just worked out. Runs detached from the home load — a failure
+/// here must never surface as a broken home screen.
+Future<void> _scheduleReminders({
+  required Ref ref,
+  required int streakNow,
+  required bool studiedToday,
+  required String reminderTime,
+  required HomeMission mission,
+}) async {
   try {
     final notifPrefs = await ref.read(notificationPreferencesProvider.future);
 
@@ -217,16 +294,7 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
   } catch (_) {
     // Notification scheduling is non-critical — don't block home load
   }
-
-  return HomeStats(
-    streak: streakNow,
-    studiedToday: studiedToday,
-    dueReviews: mission.dueCards,
-    readyMaterials: readyMaterials.length,
-    processingMaterials: processingMaterials.length,
-    mission: mission,
-  );
-});
+}
 
 Future<HomeMission> _loadHomeMission({
   required SupabaseClient sb,
@@ -400,4 +468,22 @@ Set<String> _cardIdsOf(String setId, dynamic items) {
 int _estimateMinutes(int dueCards) {
   if (dueCards <= 0) return 3;
   return (dueCards / 6).ceil().clamp(3, 20);
+}
+
+/// Runs [body], re-throwing the first real error behind a [ParallelWaitError].
+///
+/// Record `.wait` collects every failure into one wrapper. The UI only ever
+/// shows one message, and the useful one is the underlying exception — a
+/// SocketException the error copy can recognise, not the wrapper around it.
+Future<T> _unwrapParallelErrors<T>(Future<T> Function() body) async {
+  try {
+    return await body();
+  } on ParallelWaitError<Object?, Object?> catch (e) {
+    final errors = e.errors;
+    if (errors is (AsyncError?, AsyncError?)) {
+      final first = errors.$1 ?? errors.$2;
+      if (first != null) Error.throwWithStackTrace(first.error, first.stackTrace);
+    }
+    rethrow;
+  }
 }

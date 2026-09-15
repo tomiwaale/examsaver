@@ -19,6 +19,9 @@ import '../../features/home/screens/home_screen.dart';
 import '../../features/exam/screens/exams_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
+import '../../features/notes/screens/note_detail_screen.dart';
+import '../../features/notes/screens/notes_list_screen.dart';
+import '../../features/notes/screens/record_note_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
 import '../../features/challenge/screens/challenge_invite_screen.dart';
 import '../../features/campaign/screens/campaign_screen.dart';
@@ -220,6 +223,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 pageBuilder: (context, state) =>
                     slideForward(state, const AddMaterialScreen()),
               ),
+              // Declared before ':id' so /materials/notes is not read as a
+              // material whose id happens to be "notes".
+              GoRoute(
+                path: 'notes',
+                pageBuilder: (context, state) =>
+                    slideForward(state, const NotesListScreen()),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    pageBuilder: (context, state) => heroFade(
+                        state,
+                        NoteDetailScreen(
+                          noteId: state.pathParameters['id']!,
+                        )),
+                  ),
+                ],
+              ),
               GoRoute(
                 path: ':id',
                 pageBuilder: (context, state) => heroFade(
@@ -362,6 +382,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       // ── Messages (full-screen, outside bottom nav) ──────────────────────
+      GoRoute(
+        path: AppRoutes.recordNote,
+        pageBuilder: (context, state) =>
+            slideUp(state, const RecordNoteScreen()),
+      ),
       GoRoute(
         path: AppRoutes.messages,
         pageBuilder: (context, state) =>
@@ -586,6 +611,15 @@ class AppRoutes {
   static const roomResults = '/room/results/:code';
 
   static const competitions = '/competitions';
+
+  // Ward round notes live under the Materials tab: _selectedIndex already
+  // maps any /materials prefix to that tab, so the nav stays lit with no
+  // change to MainShell.
+  static const notes = '/materials/notes';
+  static const noteDetail = '/materials/notes/:id';
+  // One segment on purpose — it is the launcher-shortcut target and the thing
+  // you would type into a support thread.
+  static const recordNote = '/record';
 
   static const messages = '/messages';
   static const messageThread = '/messages/:conversationId';

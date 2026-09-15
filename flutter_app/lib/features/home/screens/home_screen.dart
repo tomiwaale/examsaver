@@ -6,12 +6,13 @@ import 'package:shimmer/shimmer.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/home_widget_bridge.dart';
 import '../../../core/theme/app_colors.dart';
+import '../widgets/create_options_sheet.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../exam/providers/exam_countdown_provider.dart';
 import '../../exam/widgets/readiness_widgets.dart';
-import '../../campaign/widgets/campaign_card.dart';
+import '../../campaign/widgets/campaign_prompt.dart';
 import '../../challenge/providers/challenge_provider.dart';
 import '../../challenge/providers/room_invites_provider.dart';
 import '../../challenge/widgets/active_challenge_card.dart';
@@ -64,7 +65,9 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       floatingActionButton: FloatingActionButton(
-        onPressed: () => context.push('/materials/add'),
+        // Two ways to start something worth studying from now — record it, or
+        // bring a file — so the button asks instead of assuming.
+        onPressed: () => showCreateOptionsSheet(context),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         child: const Icon(Icons.add_rounded),
@@ -140,6 +143,11 @@ class HomeScreen extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: statsAsync.when(
+                    // The cached read lands first and the fresh one a moment
+                    // later. Only the very first load has nothing to show, so
+                    // only the very first load gets a skeleton.
+                    skipLoadingOnReload: true,
+                    skipLoadingOnRefresh: true,
                     loading: () => const _MissionSkeleton(),
                     error: (error, _) => _MissionErrorCard(
                       message: friendlyError(
@@ -161,6 +169,8 @@ class HomeScreen extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: statsAsync.when(
+                    skipLoadingOnReload: true,
+                    skipLoadingOnRefresh: true,
                     loading: () => const _MomentumSkeleton(),
                     error: (_, __) => const SizedBox.shrink(),
                     data: (stats) => _MomentumStrip(stats: stats),
@@ -169,15 +179,12 @@ class HomeScreen extends ConsumerWidget {
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 22)),
 
-              // The weekly draw. Sits here, right under the streak number the
-              // draw is decided by, and renders nothing at all when there is
-              // no campaign running or no answer yet.
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20),
-                  child: CampaignCard(),
-                ),
-              ),
+              // The weekly draw. Draws nothing — it opens a sheet, and only on
+              // the opens where the user's standing in the draw has actually
+              // changed. It used to be a permanent card in this slot, which
+              // meant Home carried a prize pitch on every single visit whether
+              // or not anything about it had moved.
+              const SliverToBoxAdapter(child: CampaignDrawPrompt()),
 
               SliverToBoxAdapter(
                 child: Padding(
@@ -302,6 +309,8 @@ class HomeScreen extends ConsumerWidget {
                   child: SizedBox(
                     height: 124,
                     child: materialsAsync.when(
+                      skipLoadingOnReload: true,
+                      skipLoadingOnRefresh: true,
                       loading: () => const _RailSkeleton(),
                       error: (_, __) => const SizedBox.shrink(),
                       data: (_) => EntranceScope(

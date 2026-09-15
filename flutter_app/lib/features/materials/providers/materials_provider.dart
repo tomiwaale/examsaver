@@ -20,10 +20,15 @@ const _processingPollWindow = Duration(minutes: 20);
 class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
   Timer? _pollTimer;
   DateTime? _pollDeadline;
+  bool _disposed = false;
 
   @override
   Future<List<MaterialModel>> build() async {
-    ref.onDispose(_stopPolling);
+    _disposed = false;
+    ref.onDispose(() {
+      _disposed = true;
+      _stopPolling();
+    });
 
     final user = ref.watch(currentUserProvider);
     if (user == null) {
@@ -31,16 +36,42 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
       return [];
     }
 
-    final materials = await _fetch(user.id);
     // A fresh build is a fresh reason to wait — extend the window rather than
     // inheriting a deadline from an earlier upload.
     _pollDeadline = DateTime.now().add(_processingPollWindow);
-    _schedulePoll(materials);
-    return materials;
+
+    final read = _read(user.id);
+    final cached = read.cached;
+
+    // Nothing stored yet (first run, or a user who has never been online on
+    // this device) — behave exactly as before and wait for the server.
+    if (cached == null) {
+      final materials = await read.fresh;
+      _schedulePoll(materials);
+      return materials;
+    }
+
+    // Something real to draw. Hand it back for the first frame and let the
+    // refresh land on its own; the list is metadata only, so a few seconds of
+    // staleness is invisible next to a shimmer the user has to sit through.
+    _schedulePoll(cached);
+    unawaited(read.fresh.then((materials) {
+      if (_disposed) return;
+      state = AsyncData(materials);
+      _schedulePoll(materials);
+    }, onError: (Object _) {
+      // The user is looking at their real library. A failed background refresh
+      // is not worth replacing it with an error.
+    }));
+
+    return cached;
   }
 
-  Future<List<MaterialModel>> _fetch(String userId) async {
-    return offlineFallback(
+  /// The cached list plus the refresh, without awaiting either.
+  ({List<MaterialModel>? cached, Future<List<MaterialModel>> fresh}) _read(
+    String userId,
+  ) {
+    return cacheFirst(
       online: () async {
         final response = await Supabase.instance.client
             .from('materials')
@@ -53,10 +84,10 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
         // row is far larger and is cached on its own budget.
         await OfflineStore.putList(kMaterialsList, response as List);
 
-        return (response as List)
-            .map(
-                (e) => MaterialModel.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList();
+        return [
+          for (final row in response as List)
+            MaterialModel.fromJson(Map<String, dynamic>.from(row as Map)),
+        ];
       },
       cached: () {
         final rows = OfflineStore.list(kMaterialsList);
@@ -65,6 +96,9 @@ class MaterialsNotifier extends AsyncNotifier<List<MaterialModel>> {
       },
     );
   }
+
+  Future<List<MaterialModel>> _fetch(String userId) =>
+      _read(userId).fresh;
 
   /// Documents are processed by a background task on the server, so a material
   /// can turn ready minutes after the upload screen was closed. Without this

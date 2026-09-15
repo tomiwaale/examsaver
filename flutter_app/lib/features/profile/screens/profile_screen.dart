@@ -7,6 +7,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../billing/models/subscription_model.dart';
+import '../../campaign/providers/campaign_provider.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../billing/screens/subscription_screen.dart';
 import '../../billing/utils/upgrade_guard.dart';
@@ -261,6 +262,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const ProfileSectionLabel('Account'),
                   ProfileMenuGroup(rows: [
                     const _SubscriptionMenuRow(),
+                    const _WeeklyDrawMenuRow(),
                     ProfileMenuRow(
                       icon: Icons.card_giftcard_rounded,
                       label: 'Invite friends',
@@ -618,6 +620,55 @@ class _PlanBadge extends ConsumerWidget {
 }
 
 // ── Subscription row with a live plan chip ────────────────────────────────────
+
+/// Where the weekly draw lives now that Home no longer carries a card for it.
+///
+/// The chip is the point: a user who opens Profile to check whether they are
+/// in this week's draw gets the answer without tapping anything. It renders
+/// nothing at all outside a running campaign, so it disappears on 29 Nov
+/// without anyone editing this file.
+class _WeeklyDrawMenuRow extends ConsumerWidget {
+  const _WeeklyDrawMenuRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // valueOrNull: this provider sequences behind home stats, which fail
+    // offline with an empty cache. A missing answer hides the row; it must
+    // never take Profile down with it.
+    final status = ref.watch(campaignStatusProvider).valueOrNull;
+    if (status == null || !status.active) return const SizedBox.shrink();
+
+    final eligible = status.blockedReason == null;
+
+    return ProfileMenuRow(
+      icon: Icons.emoji_events_rounded,
+      label: 'Weekly draw',
+      color: AppColors.gold,
+      // Straight to the full eligibility page — streak progress, prize tiers
+      // and the rules — rather than the sheet. The sheet exists to interrupt;
+      // a menu row the user chose to tap should just take them there.
+      onTap: () => context.push(AppRoutes.campaign),
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: eligible
+              ? AppColors.success.withValues(alpha: 0.1)
+              : AppColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          eligible ? "You're in" : 'Not yet',
+          style: TextStyle(
+            fontFamily: AppTextStyles.bodyFont,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: eligible ? AppColors.success : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _SubscriptionMenuRow extends ConsumerWidget {
   const _SubscriptionMenuRow();

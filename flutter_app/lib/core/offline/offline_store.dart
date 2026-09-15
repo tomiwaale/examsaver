@@ -50,7 +50,22 @@ class OfflineStore {
   /// user's device from quietly filling with a cache their plan never uses.
   static bool cachingEnabled = false;
 
+  /// Heavy, premium-only caches: full decks, review state, drafts, extracted
+  /// document text. These are what make the app genuinely usable with no
+  /// connection, which is the thing the paywall sells.
   static bool get _canWrite => _ready && cachingEnabled;
+
+  /// Light metadata caches: the list payloads behind the Materials tab, the
+  /// subject chips, the saved-quizzes rail. Written for *everyone*, premium or
+  /// not, because these are what a screen needs to paint something real on the
+  /// first frame instead of a shimmer.
+  ///
+  /// This is a speed cache, not offline access. It only ever gives a reader a
+  /// head start while a refresh runs behind it — [offlineFallback] still checks
+  /// [OfflineAccess.enabled] before letting the cache *stand in* for a server
+  /// that cannot be reached, so a free user with no network gets the same real
+  /// error they get today.
+  static bool get _canCacheMetadata => _ready;
 
   /// Open the boxes.
   ///
@@ -64,12 +79,23 @@ class OfflineStore {
       } else {
         await Hive.initFlutter();
       }
-      _sets = await Hive.openBox<String>(_setsBoxName);
-      _reviews = await Hive.openBox<String>(_reviewsBoxName);
-      _lists = await Hive.openBox<String>(_listsBoxName);
-      _drafts = await Hive.openBox<String>(_draftsBoxName);
-      _texts = await Hive.openBox<String>(_textsBoxName);
-      _meta = await Hive.openBox<String>(_metaBoxName);
+      // Six independent files, opened together rather than one after another.
+      // Each open is a disk read plus a decode, and this runs before the first
+      // frame — serialising them made cold start wait for the sum of six.
+      final boxes = await Future.wait([
+        Hive.openBox<String>(_setsBoxName),
+        Hive.openBox<String>(_reviewsBoxName),
+        Hive.openBox<String>(_listsBoxName),
+        Hive.openBox<String>(_draftsBoxName),
+        Hive.openBox<String>(_textsBoxName),
+        Hive.openBox<String>(_metaBoxName),
+      ]);
+      _sets = boxes[0];
+      _reviews = boxes[1];
+      _lists = boxes[2];
+      _drafts = boxes[3];
+      _texts = boxes[4];
+      _meta = boxes[5];
       _ready = true;
     } catch (e) {
       // A corrupt or unopenable box must not stop the app booting — the user
@@ -232,7 +258,7 @@ class OfflineStore {
   // result, for instance — stored under a caller-chosen name.
 
   static Future<void> putList(String name, List<dynamic> rows) async {
-    if (!_canWrite) return;
+    if (!_canCacheMetadata) return;
     await _lists.put(name, jsonEncode(rows));
   }
 

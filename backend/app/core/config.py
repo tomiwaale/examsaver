@@ -13,8 +13,16 @@ _LEGACY_EMBEDDING_MODEL_ALIASES = {
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=BACKEND_DIR / ".env",
+        # Two files, in precedence order: `.env` holds the shared/committed-
+        # shape config, `.env.local` overrides it with whatever this machine
+        # needs. Later files win, so a key in .env.local beats the same key in
+        # .env. Both are gitignored.
+        #
+        # Real environment variables still beat both, which is what keeps
+        # Railway authoritative in production — nothing here is read there.
+        env_file=(BACKEND_DIR / ".env", BACKEND_DIR / ".env.local"),
         env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     # Supabase
@@ -26,6 +34,33 @@ class Settings(BaseSettings):
     gemini_api_key: str                 # Required — used for generation, chat, and embeddings
     openai_api_key: str = ""            # Unused — kept for backwards compatibility
     anthropic_api_key: str = ""
+
+    # Transcription (recorded notes: lectures, ward rounds, tutorials)
+    #
+    # Optional by design: with no key set, `transcription_provider` falls back
+    # to Gemini's transcribe_media_file, so a deploy that is missing the secret
+    # produces worse transcripts rather than a dead feature. Follows the
+    # ocr_provider precedent below for selecting an implementation by string.
+    deepgram_api_key: str = ""
+    transcription_provider: str = "deepgram"   # deepgram | gemini
+    # nova-3-medical is the reason to use Deepgram at all: it is trained on
+    # clinical speech, and generic ASR turns "Augmentin 625 BD" into nonsense.
+    # That holds for a pharmacology lecture as much as for a ward round — the
+    # audience is the same, only the room changes. Kept in config so
+    # nova-3-general can be A/B'd without a deploy.
+    deepgram_model: str = "nova-3-medical"
+    deepgram_timeout_seconds: int = 900
+    # Comma-separated Deepgram redaction classes. Deliberately NOT "numbers":
+    # that strips every numeric token, including drug doses and lab values.
+    # See the note in services/transcription/deepgram.py.
+    deepgram_redact: str = "pci"
+    deepgram_callback_token: str = ""          # mirrors the Play webhook token
+    note_max_upload_mb: int = 60
+    note_max_duration_seconds: int = 10800     # 3 h
+    note_part_max_mb: int = 5
+    # A monthly cap bounds the total spend but not the rate; this stops a
+    # recorder left running from costing a fortune overnight.
+    note_max_seconds_per_day: int = 10800      # 3 h
 
     # App
     app_env: str = "development"

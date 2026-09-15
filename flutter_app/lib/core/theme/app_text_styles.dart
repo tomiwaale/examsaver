@@ -5,16 +5,23 @@ class AppTextStyles {
   AppTextStyles._();
 
   /// The two faces are one typeface at two optical sizes, so the split
-  /// between them is a size rule, not a role rule: Apple draws the Text
-  /// cut for below 20pt and the Display cut for 20pt and up. Keep every
-  /// style below in whichever constant matches its [TextStyle.fontSize],
+  /// between them is a size rule, not a role rule: the Text cut is drawn
+  /// for below 20pt and the Display cut for 20pt and up. Keep every style
+  /// below in whichever constant matches its [TextStyle.fontSize],
   /// otherwise the optical correction works against the design.
+  ///
+  /// These were SF Pro Text/Display. Apple's licence does not cover
+  /// redistributing those in an Android or web build, and the files were
+  /// gitignored for that reason — which also meant no clean checkout could
+  /// build the web app at all. Inter is the OFL-licensed equivalent and is
+  /// drawn to the same brief, so the sizes and letter-spacing below carry
+  /// over unchanged.
 
   /// Below 20pt. Looser spacing and taller x-height so small copy holds up.
-  static const String bodyFont = 'SF Pro Text';
+  static const String bodyFont = 'Inter';
 
   /// 20pt and up. Tighter apertures and spacing, drawn for large sizes.
-  static const String displayFont = 'SF Pro Display';
+  static const String displayFont = 'Inter Display';
 
   /// Running copy only. Headings and labels stay on the heavy cuts, so the
   /// contrast between a title and the prose under it is what carries the

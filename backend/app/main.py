@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notifications, org_documents, quiz_progress, rooms, users
+from app.api.routes import billing, challenges, chat, documents, flashcards, generate, health, notes, notifications, org_documents, quiz_progress, rooms, users
 from app.core.config import settings
 from app.services.ai_generator.generator import GenerationUnavailableError
 from app.services.document_processor.extractor import get_ocr_health
@@ -35,6 +35,17 @@ async def lifespan(_: FastAPI):
             asyncio.create_task(asyncio.to_thread(_get_doctr_ocr))
         except Exception:
             logger.exception("Failed to warm Doctr OCR during startup.")
+
+    # Audio from a run that was killed mid-transcription. The `finally` in
+    # _transcribe_note cannot survive a SIGKILL, and Railway redeploys on every
+    # push, so this is the layer that actually guarantees recordings do not
+    # linger on disk.
+    try:
+        from app.api.routes.notes import purge_orphan_note_audio
+        asyncio.create_task(asyncio.to_thread(purge_orphan_note_audio))
+    except Exception:
+        logger.exception("Failed to purge orphaned note audio during startup.")
+
     yield
 
 
@@ -77,3 +88,4 @@ app.include_router(challenges.router, prefix="/api/v1/challenges", tags=["challe
 app.include_router(rooms.router, prefix="/api/v1/rooms", tags=["rooms"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(org_documents.router, prefix="/api/v1/org", tags=["org"])
+app.include_router(notes.router, prefix="/api/v1/notes", tags=["notes"])

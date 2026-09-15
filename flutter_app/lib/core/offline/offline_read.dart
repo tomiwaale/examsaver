@@ -50,3 +50,27 @@ T? _safely<T>(T? Function() cached) {
     return null;
   }
 }
+
+/// Paint from the cache now, refresh behind it.
+///
+/// [offlineFallback] above answers "what if the server is unreachable". This
+/// answers a different question: "why is the user watching a shimmer when we
+/// already know what to draw". Every read used to await the network even when
+/// an identical answer was sitting in Hive, so every screen on every app open
+/// cost a full round trip before it showed anything.
+///
+/// Returns `(cached, fresh)`. [cached] is whatever is on disk right now —
+/// null on a first run. [fresh] is the network read, already in flight. A
+/// caller with a cached value paints it immediately and updates when [fresh]
+/// lands; a caller without one awaits [fresh] as before.
+///
+/// [fresh] carries its own errors. A caller that painted cached data should
+/// swallow them — the user is looking at real content, and replacing it with
+/// an error box because a background refresh failed is worse than being a few
+/// minutes stale.
+({T? cached, Future<T> fresh}) cacheFirst<T>({
+  required Future<T> Function() online,
+  required T? Function() cached,
+}) {
+  return (cached: _safely(cached), fresh: offlineFallback(online: online, cached: cached));
+}

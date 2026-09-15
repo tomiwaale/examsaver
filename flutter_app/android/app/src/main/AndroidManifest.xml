@@ -7,6 +7,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.android.vending.BILLING" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Recorded notes. A lecture or ward round runs 45-90 minutes with the
+         phone in a bag or a pocket; without a foreground service Android kills
+         the recorder on screen lock and the student finds out afterwards, with
+         the recording already gone. FOREGROUND_SERVICE_MICROPHONE is required
+         from API 34. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <application
         android:label="ExamSaver"
@@ -64,6 +71,14 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="examsaver_notifications" />
+
+        <!-- Keeps audio capture alive while the screen is locked. Provided by
+             the `record` plugin; declaring it here is what the plugin's docs
+             call the mandatory project setting. -->
+        <service
+            android:name="com.llfbandit.record.service.AudioRecordingService"
+            android:foregroundServiceType="microphone"
+            android:exported="false" />
 
         <!-- FCM background message handler service -->
         <service

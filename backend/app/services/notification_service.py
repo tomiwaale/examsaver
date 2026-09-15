@@ -252,6 +252,47 @@ async def notify_material_ready(
     return sent > 0
 
 
+async def notify_note_ready(
+    *,
+    supabase_client: Any,
+    user_id: str,
+    note_id: str,
+    title: str,
+) -> bool:
+    """Tell a student their recording has been transcribed.
+
+    The recording screen tells them they can close the app while it uploads and
+    transcribes, which on a bad connection can be a long while. This is what
+    closes that loop for anyone who took the advice.
+
+    Transactional, like notify_material_ready: it answers something the user
+    started, so it is gated on `push_enabled` alone rather than a category.
+    """
+    if not user_id:
+        return False
+
+    prefs = await _get_user_prefs_async(supabase_client, user_id)
+    if not prefs.get("push_enabled", True):
+        return False
+
+    tokens = await _get_user_tokens_async(supabase_client, user_id)
+    if not tokens:
+        return False
+
+    label = (title or "Your recording").strip()
+    sent, _ = await send_multicast(
+        tokens=tokens,
+        title="Your notes are ready 🎙",
+        body=f'"{_ellipsis(label)}" has been transcribed — tap to read it back.',
+        data={
+            "type": "note_ready",
+            "route": f"/materials/notes/{note_id}",
+            "note_id": note_id,
+        },
+    )
+    return sent > 0
+
+
 async def notify_material_failed(
     *,
     supabase_client: Any,

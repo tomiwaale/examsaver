@@ -111,6 +111,36 @@ class UpgradeGuard {
         (updated.uploadsRemaining ?? 0) > 0;
   }
 
+  /// Gate a recording before the microphone opens.
+  ///
+  /// Checked on the way in rather than on the way out: a student who has run
+  /// out should find that out before they start, not after recording a whole
+  /// lecture and watching a 40 MB upload fail. The server checks again against
+  /// the declared duration — this is the half that saves them the wasted
+  /// recording.
+  static Future<bool> checkNoteMinutes(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
+    final sub = ref.read(subscriptionProvider);
+    final remaining = sub.noteMinutesRemaining;
+    if (remaining == null || remaining > 0) return true;
+
+    await _showPaywall(
+      context,
+      ref,
+      UpgradeReason.noteMinutesLimit,
+      customMessage:
+          "You've used all ${sub.limits.noteMinutesPerMonth} recording "
+          "minutes this month. Upgrade to keep recording.",
+    );
+    final updated = ref.read(subscriptionProvider);
+    return updated.noteMinutesRemaining == null ||
+        (updated.noteMinutesRemaining ?? 0) > 0;
+  }
+
   /// Gate difficulty selection — called when user taps Medium/Hard.
   static Future<bool> checkDifficulty(
     BuildContext context,
@@ -262,6 +292,7 @@ class UpgradeGuard {
         'analytics_locked' => UpgradeReason.analyticsLocked,
         'streak_freeze_locked' => UpgradeReason.streakFreezeLocked,
         'streak_restore_locked' => UpgradeReason.streakRestoreLocked,
+        'note_minutes_limit' => UpgradeReason.noteMinutesLimit,
         _ => UpgradeReason.generic,
       };
 }

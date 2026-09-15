@@ -18,6 +18,9 @@ class PlanLimits {
   final bool hasOfflineMode;
   final bool hasExamSimulation;
 
+  /// Recording minutes per month. -1 = unlimited.
+  final int noteMinutesPerMonth;
+
   const PlanLimits({
     required this.uploadsPerMonth,
     required this.maxFileSizeMb,
@@ -35,6 +38,7 @@ class PlanLimits {
     required this.hasAnalytics,
     required this.hasOfflineMode,
     required this.hasExamSimulation,
+    this.noteMinutesPerMonth = 30,
   });
 
   factory PlanLimits.fromJson(Map<String, dynamic> j) => PlanLimits(
@@ -56,6 +60,8 @@ class PlanLimits {
         hasAnalytics: j['has_analytics'] as bool,
         hasOfflineMode: j['has_offline_mode'] as bool,
         hasExamSimulation: j['has_exam_simulation'] as bool,
+        // Nullable: a backend deployed before migration 105 omits this key.
+        noteMinutesPerMonth: j['note_minutes_per_month'] as int? ?? 30,
       );
 
   static const free = PlanLimits(
@@ -75,6 +81,7 @@ class PlanLimits {
     hasAnalytics: false,
     hasOfflineMode: false,
     hasExamSimulation: false,
+    noteMinutesPerMonth: 30,
   );
 }
 
@@ -82,11 +89,20 @@ class UsageStats {
   final int uploadsUsed;
   final int chatMessagesUsed;
 
-  const UsageStats({this.uploadsUsed = 0, this.chatMessagesUsed = 0});
+  /// Seconds, not minutes: a 40-second note shouldn't cost a whole one, and
+  /// the server reconciles against the provider's own measurement.
+  final int noteSecondsUsed;
+
+  const UsageStats({
+    this.uploadsUsed = 0,
+    this.chatMessagesUsed = 0,
+    this.noteSecondsUsed = 0,
+  });
 
   factory UsageStats.fromJson(Map<String, dynamic> j) => UsageStats(
         uploadsUsed: j['uploads_used'] as int? ?? 0,
         chatMessagesUsed: j['chat_messages_used'] as int? ?? 0,
+        noteSecondsUsed: j['note_seconds_used'] as int? ?? 0,
       );
 }
 
@@ -187,6 +203,17 @@ class SubscriptionState {
   int? get uploadsRemaining {
     if (limits.uploadsPerMonth == -1) return null;
     final remaining = limits.uploadsPerMonth - usage.uploadsUsed;
+    return remaining < 0 ? 0 : remaining;
+  }
+
+  /// Recording minutes left this month, or null when uncapped.
+  ///
+  /// Rounded down, so a student with 90 seconds left is told they have 1
+  /// minute rather than 2 and then refused.
+  int? get noteMinutesRemaining {
+    if (limits.noteMinutesPerMonth == -1) return null;
+    final remaining =
+        limits.noteMinutesPerMonth - (usage.noteSecondsUsed ~/ 60);
     return remaining < 0 ? 0 : remaining;
   }
 

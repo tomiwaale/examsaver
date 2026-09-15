@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../notes/screens/notes_list_screen.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -38,253 +39,280 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     final subjectsAsync = ref.watch(subjectsProvider);
     final deletingMaterialId = ref.watch(materialDeleteProvider);
 
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppColors.primary,
-          onRefresh: () async {
-            ref.invalidate(subjectsProvider);
-            await ref.read(materialsProvider.notifier).refresh();
-          },
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Materials',
-                          style: AppTextStyles.headingLarge),
-                      IconButton(
-                        onPressed: () => context.push('/materials/add'),
-                        icon: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.add_rounded,
-                              color: Colors.white, size: 20),
+    // Documents and notes are both things you study from, so they share a tab
+    // rather than spending one of the five bottom-nav slots. The title and the
+    // tab bar are pinned above the scroll view so switching tabs does not also
+    // scroll the header away.
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Row(
+                  children: [
+                    const Text('Materials', style: AppTextStyles.headingLarge),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => context.push('/materials/add'),
+                      icon: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (v) => setState(() => _query = v.toLowerCase()),
-                    decoration: InputDecoration(
-                      hintText: 'Search materials…',
-                      prefixIcon: const Icon(Icons.search_rounded,
-                          color: AppColors.textMuted),
-                      suffixIcon: _query.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded,
-                                  color: AppColors.textMuted),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: AppColors.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
+                        child: const Icon(Icons.add_rounded,
+                            color: Colors.white, size: 20),
                       ),
                     ),
+                  ],
+                ),
+              ),
+              const TabBar(
+                labelColor: AppColors.primary,
+                unselectedLabelColor: AppColors.textSecondary,
+                indicatorColor: AppColors.primary,
+                labelStyle: AppTextStyles.labelLarge,
+                tabs: [Tab(text: 'Documents'), Tab(text: 'My Notes')],
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _buildDocuments(context, ref, materialsAsync, subjectsAsync,
+                        deletingMaterialId),
+                    const NotesListView(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDocuments(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<MaterialModel>> materialsAsync,
+    AsyncValue<List<SubjectModel>> subjectsAsync,
+    String? deletingMaterialId,
+  ) {
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () async {
+        ref.invalidate(subjectsProvider);
+        await ref.read(materialsProvider.notifier).refresh();
+      },
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (v) => setState(() => _query = v.toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'Search materials…',
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      color: AppColors.textMuted),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded,
+                              color: AppColors.textMuted),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppColors.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
                 ),
               ),
-              // Subject filter chips
-              subjectsAsync.when(
-                loading: () =>
-                    const SliverToBoxAdapter(child: SizedBox.shrink()),
-                error: (_, __) =>
-                    const SliverToBoxAdapter(child: SizedBox.shrink()),
-                data: (subjects) => SliverToBoxAdapter(
-                  child: _SubjectFilterRow(
-                    subjects: subjects,
-                    selectedId: _selectedSubjectId,
-                    onSelected: (id) => setState(() => _selectedSubjectId = id),
-                    onAdd: () => _showCreateSubjectSheet(context),
-                    onDelete: (s) => _deleteSubject(s),
-                  ),
+            ),
+          ),
+          // Subject filter chips
+          subjectsAsync.when(
+            loading: () => const SliverToBoxAdapter(child: SizedBox.shrink()),
+            error: (_, __) =>
+                const SliverToBoxAdapter(child: SizedBox.shrink()),
+            data: (subjects) => SliverToBoxAdapter(
+              child: _SubjectFilterRow(
+                subjects: subjects,
+                selectedId: _selectedSubjectId,
+                onSelected: (id) => setState(() => _selectedSubjectId = id),
+                onAdd: () => _showCreateSubjectSheet(context),
+                onDelete: (s) => _deleteSubject(s),
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+          materialsAsync.when(
+            loading: () => const SliverSkeletonList(count: 6),
+            error: (e, _) => SliverFillRemaining(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        color: AppColors.error, size: 40),
+                    const SizedBox(height: 12),
+                    const Text('Failed to load materials',
+                        style: AppTextStyles.labelLarge),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () =>
+                          ref.read(materialsProvider.notifier).refresh(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 8)),
-              materialsAsync.when(
-                loading: () => const SliverSkeletonList(count: 6),
-                error: (e, _) => SliverFillRemaining(
+            ),
+            data: (materials) {
+              var filtered = _query.isEmpty
+                  ? materials
+                  : materials
+                      .where((m) =>
+                          m.title.toLowerCase().contains(_query) ||
+                          (m.fileName?.toLowerCase().contains(_query) ?? false))
+                      .toList();
+
+              if (_selectedSubjectId != null) {
+                filtered = filtered
+                    .where((m) => m.subjectId == _selectedSubjectId)
+                    .toList();
+              }
+
+              if (filtered.isEmpty) {
+                return SliverFillRemaining(
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline_rounded,
-                            color: AppColors.error, size: 40),
+                        const Icon(Icons.folder_open_rounded,
+                            color: AppColors.textMuted, size: 48),
                         const SizedBox(height: 12),
-                        const Text('Failed to load materials',
-                            style: AppTextStyles.labelLarge),
-                        const SizedBox(height: 6),
-                        TextButton(
-                          onPressed: () =>
-                              ref.read(materialsProvider.notifier).refresh(),
-                          child: const Text('Retry'),
+                        Text(
+                          _query.isNotEmpty
+                              ? 'No results for "$_query"'
+                              : _selectedSubjectId != null
+                                  ? 'No materials in this subject'
+                                  : 'No materials yet',
+                          style: AppTextStyles.labelLarge
+                              .copyWith(color: AppColors.textSecondary),
                         ),
+                        if (_query.isEmpty && _selectedSubjectId == null) ...[
+                          const SizedBox(height: 6),
+                          Text('Tap + to upload your first document',
+                              style: AppTextStyles.bodySmall
+                                  .copyWith(color: AppColors.textMuted)),
+                        ],
                       ],
                     ),
                   ),
-                ),
-                data: (materials) {
-                  var filtered = _query.isEmpty
-                      ? materials
-                      : materials
-                          .where((m) =>
-                              m.title.toLowerCase().contains(_query) ||
-                              (m.fileName?.toLowerCase().contains(_query) ??
-                                  false))
-                          .toList();
+                );
+              }
 
-                  if (_selectedSubjectId != null) {
-                    filtered = filtered
-                        .where((m) => m.subjectId == _selectedSubjectId)
-                        .toList();
-                  }
+              final masteryMap =
+                  ref.watch(allMaterialsMasteryProvider).valueOrNull ?? {};
+              final subjectMap = {
+                for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
+              };
 
-                  if (filtered.isEmpty) {
-                    return SliverFillRemaining(
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.folder_open_rounded,
-                                color: AppColors.textMuted, size: 48),
-                            const SizedBox(height: 12),
-                            Text(
-                              _query.isNotEmpty
-                                  ? 'No results for "$_query"'
-                                  : _selectedSubjectId != null
-                                      ? 'No materials in this subject'
-                                      : 'No materials yet',
-                              style: AppTextStyles.labelLarge
-                                  .copyWith(color: AppColors.textSecondary),
-                            ),
-                            if (_query.isEmpty &&
-                                _selectedSubjectId == null) ...[
-                              const SizedBox(height: 6),
-                              Text('Tap + to upload your first document',
-                                  style: AppTextStyles.bodySmall
-                                      .copyWith(color: AppColors.textMuted)),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  }
+              // Mastery is the only progress signal available on this
+              // surface. Only promote material that has been started and
+              // is still incomplete; otherwise the library stays neutral.
+              MaterialModel? continuingMaterial;
+              for (final material in filtered) {
+                final mastery = masteryMap[material.id] ?? 0;
+                if (material.isReady && mastery > 0 && mastery < 100) {
+                  continuingMaterial = material;
+                  break;
+                }
+              }
 
-                  final masteryMap =
-                      ref.watch(allMaterialsMasteryProvider).valueOrNull ?? {};
-                  final subjectMap = {
-                    for (final s in subjectsAsync.valueOrNull ?? []) s.id: s,
-                  };
+              final libraryHeaderIndex = continuingMaterial == null ? 0 : 1;
 
-                  // Mastery is the only progress signal available on this
-                  // surface. Only promote material that has been started and
-                  // is still incomplete; otherwise the library stays neutral.
-                  MaterialModel? continuingMaterial;
-                  for (final material in filtered) {
-                    final mastery = masteryMap[material.id] ?? 0;
-                    if (material.isReady && mastery > 0 && mastery < 100) {
-                      continuingMaterial = material;
-                      break;
-                    }
-                  }
-
-                  final libraryHeaderIndex = continuingMaterial == null ? 0 : 1;
-
-                  return SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: EntranceScope(
-                      child: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (ctx, i) {
-                            final currentMaterial = continuingMaterial;
-                            if (currentMaterial != null && i == 0) {
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 24),
-                                child: _ContinueStudyingCard(
-                                  material: currentMaterial,
-                                  subject: currentMaterial.subjectId != null
-                                      ? subjectMap[currentMaterial.subjectId]
-                                      : null,
-                                  mastery: masteryMap[currentMaterial.id] ?? 0,
-                                  onTap: () => context.push(
-                                    '/materials/${currentMaterial.id}',
-                                  ),
-                                ),
-                              );
-                            }
-
-                            if (i == libraryHeaderIndex) {
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text('All materials',
-                                        style: AppTextStyles.headingSmall),
-                                    Text(
-                                      '${filtered.length}',
-                                      style: AppTextStyles.labelMedium
-                                          .copyWith(color: AppColors.textMuted),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
-
-                            final m = filtered[i - libraryHeaderIndex - 1];
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: FadeSlideIn.listItem(
-                                index: i - libraryHeaderIndex - 1,
-                                child: _MaterialListItem(
-                                  material: m,
-                                  subject: m.subjectId != null
-                                      ? subjectMap[m.subjectId]
-                                      : null,
-                                  mastery: masteryMap[m.id] ?? 0,
-                                  onTap: () =>
-                                      context.push('/materials/${m.id}'),
-                                  isDeleting: deletingMaterialId == m.id,
-                                  onDelete: () => _deleteMaterial(m),
-                                  onMoveToSubject: () =>
-                                      _showMoveToSubjectSheet(context, m),
-                                ),
+              return SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: EntranceScope(
+                  child: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (ctx, i) {
+                        final currentMaterial = continuingMaterial;
+                        if (currentMaterial != null && i == 0) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 24),
+                            child: _ContinueStudyingCard(
+                              material: currentMaterial,
+                              subject: currentMaterial.subjectId != null
+                                  ? subjectMap[currentMaterial.subjectId]
+                                  : null,
+                              mastery: masteryMap[currentMaterial.id] ?? 0,
+                              onTap: () => context.push(
+                                '/materials/${currentMaterial.id}',
                               ),
-                            );
-                          },
-                          childCount: filtered.length + libraryHeaderIndex + 1,
-                        ),
-                      ),
+                            ),
+                          );
+                        }
+
+                        if (i == libraryHeaderIndex) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('All materials',
+                                    style: AppTextStyles.headingSmall),
+                                Text(
+                                  '${filtered.length}',
+                                  style: AppTextStyles.labelMedium
+                                      .copyWith(color: AppColors.textMuted),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        final m = filtered[i - libraryHeaderIndex - 1];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: FadeSlideIn.listItem(
+                            index: i - libraryHeaderIndex - 1,
+                            child: _MaterialListItem(
+                              material: m,
+                              subject: m.subjectId != null
+                                  ? subjectMap[m.subjectId]
+                                  : null,
+                              mastery: masteryMap[m.id] ?? 0,
+                              onTap: () => context.push('/materials/${m.id}'),
+                              isDeleting: deletingMaterialId == m.id,
+                              onDelete: () => _deleteMaterial(m),
+                              onMoveToSubject: () =>
+                                  _showMoveToSubjectSheet(context, m),
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: filtered.length + libraryHeaderIndex + 1,
                     ),
-                  );
-                },
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 20)),
-            ],
+                  ),
+                ),
+              );
+            },
           ),
-        ),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        ],
       ),
     );
   }

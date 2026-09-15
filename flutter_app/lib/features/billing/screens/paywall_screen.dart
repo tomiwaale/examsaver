@@ -40,6 +40,7 @@ enum UpgradeReason {
   analyticsLocked,
   streakFreezeLocked,
   streakRestoreLocked,
+  noteMinutesLimit,
   generic,
 }
 
@@ -76,6 +77,8 @@ extension UpgradeReasonX on UpgradeReason {
         return "Protect your streak";
       case UpgradeReason.streakRestoreLocked:
         return 'Get your streak back';
+      case UpgradeReason.noteMinutesLimit:
+        return 'Out of recording minutes';
       case UpgradeReason.generic:
         return 'Upgrade your plan';
     }
@@ -116,6 +119,9 @@ extension UpgradeReasonX on UpgradeReason {
       case UpgradeReason.streakRestoreLocked:
         return 'Broke a long streak? Paid plans can restore it within 48 '
             'hours and pick up where you left off.';
+      case UpgradeReason.noteMinutesLimit:
+        return 'Record whole lectures and ward rounds, and turn them into '
+            'notes, questions and summaries — 10 hours a month on Standard.';
       case UpgradeReason.generic:
         return 'Get more out of ExamSaver with a paid plan.';
     }

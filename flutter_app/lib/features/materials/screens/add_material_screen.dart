@@ -11,13 +11,12 @@ import 'dart:io'
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart';
-import 'package:permission_handler/permission_handler.dart';
 import '../providers/material_upload_provider.dart';
 import '../../achievements/models/badge_model.dart';
 import '../../achievements/providers/achievements_provider.dart';
 import '../../billing/providers/subscription_provider.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../../core/router/app_router.dart';
 import '../../practice/widgets/topic_quiz_sheet.dart';
 
 class AddMaterialScreen extends ConsumerStatefulWidget {
@@ -198,7 +197,9 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     notifier.uploadFile(file, '$title.txt');
   }
 
-  Future<void> _showAddLinkSheet() async {
+  /// [youtubeFirst] only changes which example leads the sheet's copy —
+  /// the field accepts every link kind either way.
+  Future<void> _showAddLinkSheet({bool youtubeFirst = false}) async {
     if (!mounted) return;
     final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
     if (!allowed) return;
@@ -235,7 +236,8 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const Text('Add a Link', style: AppTextStyles.headingSmall),
+              Text(youtubeFirst ? 'Add a YouTube link' : 'Add a Link',
+                  style: AppTextStyles.headingSmall),
               const SizedBox(height: 4),
               Text(
                 youtubeLocked
@@ -252,7 +254,9 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                 keyboardType: TextInputType.url,
                 decoration: InputDecoration(
                   labelText: 'Link',
-                  hintText: 'https://…',
+                  hintText: youtubeFirst
+                      ? 'https://youtube.com/watch?v=…'
+                      : 'https://…',
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12)),
                   contentPadding:
@@ -313,72 +317,6 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
     ref
         .read(materialUploadProvider.notifier)
         .uploadUrl(url, title.isEmpty ? url : title);
-  }
-
-  /// Voice notes are switched off on every platform while recording is being
-  /// fixed — it dead-ends on web (the recorder writes through path_provider and
-  /// dart:io, and dart:io is stubbed out in the browser by the conditional
-  /// import at the top of this file) and is broken on mobile too.
-  ///
-  /// The recording flow below is left intact behind this flag: flip it back to
-  /// `true` to re-enable the feature, no other change needed.
-  static const bool _voiceNotesEnabled = false;
-
-  Future<void> _showVoiceRecordingSheet() async {
-    if (!_voiceNotesEnabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Voice notes are coming soon — upload a file or paste your '
-            'notes for now.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    final status = await Permission.microphone.request();
-    if (!status.isGranted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Microphone permission is required.')),
-        );
-      }
-      return;
-    }
-
-    final recorder = AudioRecorder();
-    String? recordedPath;
-
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _VoiceRecordingSheet(
-        recorder: recorder,
-        onDone: (path) {
-          recordedPath = path;
-          Navigator.of(ctx).pop();
-        },
-      ),
-    );
-
-    await recorder.dispose();
-
-    if (recordedPath != null) {
-      final file = File(recordedPath!);
-
-      if (!mounted) return;
-      final allowed = await UpgradeGuard.checkUploadQuota(context, ref);
-      if (!allowed || !mounted) return;
-
-      final sizeOk = await UpgradeGuard.checkFileSize(context, ref, file);
-      if (!sizeOk) return;
-
-      final name =
-          'Voice Note ${DateTime.now().toString().substring(0, 16)}.m4a';
-      ref.read(materialUploadProvider.notifier).uploadFile(file, name);
-    }
   }
 
   @override
@@ -447,7 +385,13 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
             const SizedBox(height: 18),
 
             _PrimaryUploadPanel(onBrowse: _pickAndUpload),
-            const SizedBox(height: 22),
+            const SizedBox(height: 14),
+
+            // YouTube is the link kind people ask for by name, and the only
+            // paid one. Buried as a third of the "Add a Link" subtitle nobody
+            // found it, so it gets its own row and its own icon.
+            _YoutubeCard(onTap: () => _showAddLinkSheet(youtubeFirst: true)),
+            const SizedBox(height: 24),
 
             const Text('Other ways to add material',
                 style: AppTextStyles.labelLarge),
@@ -457,14 +401,14 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                 _UploadOption(
                   icon: Icons.content_paste_rounded,
                   title: 'Paste Text',
-                  subtitle: 'Notes or articles',
+                  subtitle: 'Notes or an article',
                   onTap: _showPasteTextSheet,
                 ),
                 _UploadOption(
                   icon: Icons.link_rounded,
-                  title: 'Add a Link',
-                  subtitle: 'Web, Docs, YouTube',
-                  onTap: _showAddLinkSheet,
+                  title: 'Web Link',
+                  subtitle: 'Page or Google Doc',
+                  onTap: () => _showAddLinkSheet(),
                 ),
                 // No file to upload — the quiz itself becomes the material, so it
                 // lands in this list alongside everything else.
@@ -476,9 +420,9 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
                 ),
                 _UploadOption(
                   icon: Icons.mic_rounded,
-                  title: 'Voice Note',
-                  subtitle: _voiceNotesEnabled ? 'Record audio' : 'Coming soon',
-                  onTap: _voiceNotesEnabled ? _showVoiceRecordingSheet : null,
+                  title: 'Record Audio',
+                  subtitle: 'Lecture or ward round',
+                  onTap: () => context.push(AppRoutes.recordNote),
                 ),
               ],
             ),
@@ -499,13 +443,44 @@ class _AddMaterialScreenState extends ConsumerState<AddMaterialScreen> {
   }
 }
 
-class _PrimaryUploadPanel extends StatelessWidget {
+/// One accepted-format family, as shown in the "What you can upload" list.
+///
+/// Kept beside [_AddMaterialScreenState._pickAndUpload] on purpose: that
+/// method's `allowedExtensions` is what the picker actually enforces, and the
+/// two drifted before — the old copy advertised "PDF, PPTX, DOCX, TXT, images,
+/// audio, or video" while the picker also took .ppt. Change one, change both.
+class _FormatFamily {
+  final IconData icon;
+  final String label;
+  final String extensions;
+  final String hint;
+
+  const _FormatFamily(this.icon, this.label, this.extensions, this.hint);
+}
+
+const _formatFamilies = <_FormatFamily>[
+  _FormatFamily(Icons.picture_as_pdf_rounded, 'Documents',
+      'PDF · DOCX · PPTX · PPT · TXT', 'Lecture slides, notes, past papers'),
+  _FormatFamily(Icons.image_rounded, 'Images', 'PNG · JPG · JPEG',
+      'Photos of handwritten notes or a whiteboard'),
+  _FormatFamily(Icons.graphic_eq_rounded, 'Audio', 'MP3 · M4A · WAV',
+      'Recorded lectures — we transcribe them'),
+  _FormatFamily(Icons.movie_rounded, 'Video', 'MP4 · MOV',
+      'Screen recordings and lecture captures'),
+];
+
+class _PrimaryUploadPanel extends ConsumerWidget {
   final VoidCallback onBrowse;
 
   const _PrimaryUploadPanel({required this.onBrowse});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The old copy hard-coded "up to 50MB", which was wrong on every plan —
+    // free is 5MB, Standard 25MB, Premium 100MB. Read the real ceiling so the
+    // user learns their limit here rather than from a rejected upload.
+    final maxMb = ref.watch(planLimitsProvider).maxFileSizeMb;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -530,43 +505,36 @@ class _PrimaryUploadPanel extends StatelessWidget {
                     color: AppColors.primary, size: 24),
               ),
               const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Upload a study file',
-                        style: AppTextStyles.headingSmall),
-                    Text(
-                      'PDF, PPTX, DOCX, TXT, images, audio, or video up to 50MB.',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
+              const Expanded(
+                child: Text('Upload a study file',
+                    style: AppTextStyles.headingSmall),
               ),
             ],
           ),
           const SizedBox(height: 18),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceVariant,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                const Icon(Icons.add_rounded,
-                    color: AppColors.primary, size: 30),
-                const SizedBox(height: 8),
-                Text(
-                  'Drop files here or browse',
-                  style: AppTextStyles.bodyMedium
-                      .copyWith(color: AppColors.textSecondary),
-                  textAlign: TextAlign.center,
-                ),
-              ],
+          GestureDetector(
+            onTap: onBrowse,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceVariant,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  const Icon(Icons.add_rounded,
+                      color: AppColors.primary, size: 30),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Drop files here or browse',
+                    style: AppTextStyles.bodyMedium
+                        .copyWith(color: AppColors.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -575,7 +543,185 @@ class _PrimaryUploadPanel extends StatelessWidget {
             icon: Icons.folder_open_rounded,
             onTap: onBrowse,
           ),
+
+          // ── What you can upload ───────────────────────────────────────────
+          // The whole point of this panel: a student arriving with a folder of
+          // mixed material should be able to tell, without tapping anything,
+          // whether the thing in their hand is something we take.
+          const SizedBox(height: 20),
+          const Divider(height: 1, color: AppColors.divider),
+          const SizedBox(height: 16),
+          Text('WHAT YOU CAN UPLOAD',
+              style: AppTextStyles.overline
+                  .copyWith(color: AppColors.textSecondary)),
+          const SizedBox(height: 12),
+          for (final family in _formatFamilies) ...[
+            _FormatRow(family: family),
+            if (family != _formatFamilies.last) const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceVariant,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 16, color: AppColors.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Up to ${maxMb}MB per file on your plan.',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _FormatRow extends StatelessWidget {
+  final _FormatFamily family;
+
+  const _FormatRow({required this.family});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(family.icon, color: AppColors.primary, size: 17),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(family.label, style: AppTextStyles.labelMedium),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      family.extensions,
+                      style: AppTextStyles.labelSmall
+                          .copyWith(color: AppColors.primary),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                family.hint,
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// YouTube import, promoted out of the "Add a Link" subtitle.
+///
+/// Uses [Icons.smart_display_rounded] — the play-badge glyph — tinted YouTube
+/// red rather than shipping the trademarked logo as an asset. It reads as
+/// YouTube at a glance without redistributing Google's brand file.
+class _YoutubeCard extends ConsumerWidget {
+  final VoidCallback onTap;
+
+  const _YoutubeCard({required this.onTap});
+
+  static const Color _youtubeRed = Color(0xFFFF0033);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Locked on free. Shown, not hidden: the card is how people discover the
+    // feature exists, and the paywall explains the rest when they tap.
+    final locked = !ref.watch(planLimitsProvider).canYoutubeImport;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _youtubeRed.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: _youtubeRed.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.smart_display_rounded,
+                  color: _youtubeRed, size: 26),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Flexible(
+                        child: Text('YouTube video',
+                            style: AppTextStyles.labelLarge),
+                      ),
+                      if (locked) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text('Standard',
+                              style: AppTextStyles.labelSmall
+                                  .copyWith(color: AppColors.primary)),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Paste a lecture or tutorial link — we quiz you on it.',
+                    style: AppTextStyles.bodySmall
+                        .copyWith(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                color: AppColors.textMuted, size: 20),
+          ],
+        ),
       ),
     );
   }
@@ -590,7 +736,11 @@ class _UploadOptionGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 360 ? 2 : 1;
+        // Measured against the width this grid actually gets, which is the
+        // screen minus the page's 20pt side padding. The old threshold of 360
+        // was screen-sized, so a 390pt phone handed the grid 350 and dropped
+        // to a single column — every standard phone got the narrow layout.
+        final columns = constraints.maxWidth >= 320 ? 2 : 1;
         final gap = columns == 2 ? 12.0 : 10.0;
         final itemWidth =
             (constraints.maxWidth - (gap * (columns - 1))) / columns;
@@ -630,7 +780,7 @@ class _UploadOption extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 118),
+          constraints: const BoxConstraints(minHeight: 124),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: AppColors.surface,
@@ -639,52 +789,51 @@ class _UploadOption extends StatelessWidget {
               color: enabled ? Colors.transparent : AppColors.border,
             ),
           ),
-          child: Row(
+          // Stacked rather than side-by-side: at two columns on a narrow phone
+          // the old Row left the text about 100px, which broke "Start from
+          // Topic" and "Notes or articles" across lines mid-phrase.
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: AppColors.primary, size: 21),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: AppTextStyles.labelLarge),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: AppColors.textSecondary),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    if (!enabled) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceVariant,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Soon',
-                          style: AppTextStyles.labelSmall
-                              .copyWith(color: AppColors.textSecondary),
-                        ),
+                    child: Icon(icon, color: AppColors.primary, size: 20),
+                  ),
+                  const Spacer(),
+                  if (enabled)
+                    const Icon(Icons.chevron_right_rounded,
+                        color: AppColors.textMuted, size: 20)
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceVariant,
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                    ],
-                  ],
-                ),
+                      child: Text(
+                        'Soon',
+                        style: AppTextStyles.labelSmall
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ),
+                ],
               ),
-              if (enabled)
-                const Icon(Icons.chevron_right_rounded,
-                    color: AppColors.textMuted, size: 20),
+              const SizedBox(height: 12),
+              Text(title, style: AppTextStyles.labelLarge),
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary),
+              ),
             ],
           ),
         ),
@@ -884,149 +1033,6 @@ class _StatusRow extends StatelessWidget {
               color: AppColors.success, size: 16),
         ],
       ],
-    );
-  }
-}
-
-// ── Voice Recording Sheet ──────────────────────────────────────────────────────
-
-class _VoiceRecordingSheet extends StatefulWidget {
-  final AudioRecorder recorder;
-  final void Function(String path) onDone;
-
-  const _VoiceRecordingSheet({required this.recorder, required this.onDone});
-
-  @override
-  State<_VoiceRecordingSheet> createState() => _VoiceRecordingSheetState();
-}
-
-class _VoiceRecordingSheetState extends State<_VoiceRecordingSheet> {
-  bool _isRecording = false;
-  Duration _elapsed = Duration.zero;
-  late final Stopwatch _stopwatch;
-
-  @override
-  void initState() {
-    super.initState();
-    _stopwatch = Stopwatch();
-  }
-
-  @override
-  void dispose() {
-    _stopwatch.stop();
-    super.dispose();
-  }
-
-  Future<void> _startRecording() async {
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await widget.recorder.start(const RecordConfig(), path: path);
-    _stopwatch.start();
-    setState(() => _isRecording = true);
-
-    // Refresh elapsed display every second
-    Future.doWhile(() async {
-      await Future.delayed(const Duration(seconds: 1));
-      if (!mounted || !_isRecording) return false;
-      setState(() => _elapsed = _stopwatch.elapsed);
-      return true;
-    });
-  }
-
-  Future<void> _stopAndSend() async {
-    _stopwatch.stop();
-    final path = await widget.recorder.stop();
-    setState(() => _isRecording = false);
-    if (path != null) widget.onDone(path);
-  }
-
-  String _formatDuration(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 24),
-          const Text('Voice Note', style: AppTextStyles.headingSmall),
-          const SizedBox(height: 24),
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: _isRecording
-                  ? AppColors.error.withValues(alpha: 0.1)
-                  : AppColors.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
-              color: _isRecording ? AppColors.error : AppColors.primary,
-              size: 36,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            _isRecording ? _formatDuration(_elapsed) : 'Tap to start recording',
-            style: AppTextStyles.bodyMedium
-                .copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (!_isRecording)
-                ElevatedButton.icon(
-                  onPressed: _startRecording,
-                  icon: const Icon(Icons.fiber_manual_record_rounded,
-                      color: AppColors.error),
-                  label: const Text('Start Recording'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                )
-              else
-                ElevatedButton.icon(
-                  onPressed: _stopAndSend,
-                  icon: const Icon(Icons.stop_rounded),
-                  label: const Text('Stop & Upload'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.error,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

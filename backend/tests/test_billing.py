@@ -625,9 +625,20 @@ class ResolveCurrencyTests(unittest.IsolatedAsyncioTestCase):
 class SettingsTests(unittest.TestCase):
     def test_settings_load_from_backend_env_even_outside_backend_cwd(self):
         repo_root = Path(__file__).resolve().parents[2]
-        expected_env_path = repo_root / "backend" / ".env"
+        backend_dir = repo_root / "backend"
 
-        self.assertEqual(Path(Settings.model_config["env_file"]).resolve(), expected_env_path.resolve())
+        # Both files are absolute paths under backend/, so the process's cwd
+        # cannot change which config it reads. `.env.local` overrides `.env`,
+        # so order matters as much as membership.
+        configured = [
+            Path(p).resolve() for p in Settings.model_config["env_file"]
+        ]
+        self.assertEqual(
+            configured,
+            [(backend_dir / ".env").resolve(),
+             (backend_dir / ".env.local").resolve()],
+            msg="local overrides must come last, or .env would win over them",
+        )
 
         original_cwd = Path.cwd()
         try:

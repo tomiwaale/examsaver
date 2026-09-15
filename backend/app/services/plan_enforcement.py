@@ -222,6 +222,7 @@ UpgradeReason = Literal[
     "streak_freeze_locked",
     "streak_restore_locked",
     "exam_simulation_locked",
+    "note_minutes_limit",
 ]
 
 
@@ -246,10 +247,12 @@ class PlanLimits:
     has_analytics: bool
     has_offline_mode: bool
     has_exam_simulation: bool
+    note_minutes_per_month: int = 30
     # current usage
     uploads_used: int = 0
     chat_used: int = 0
     topic_quizzes_used: int = 0
+    note_seconds_used: int = 0
 
 
 def _default_plan_row(plan_id: str) -> dict:
@@ -272,6 +275,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "has_analytics": True,
             "has_offline_mode": True,
             "has_exam_simulation": True,
+            "note_minutes_per_month": 1800,
         }
     if plan_id == "standard":
         return {
@@ -292,6 +296,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "has_analytics": True,
             "has_offline_mode": False,
             "has_exam_simulation": False,
+            "note_minutes_per_month": 600,
         }
     return {
         "uploads_per_month": 3,
@@ -311,6 +316,7 @@ def _default_plan_row(plan_id: str) -> dict:
         "has_analytics": False,
         "has_offline_mode": False,
         "has_exam_simulation": False,
+        "note_minutes_per_month": 30,
     }
 
 
@@ -451,9 +457,16 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         has_analytics=p["has_analytics"],
         has_offline_mode=p["has_offline_mode"],
         has_exam_simulation=p["has_exam_simulation"],
+        # .get(): same pre-migration guard as above — the backend can deploy
+        # before migration 105 lands.
+        note_minutes_per_month=p.get(
+            "note_minutes_per_month",
+            _default_plan_row(plan_id)["note_minutes_per_month"],
+        ),
         uploads_used=u.get("uploads_used", 0),
         chat_used=u.get("chat_messages_used", 0),
         topic_quizzes_used=u.get("topic_quizzes_used", 0) or 0,
+        note_seconds_used=u.get("note_seconds_used", 0) or 0,
     )
 
 
@@ -573,6 +586,35 @@ def enforce_youtube_import(limits: PlanLimits) -> None:
             "Turning YouTube videos into questions and summaries is available "
             "on Standard and Premium plans.",
             required_plan="standard",
+        )
+
+
+def enforce_note_minutes(limits: PlanLimits, requested_seconds: int) -> None:
+    """Gate a recording on the minutes it will consume.
+
+    Metered in minutes rather than uploads because that is how transcription is
+    billed — a three-hour lecture and a thirty-second one cost wildly different
+    amounts and neither maps onto the upload count.
+
+    Checked against the duration the *device* declares, before anything has
+    been spent. The ledger is corrected to the provider's own measurement once
+    the transcript lands (see _transcribe_note). Declared-first is what lets a
+    student find out they are over the cap before they record, rather than
+    after a five-minute upload on bad wifi that was always going to be refused.
+    """
+    cap = limits.note_minutes_per_month
+    if cap == -1:
+        return
+
+    used_minutes = limits.note_seconds_used / 60.0
+    if used_minutes + (requested_seconds / 60.0) > cap:
+        remaining = max(0, int(cap - used_minutes))
+        next_plan = "standard" if limits.plan == "free" else "premium"
+        raise _upgrade_error(
+            "note_minutes_limit",
+            f"You have {remaining} of {cap} recording minutes left this month. "
+            f"Upgrade to {next_plan.title()} to keep recording.",
+            required_plan=next_plan,
         )
 
 

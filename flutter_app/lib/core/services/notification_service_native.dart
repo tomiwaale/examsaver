@@ -63,7 +63,23 @@ class NotificationService {
 
   // ── Initialise ─────────────────────────────────────────────────────────────
 
-  static Future<void> init() async {
+  /// Completes once [init] has finished. Held so callers that need the
+  /// timezone database can wait for it rather than assume it.
+  static Future<void>? _initFuture;
+
+  /// Await before touching `tz.local` or scheduling anything.
+  ///
+  /// [init] is started after the first frame — loading the IANA database and
+  /// walking the FCM platform channels is slow, and nothing the first frame
+  /// draws needs either. That leaves a window where the home screen is already
+  /// building and may schedule the daily reminder, so the scheduling entry
+  /// points below wait on this instead of reading a `tz.local` that is not set
+  /// yet. Starts init if nobody has.
+  static Future<void> get ready => _initFuture ??= _init();
+
+  static Future<void> init() => ready;
+
+  static Future<void> _init() async {
     tz.initializeTimeZones();
     final localTz = await FlutterTimezone.getLocalTimezone();
     tz.setLocalLocation(tz.getLocation(localTz));
@@ -368,6 +384,7 @@ class NotificationService {
     int dueCards = 0,
     String? materialTitle,
   }) async {
+    await ready;
     await _localNotifications.cancel(_NID.dailyReminder);
 
     final parts = time.split(':');
@@ -402,6 +419,7 @@ class NotificationService {
     int dueCards = 0,
     String? materialTitle,
   }) async {
+    await ready;
     await _localNotifications.cancel(_NID.streakAtRisk);
 
     final eightPM = _todayAt(20, 0);
