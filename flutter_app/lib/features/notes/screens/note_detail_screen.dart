@@ -46,7 +46,17 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
   final _notesFocus = FocusNode();
 
   Timer? _debounce;
-  bool _seeded = false;
+
+  // Seeded per field, not once for the screen. Arriving straight from the
+  // recorder means the note is still transcribing and BOTH texts are empty;
+  // they land later, by poll. A single _seeded latch made that a data-loss
+  // bug: the controllers stayed empty, and the first autosave — triggered by
+  // something as innocent as editing the title — wrote those empty strings
+  // back over the real transcript and notes.
+  bool _titleSeeded = false;
+  bool _transcriptSeeded = false;
+  bool _notesSeeded = false;
+
   bool _editingNotes = false;
   bool _converting = false;
   bool _saving = false;
@@ -62,14 +72,25 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
     super.dispose();
   }
 
-  /// Fill the controllers once. Re-seeding on every build would fight the
-  /// student's cursor as the background poll lands fresh rows.
+  /// Fill each controller the first time real content exists for it.
+  ///
+  /// Each field latches independently and only on non-empty content, so a
+  /// note opened mid-transcription picks up its text when it arrives, and a
+  /// field the student is already typing in is never overwritten underneath
+  /// them by a poll.
   void _seed(NoteModel note) {
-    if (_seeded) return;
-    _seeded = true;
-    _notes.text = note.notesMd ?? '';
-    _transcript.text = note.transcript ?? '';
-    _title.text = note.title;
+    if (!_titleSeeded) {
+      _title.text = note.title;
+      _titleSeeded = true;
+    }
+    if (!_transcriptSeeded && (note.transcript ?? '').trim().isNotEmpty) {
+      _transcript.text = note.transcript!;
+      _transcriptSeeded = true;
+    }
+    if (!_notesSeeded && (note.notesMd ?? '').trim().isNotEmpty) {
+      _notes.text = note.notesMd!;
+      _notesSeeded = true;
+    }
   }
 
   /// Autosave, debounced. Correcting drug names is a lot of small edits; one
@@ -87,8 +108,11 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
       await ref.read(notesProvider.notifier).save(
             widget.noteId,
             title: _title.text.trim().isEmpty ? null : _title.text.trim(),
-            transcript: _transcript.text,
-            notesMd: _notes.text,
+            // Only ever send a field that has actually been loaded. An unseeded
+            // controller holds '' because the server has not sent anything
+            // yet — not because the student cleared it.
+            transcript: _transcriptSeeded ? _transcript.text : null,
+            notesMd: _notesSeeded ? _notes.text : null,
           );
     } catch (e) {
       if (mounted) _snack(friendlyError(e, context: 'note save'));
@@ -129,7 +153,9 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen>
 
     setState(() => _editingNotes = false);
     ref.read(notesProvider.notifier).markRewriting(widget.noteId);
-    _seeded = false; // let the new write-up land in the controller
+    // Unlatch just the notes, so the fresh write-up lands in the controller.
+    // The transcript is untouched by a rewrite and must keep its edits.
+    _notesSeeded = false;
 
     try {
       await NoteUploadService.rewriteNotes(widget.noteId);
@@ -343,6 +369,18 @@ class _NotesTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Two different waits, and saying the wrong one is worse than saying
+    // nothing: while the audio is still being transcribed there is no
+    // transcript to go and read, so offering it would send the student to an
+    // empty tab.
+    if (note.status == NoteStatus.transcribing) {
+      return const _Waiting(
+        title: 'Transcribing your recording…',
+        body: 'Turning the audio into text. You can close the app — this keeps '
+            'going, and we\'ll let you know when your notes are ready.',
+      );
+    }
+
     if (note.notesPending && !note.hasNotes) {
       return const _Waiting(
         title: 'Writing up your notes…',
@@ -427,6 +465,13 @@ class _TranscriptTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (note.status == NoteStatus.transcribing) {
+      return const _Waiting(
+        title: 'Transcribing your recording…',
+        body: 'The transcript appears here as soon as it is done.',
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       children: [
