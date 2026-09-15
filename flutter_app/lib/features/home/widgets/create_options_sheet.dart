@@ -59,8 +59,14 @@ class _CreateOptionsSheet extends StatelessWidget {
             title: 'Record audio',
             subtitle: 'A lecture or ward round — we transcribe it for you',
             onTap: () {
+              // Resolve the router BEFORE popping. `context` here belongs to
+              // the sheet, and once it is popped that element is deactivated —
+              // looking an ancestor up through it then throws. It survives a
+              // fast widget test because the pop animation has not finished
+              // unmounting it yet; on a device it is a coin toss.
+              final router = GoRouter.of(context);
               Navigator.of(context).pop();
-              context.push(AppRoutes.recordNote);
+              router.push(AppRoutes.recordNote);
             },
           ),
           const SizedBox(height: 10),
@@ -70,8 +76,9 @@ class _CreateOptionsSheet extends StatelessWidget {
             title: 'Add material',
             subtitle: 'A PDF, slides, a photo, typed notes, or a link',
             onTap: () {
+              final router = GoRouter.of(context);
               Navigator.of(context).pop();
-              context.push('/materials/add');
+              router.push('/materials/add');
             },
           ),
         ],
