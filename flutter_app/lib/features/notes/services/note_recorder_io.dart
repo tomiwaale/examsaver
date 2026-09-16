@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -62,12 +63,19 @@ class _IoNoteRecorder implements NoteRecorder {
       ..start();
 
     _amplitudeSub = _recorder
-        .onAmplitudeChanged(const Duration(milliseconds: 200))
+        // 100ms, not 200: the meter shows about four seconds of history, and
+        // at five samples a second a whole word is one bar. Ten gives it
+        // enough resolution to look like speech.
+        .onAmplitudeChanged(const Duration(milliseconds: 100))
         .listen((a) {
       if (_amplitude.isClosed) return;
-      // `current` is dBFS: 0 is clipping, about -60 is silence. Map onto 0..1
-      // so the waveform doesn't need to know about decibels.
-      final normalised = ((a.current + 60) / 60).clamp(0.0, 1.0);
+      // `current` is dBFS: 0 is clipping, about -60 is silence. Speech in a
+      // lecture theatre lands around -40..-15, so mapping the full 60 dB onto
+      // 0..1 would squash every normal voice into the bottom third of the
+      // meter. Anchoring at -50 and applying a gentle curve spends the range
+      // where the signal actually is.
+      final linear = ((a.current + 50) / 50).clamp(0.0, 1.0);
+      final normalised = math.pow(linear, 0.7).toDouble();
       _amplitude.add(normalised);
     }, onError: (Object _) {
       // Amplitude is decoration. Losing it must never stop a recording.

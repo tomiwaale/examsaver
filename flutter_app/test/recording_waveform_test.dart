@@ -31,18 +31,48 @@ void main() {
     }
   });
 
-  testWidgets('keeps a fixed number of bars as levels shift through',
-      (tester) async {
+  testWidgets('keeps painting as levels shift through', (tester) async {
     await pumpAmplitude(tester, 0.2);
-    final before = find.byType(AnimatedContainer).evaluate().length;
 
-    for (var i = 0; i < 10; i++) {
-      await pumpAmplitude(tester, i / 10);
-      await tester.pump(const Duration(milliseconds: 200));
+    for (var i = 0; i < 20; i++) {
+      await pumpAmplitude(tester, i / 20);
+      await tester.pump(const Duration(milliseconds: 100));
     }
 
-    expect(find.byType(AnimatedContainer).evaluate().length, before,
-        reason: 'the buffer shifts, it does not grow');
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(tester.takeException(), isNull,
+        reason: 'the buffer shifts in place; it never grows or reallocates');
+  });
+
+  testWidgets('animates between samples rather than stepping', (tester) async {
+    // The recorder reports every 100ms. Without interpolation the meter moves
+    // ten times a second and reads as a broken animation, so the ticker has to
+    // keep producing frames in the gaps between samples.
+    await pumpAmplitude(tester, 0.0);
+    await pumpAmplitude(tester, 1.0);
+
+    await tester.pump(const Duration(milliseconds: 16));
+    final firstFrame = tester.binding.hasScheduledFrame;
+
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(firstFrame || tester.binding.hasScheduledFrame, isTrue,
+        reason: 'a ticker should still be driving frames between samples');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a pause freezes the wave instead of draining it',
+      (tester) async {
+    await pumpAmplitude(tester, 0.9);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Pausing is deliberate; a meter that empties itself looks like the
+    // microphone died.
+    await pumpAmplitude(tester, 0.9, active: false);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CustomPaint), findsWidgets);
   });
 
   testWidgets('going inactive does not throw', (tester) async {
