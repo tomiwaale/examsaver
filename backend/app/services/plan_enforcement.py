@@ -223,6 +223,7 @@ UpgradeReason = Literal[
     "streak_restore_locked",
     "exam_simulation_locked",
     "note_minutes_limit",
+    "clinical_case_limit",
 ]
 
 
@@ -248,11 +249,13 @@ class PlanLimits:
     has_offline_mode: bool
     has_exam_simulation: bool
     note_minutes_per_month: int = 30
+    clinical_cases_per_month: int = 0
     # current usage
     uploads_used: int = 0
     chat_used: int = 0
     topic_quizzes_used: int = 0
     note_seconds_used: int = 0
+    clinical_cases_used: int = 0
 
 
 def _default_plan_row(plan_id: str) -> dict:
@@ -276,6 +279,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "has_offline_mode": True,
             "has_exam_simulation": True,
             "note_minutes_per_month": 1800,
+            "clinical_cases_per_month": 12,
         }
     if plan_id == "standard":
         return {
@@ -297,6 +301,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "has_offline_mode": False,
             "has_exam_simulation": False,
             "note_minutes_per_month": 600,
+            "clinical_cases_per_month": 4,
         }
     return {
         "uploads_per_month": 3,
@@ -317,6 +322,7 @@ def _default_plan_row(plan_id: str) -> dict:
         "has_offline_mode": False,
         "has_exam_simulation": False,
         "note_minutes_per_month": 30,
+        "clinical_cases_per_month": 1,
     }
 
 
@@ -437,6 +443,11 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
             "topic_quizzes_per_month",
             _default_plan_row(plan_id)["topic_quizzes_per_month"],
         ),
+        # .get(): same pre-migration guard as topic_quizzes_per_month above.
+        clinical_cases_per_month=p.get(
+            "clinical_cases_per_month",
+            _default_plan_row(plan_id)["clinical_cases_per_month"],
+        ),
         can_set_difficulty=p["can_set_difficulty"],
         can_usmle_mode=p["can_usmle_mode"],
         # .get(): same pre-migration guard as topic_quizzes_per_month above —
@@ -466,6 +477,7 @@ async def get_plan_limits(user_id: str, sb: AClient) -> PlanLimits:
         uploads_used=u.get("uploads_used", 0),
         chat_used=u.get("chat_messages_used", 0),
         topic_quizzes_used=u.get("topic_quizzes_used", 0) or 0,
+        clinical_cases_used=u.get("clinical_cases_used", 0) or 0,
         note_seconds_used=u.get("note_seconds_used", 0) or 0,
     )
 
@@ -540,6 +552,32 @@ def enforce_topic_quiz_quota(limits: PlanLimits) -> None:
             f"You've used all {cap} topic quizzes this month on the "
             f"{limits.plan.title()} plan. Upgrade to {next_plan.title()} for "
             f"{next_limit} — or upload your notes to quiz from your own syllabus.",
+            required_plan=next_plan,
+        )
+
+
+def enforce_clinical_case_quota(limits: PlanLimits) -> None:
+    """Clinical case sessions are the most expensive thing in the app.
+
+    Unlike topic quizzes, where the quota exists to stop a free user routing
+    around the upload paywall, this one is also a margin control: the session is
+    conversational, so Deepgram streams the student's speech in by the minute
+    and Aura reads the patient's replies back. Pre-generated audio takes the
+    common path to free, but the student's own speech is metered whatever we do.
+
+    Charged ONCE, at session start, and nowhere else. A 402 forty minutes into a
+    clerking would destroy forty minutes of work; runtime cost is bounded by the
+    circuit breakers on the session row instead.
+    """
+    cap = limits.clinical_cases_per_month
+    if cap != -1 and limits.clinical_cases_used >= cap:
+        next_plan = "standard" if limits.plan == "free" else "premium"
+        next_limit = "4" if limits.plan == "free" else "12"
+        used = "your free case" if cap == 1 else f"all {cap} cases"
+        raise _upgrade_error(
+            "clinical_case_limit",
+            f"You've used {used} this month on the {limits.plan.title()} plan. "
+            f"Upgrade to {next_plan.title()} for {next_limit} clinical cases a month.",
             required_plan=next_plan,
         )
 

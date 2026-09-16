@@ -62,6 +62,15 @@ _ACTION_TYPE_ALIASES = {
     "format_notes": "notes",
     "transcribe_media": "transcribe",
     "transcribe_youtube": "transcribe",
+    # Clinical case scenarios. All five collapse to one row so the dashboard
+    # shows "case" rather than five fragments, and "case" is deliberately not a
+    # question type, so the headline question/flashcard/summary figures in
+    # ai_logs_question_types() are unaffected.
+    "case_patient": "case",
+    "case_classify": "case",
+    "case_consultant": "case",
+    "case_judge": "case",
+    "case_draft": "case",
 }
 
 

@@ -92,6 +92,16 @@ class Settings(BaseSettings):
     generation_fallback_models: str = "gemini-3.6-flash,gemini-flash-lite-latest,gemini-flash-latest"
     mcq_model: str = "gemini-2.5-flash-lite"
     chat_model: str = "gemini-2.5-flash-lite"
+
+    # Clinical case scenarios. The patient and the classifier are boxed in by
+    # the leak check and a closed enum, so a weaker model degrades gracefully
+    # there; the consultant is the only surface where quality is PERCEIVED
+    # rather than enforced, and it is a handful of calls against the patient's
+    # dozens, so it gets the tier up.
+    case_patient_model: str = "gemini-2.5-flash-lite"
+    case_classifier_model: str = "gemini-2.5-flash-lite"
+    case_consultant_model: str = "gemini-2.5-flash"
+    case_judge_model: str = "gemini-2.5-flash"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20
@@ -191,6 +201,27 @@ class Settings(BaseSettings):
     def chat_model_chain(self) -> list[str]:
         """Chat model, then general generation model, then its fallbacks."""
         return self._model_chain(self.chat_model, self.generation_model)
+
+    @property
+    def case_patient_model_chain(self) -> list[str]:
+        """Patient renderer, then the chat model, then the usual fallbacks."""
+        return self._model_chain(self.case_patient_model, self.chat_model)
+
+    @property
+    def case_classifier_model_chain(self) -> list[str]:
+        """Utterance classifier — constrained output, so cheap is fine."""
+        return self._model_chain(self.case_classifier_model, self.generation_model)
+
+    @property
+    def case_consultant_model_chain(self) -> list[str]:
+        """The viva. One tier up: this is the surface students judge."""
+        return self._model_chain(self.case_consultant_model, self.chat_model)
+
+    @property
+    def case_judge_model_chain(self) -> list[str]:
+        """Accept/reject against doctor-written phrasings. One call, so accuracy
+        is worth more than the saving."""
+        return self._model_chain(self.case_judge_model, self.generation_model)
 
     def _model_chain(self, *primaries: str) -> list[str]:
         chain: list[str] = []

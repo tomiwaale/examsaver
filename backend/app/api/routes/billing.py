@@ -690,11 +690,19 @@ async def get_billing_status(
                 "note_minutes_per_month",
                 30 if plan_id == "free" else (600 if plan_id == "standard" else 1800),
             ),
+            # Same plan-aware default as above, for the same reason: before
+            # migration 108 lands this must not tell a Premium user they have
+            # no clinical cases while the backend would have started one.
+            "clinical_cases_per_month": p.get(
+                "clinical_cases_per_month",
+                1 if plan_id == "free" else (4 if plan_id == "standard" else 12),
+            ),
         },
         "usage": {
             "uploads_used": u.get("uploads_used", 0),
             "chat_messages_used": u.get("chat_messages_used", 0),
             "note_seconds_used": u.get("note_seconds_used", 0) or 0,
+            "clinical_cases_used": u.get("clinical_cases_used", 0) or 0,
         },
     }
 
