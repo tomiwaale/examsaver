@@ -1,0 +1,14 @@
+# The voice worker runs in its own venv (./.venv-voice), deliberately.
+#
+# livekit-agents pins its own websockets/aiohttp ranges, and backend
+# requirements.txt pins supabase==2.15.1 and httpx==0.28.1 exactly. Sharing one
+# environment means one of the two loses. The worker imports app.* for the
+# engine, so it also needs the handful of backend packages that path touches —
+# not the whole server.
+livekit-agents[deepgram,silero]~=1.5
+livekit-api~=1.0
+google-genai==1.5.0
+supabase==2.15.1
+pydantic==2.7.1
+pydantic-settings==2.3.0
+python-dotenv==1.0.1

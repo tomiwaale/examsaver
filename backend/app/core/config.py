@@ -102,6 +102,31 @@ class Settings(BaseSettings):
     case_classifier_model: str = "gemini-2.5-flash-lite"
     case_consultant_model: str = "gemini-2.5-flash"
     case_judge_model: str = "gemini-2.5-flash"
+
+    # ── Voice, for clinical cases ────────────────────────────────────────
+    #
+    # LiveKit Cloud carries the audio. Hand-rolling a Deepgram websocket would
+    # give us a transcript and nothing else — no VAD, no turn-taking, no
+    # barge-in, no reconnection. On a Nigerian mobile network the transport
+    # resilience is worth more than the transcript.
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+
+    # The worker registers under this name and rooms dispatch it explicitly, so
+    # it never joins a room that is not a case session.
+    livekit_agent_name: str = "examsaver-patient"
+
+    # nova-3-medical is trained on clinical speech, which is the whole reason
+    # Deepgram is already in this codebase (see transcription/deepgram.py).
+    # Keyterm prompting is documented for Nova-3; whether it applies to the
+    # medical variant is UNVERIFIED and needs a real test with Nigerian
+    # speakers before the case library fills.
+    case_stt_model: str = "nova-3-medical"
+    # Aura-1, not Aura-2: half the rate, and most of the patient's speech is
+    # pre-generated at publish time anyway.
+    case_tts_model: str = "aura-asteria-en"
+    case_tts_model_male: str = "aura-orion-en"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20

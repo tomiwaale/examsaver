@@ -32,7 +32,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator import generator
-from app.services.case_engine import classifier, consultant, judge, patient
+from app.services.case_engine import consultant, judge, turns
 from app.services.case_engine import scoring
 from app.services.case_engine.library import BlueprintUnusableError, LoadedCase, load_revision
 from app.services.plan_enforcement import (
@@ -46,9 +46,6 @@ router = APIRouter()
 # Circuit breakers, not meters. Hitting one advances the phase rather than
 # raising: the cost stops climbing and the student still gets marked on what
 # they did. See migration 108.
-MAX_TURNS_PER_SESSION = 120
-MAX_LLM_CALLS_PER_SESSION = 90
-
 CLERKING_PHASES = (
     "biodata", "presenting_complaint", "hpc", "systemic_review", "past_history",
     "drug_history", "family_history", "social_history", "summary", "examination",
@@ -375,58 +372,36 @@ async def take_turn(
 
     # Circuit breaker. Not a 402 — the phase advances with a fixed line, which
     # is both a cost ceiling and realistic exam pressure.
-    if session["turn_count"] >= MAX_TURNS_PER_SESSION:
+    if turns.breaker_tripped(session["turn_count"]):
         return await _force_advance(sb, session, loaded)
 
-    hits = loaded.matcher.match(
-        req.utterance, phases=[phase] if req.scope_to_phase else None)
+    outcome = await turns.take_turn(
+        req.utterance, loaded, phase,
+        session.get("matched_rubric") or {},
+        list(session.get("penalties") or []),
+        chat=generator._chat,
+        patient_model_chain=settings.case_patient_model_chain,
+        classifier_model_chain=settings.case_classifier_model_chain,
+        user_id=current_user.id,
+        scope_to_phase=req.scope_to_phase,
+        llm_calls_used=session.get("llm_call_count") or 0,
+    )
+    reply = outcome.reply
+    matched_out = outcome.matched
 
-    used_classifier = False
-    if not hits:
-        # The constrained fallback, and only when cues missed. It returns rubric
-        # ids rather than content ids, so its results credit the mark but cannot
-        # make the patient say anything.
-        found = await classifier.classify(
-            req.utterance, loaded.rubric, phase,
-            chat=generator._chat,
-            model_chain=settings.case_classifier_model_chain,
-            user_id=current_user.id, case_id=loaded.case_id,
-        )
-        used_classifier = bool(found)
-        for hit in found:
-            _credit(session, hit.item_id, hit.confidence, req.utterance, loaded)
-
-    matched_out = []
-    for hit in hits:
-        rid = loaded.rubric_id_for(hit.content_id)
-        if rid:
-            _credit(session, rid, hit.confidence, req.utterance, loaded)
-        matched_out.append({
-            "content_id": hit.content_id, "rubric_id": rid,
-            "tier": hit.tier, "confidence": round(hit.confidence, 3),
-        })
-
-    # Commit the credit BEFORE the reply is generated.
+    # Commit the credit BEFORE anything else can fail.
     await sb.table("clinical_case_sessions").update({
-        "matched_rubric": session["matched_rubric"],
-        "penalties": session["penalties"],
+        "matched_rubric": outcome.matched_rubric,
+        "penalties": outcome.penalties,
         "turn_count": session["turn_count"] + 1,
         "last_turn_at": "now()",
     }).eq("id", session_id).execute()
-
-    reply = await patient.render(
-        req.utterance, hits, loaded.content, loaded.persona, loaded.lexicon(phase),
-        chat=generator._chat,
-        model_chain=settings.case_patient_model_chain,
-        user_id=current_user.id, case_id=loaded.case_id,
-        allow_model=session["llm_call_count"] < MAX_LLM_CALLS_PER_SESSION,
-    )
 
     await sb.table("clinical_case_turns").insert([
         {"session_id": session_id, "role": "student", "phase": phase,
          "content": req.utterance, "client_turn_id": req.client_turn_id,
          "matched_rubric_ids": [m["rubric_id"] for m in matched_out if m["rubric_id"]],
-         "match_source": "classifier" if used_classifier else ("cue" if hits else "none")},
+         "match_source": outcome.match_source},
         {"session_id": session_id, "role": reply.who, "phase": phase,
          "content": reply.text, "render_source": reply.source},
     ]).execute()
@@ -498,9 +473,8 @@ async def _replay(sb, session: dict, student_turn: dict) -> TurnResponse:
 
 async def _force_advance(sb, session: dict, loaded: "LoadedCase") -> TurnResponse:
     """The circuit breaker fired. Move on rather than refuse."""
-    nudge = ("The consultant is waiting. Wrap up what you have and present "
-             "the case.")
-    nxt = "presentation" if session["phase"] != "presentation" else "viva"
+    nudge = turns.BREAKER_LINE
+    nxt = turns.next_phase_after_breaker(session["phase"])
     await sb.table("clinical_case_sessions").update(
         {"phase": nxt, "last_turn_at": "now()"}).eq("id", session["id"]).execute()
     await sb.table("clinical_case_turns").insert({
