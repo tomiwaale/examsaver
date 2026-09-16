@@ -20,6 +20,7 @@ import '../../features/exam/screens/exams_screen.dart';
 import '../../features/materials/screens/materials_screen.dart';
 import '../../features/materials/screens/add_material_screen.dart';
 import '../../features/notes/screens/note_detail_screen.dart';
+import '../../features/case_scenario/screens/case_library_screen.dart';
 import '../../features/notes/screens/notes_list_screen.dart';
 import '../../features/notes/screens/record_note_screen.dart';
 import '../../features/materials/screens/material_detail_screen.dart';
@@ -387,6 +388,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) =>
             slideUp(state, const RecordNoteScreen()),
       ),
+
+      // Clinical cases. The library slides forward like any other list; the
+      // session itself is a slideUp takeover, because a clerking is one
+      // sustained task and should feel like leaving the app behind.
+      GoRoute(
+        path: AppRoutes.caseLibrary,
+        pageBuilder: (context, state) =>
+            slideForward(state, const CaseLibraryScreen()),
+      ),
       GoRoute(
         path: AppRoutes.messages,
         pageBuilder: (context, state) =>
@@ -620,6 +630,14 @@ class AppRoutes {
   // One segment on purpose — it is the launcher-shortcut target and the thing
   // you would type into a support thread.
   static const recordNote = '/record';
+
+  // Clinical case scenarios. Full-screen takeovers, outside the shell: a
+  // clerking is a single sustained task and the bottom nav would invite a
+  // student to wander out of a session they are being marked on.
+  static const caseLibrary = '/cases';
+  static const caseBrief = '/cases/:caseId/brief';
+  static const caseSession = '/cases/session/:sessionId';
+  static const caseReport = '/cases/report/:sessionId';
 
   static const messages = '/messages';
   static const messageThread = '/messages/:conversationId';

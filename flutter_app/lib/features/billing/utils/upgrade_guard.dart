@@ -276,6 +276,26 @@ class UpgradeGuard {
     return ref.read(subscriptionProvider).isPaid;
   }
 
+  /// Check BEFORE starting a case. A session is charged at start and cannot be
+  /// part-refunded, so meeting the paywall here is far kinder than meeting it
+  /// after the student has chosen a case and read the brief.
+  static Future<bool> checkClinicalCase(
+      BuildContext context, WidgetRef ref) async {
+    await _awaitLoad(ref);
+    if (!context.mounted) return false;
+
+    bool hasRoom() {
+      final limits = ref.read(planLimitsProvider);
+      final cap = limits.clinicalCasesPerMonth;
+      if (cap == -1) return true;
+      return ref.read(usageProvider).clinicalCasesUsed < cap;
+    }
+
+    if (hasRoom()) return true;
+    await _showPaywall(context, ref, UpgradeReason.clinicalCaseLimit);
+    return hasRoom();
+  }
+
   static UpgradeReason _reasonFromString(String s) => switch (s) {
         'file_too_large' => UpgradeReason.fileTooLarge,
         'upload_limit' => UpgradeReason.uploadLimit,
@@ -293,6 +313,7 @@ class UpgradeGuard {
         'streak_freeze_locked' => UpgradeReason.streakFreezeLocked,
         'streak_restore_locked' => UpgradeReason.streakRestoreLocked,
         'note_minutes_limit' => UpgradeReason.noteMinutesLimit,
+        'clinical_case_limit' => UpgradeReason.clinicalCaseLimit,
         _ => UpgradeReason.generic,
       };
 }

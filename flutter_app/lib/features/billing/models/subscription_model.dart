@@ -21,6 +21,9 @@ class PlanLimits {
   /// Recording minutes per month. -1 = unlimited.
   final int noteMinutesPerMonth;
 
+  /// Clinical case sessions a month. -1 = unlimited.
+  final int clinicalCasesPerMonth;
+
   const PlanLimits({
     required this.uploadsPerMonth,
     required this.maxFileSizeMb,
@@ -39,6 +42,7 @@ class PlanLimits {
     required this.hasOfflineMode,
     required this.hasExamSimulation,
     this.noteMinutesPerMonth = 30,
+    this.clinicalCasesPerMonth = 1,
   });
 
   factory PlanLimits.fromJson(Map<String, dynamic> j) => PlanLimits(
@@ -62,6 +66,10 @@ class PlanLimits {
         hasExamSimulation: j['has_exam_simulation'] as bool,
         // Nullable: a backend deployed before migration 105 omits this key.
         noteMinutesPerMonth: j['note_minutes_per_month'] as int? ?? 30,
+        // Nullable-tolerant like every field here: the backend can deploy
+        // ahead of its migration, and a hard cast would crash the app on a
+        // payload that is merely older than this build.
+        clinicalCasesPerMonth: j['clinical_cases_per_month'] as int? ?? 1,
       );
 
   static const free = PlanLimits(
@@ -82,6 +90,7 @@ class PlanLimits {
     hasOfflineMode: false,
     hasExamSimulation: false,
     noteMinutesPerMonth: 30,
+    clinicalCasesPerMonth: 1,
   );
 }
 
@@ -93,16 +102,21 @@ class UsageStats {
   /// the server reconciles against the provider's own measurement.
   final int noteSecondsUsed;
 
+  /// Whole sessions, charged once at start — never part-used.
+  final int clinicalCasesUsed;
+
   const UsageStats({
     this.uploadsUsed = 0,
     this.chatMessagesUsed = 0,
     this.noteSecondsUsed = 0,
+    this.clinicalCasesUsed = 0,
   });
 
   factory UsageStats.fromJson(Map<String, dynamic> j) => UsageStats(
         uploadsUsed: j['uploads_used'] as int? ?? 0,
         chatMessagesUsed: j['chat_messages_used'] as int? ?? 0,
         noteSecondsUsed: j['note_seconds_used'] as int? ?? 0,
+        clinicalCasesUsed: j['clinical_cases_used'] as int? ?? 0,
       );
 }
 

@@ -41,6 +41,7 @@ enum UpgradeReason {
   streakFreezeLocked,
   streakRestoreLocked,
   noteMinutesLimit,
+  clinicalCaseLimit,
   generic,
 }
 
@@ -79,6 +80,8 @@ extension UpgradeReasonX on UpgradeReason {
         return 'Get your streak back';
       case UpgradeReason.noteMinutesLimit:
         return 'Out of recording minutes';
+      case UpgradeReason.clinicalCaseLimit:
+        return 'Out of clinical cases';
       case UpgradeReason.generic:
         return 'Upgrade your plan';
     }
@@ -122,6 +125,10 @@ extension UpgradeReasonX on UpgradeReason {
       case UpgradeReason.noteMinutesLimit:
         return 'Record whole lectures and ward rounds, and turn them into '
             'notes, questions and summaries — 10 hours a month on Standard.';
+      case UpgradeReason.clinicalCaseLimit:
+        return 'Clerk a virtual patient end to end, present to a consultant '
+            'and get marked the way finals are marked — 12 cases a month on '
+            'Premium.';
       case UpgradeReason.generic:
         return 'Get more out of ExamSaver with a paid plan.';
     }
