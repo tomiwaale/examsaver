@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Case Engine Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  --ink:#141726; --ink2:#4a5068; --ink3:#878da6;
+  --bg:#eef0f5; --card:#fff; --sub:#f6f7fb; --rule:#dcdfea;
+  --accent:#2d3186; --accent2:#4b50c8; --accentsub:#eceefa;
+  --ok:#1b6b48; --oksub:#e7f3ed; --flag:#b3261e; --flagsub:#fbeceb;
+  --warn:#8a5a00; --warnsub:#fbf2e0;
+  --body:"Inter",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --ink:#e7e9f2; --ink2:#a6abc4; --ink3:#767c96;
+  --bg:#0d0f1c; --card:#161929; --sub:#1c2032; --rule:#2a2e46;
+  --accent:#9aa0f0; --accent2:#b6baf8; --accentsub:#21244a;
+  --ok:#6cd0a0; --oksub:#152e20; --flag:#ff8d82; --flagsub:#39201d;
+  --warn:#e5b65f; --warnsub:#32250e;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1500px;margin:0 auto;padding-inline:18px;padding-block:0 40px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;justify-content:space-between;
+  padding-block:18px 14px;border-bottom:1px solid var(--rule);margin-bottom:18px}
+h1{font-size:19px;font-weight:700;margin:0;letter-spacing:-.01em}
+.sub{font-family:var(--mono);font-size:11px;color:var(--ink3);letter-spacing:.04em;text-transform:uppercase}
+.badge{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 8px;border-radius:3px;background:var(--accentsub);color:var(--accent)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 260px;gap:16px;align-items:start}
+@media(max-width:1200px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rail{grid-column:1/-1}}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;
+  border-bottom:1px solid var(--rule);background:var(--sub)}
+.ch h2{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--ink3);margin:0}
+.cb{padding:12px 14px}
+select,input[type=text]{font:14px var(--body);color:var(--ink);background:var(--sub);
+  border:1px solid var(--rule);border-radius:6px;padding:8px 10px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+button{font:600 13px var(--body);border:1px solid var(--rule);background:var(--card);color:var(--ink);
+  border-radius:6px;padding:8px 12px;cursor:pointer}
+button:hover{background:var(--sub)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) button.primary{color:#11132a}}
+.row{display:flex;gap:8px;align-items:center}
+.row>input{flex:1}
+label.chk{display:flex;gap:7px;align-items:center;font-size:12.5px;color:var(--ink2);white-space:nowrap;cursor:pointer}
+/* transcript */
+#log{max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:12px 14px}
+.msg{max-width:88%;padding:8px 11px;border-radius:9px;font-size:14px;line-height:1.5}
+.msg.student{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:3px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .msg.student{color:#11132a}}
+.msg.patient{align-self:flex-start;background:var(--sub);border:1px solid var(--rule);border-bottom-left-radius:3px}
+.msg.examiner{align-self:flex-start;background:var(--warnsub);border:1px solid var(--rule);
+  font-family:var(--mono);font-size:12.5px}
+.msg .tag{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;
+  opacity:.6;margin-bottom:3px}
+.empty{color:var(--ink3);font-size:13px;text-align:center;padding:26px 0}
+/* matches */
+.m{border-top:1px solid var(--rule);padding:10px 14px}
+.m:first-child{border-top:none}
+.m-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.m-top b{font-size:13.5px}
+.pill{font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
+  padding:1.5px 6px;border-radius:3px}
+.p-must{background:var(--accentsub);color:var(--accent)}
+.p-exp{background:var(--rule);color:var(--ink3)}
+.p-bonus{background:var(--oksub);color:var(--ok)}
+.p-pen{background:var(--flagsub);color:var(--flag)}
+.p-crit{background:var(--flag);color:#fff}
+.meta{font-family:var(--mono);font-size:11px;color:var(--ink3);margin-top:4px;
+  display:flex;gap:3px 12px;flex-wrap:wrap}
+.miss{padding:14px;color:var(--flag);font-size:13px}
+/* score */
+.big{font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.outcome{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  padding:3px 8px;border-radius:3px}
+.o-distinction,.o-pass{background:var(--oksub);color:var(--ok)}
+.o-borderline{background:var(--warnsub);color:var(--warn)}
+.o-fail{background:var(--flagsub);color:var(--flag)}
+.ph{display:grid;grid-template-columns:104px 1fr 38px;gap:8px;align-items:center;font-size:12px;margin-bottom:5px}
+.bar{height:7px;background:var(--rule);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.ph em{font-style:normal;font-family:var(--mono);font-size:11px;text-align:right;color:var(--ink2)}
+.crit{margin-top:10px;padding:9px 11px;background:var(--flagsub);color:var(--flag);border-radius:6px;font-size:12.5px}
+/* leak */
+#leakout{font-family:var(--mono);font-size:12px;margin-top:9px;padding:9px 11px;border-radius:6px;
+  background:var(--sub);border:1px solid var(--rule);white-space:pre-wrap;line-height:1.55}
+#leakout.ok{background:var(--oksub);color:var(--ok);border-color:transparent}
+#leakout.bad{background:var(--flagsub);color:var(--flag);border-color:transparent}
+.hint{font-size:12px;color:var(--ink3);margin-top:8px;line-height:1.5}
+.try{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.try button{font-family:var(--mono);font-size:11px;font-weight:500;padding:4px 8px;border-radius:4px;color:var(--ink2)}
+</style></head><body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Case Engine Bench <span class="badge" id="noai">no model calls</span></h1>
+    <div class="sub" id="caseinfo">loading…</div>
+  </div>
+  <div class="row" style="width:min(420px,100%)">
+    <select id="phase" title="Current phase"></select>
+    <label class="chk"><input type="checkbox" id="scope"> scope to phase</label>
+    <button id="reset">Reset</button>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- clerking -->
+  <section class="card">
+    <div class="ch"><h2>Clerking</h2><span class="sub" id="turncount">0 turns</span></div>
+    <div id="log"><div class="empty">Say something a student would say.</div></div>
+    <div class="cb" style="border-top:1px solid var(--rule)">
+      <form class="row" id="f">
+        <input type="text" id="utt" placeholder="e.g. did the pain move at all" autocomplete="off">
+        <button class="primary" type="submit">Ask</button>
+      </form>
+      <div class="try" id="try"></div>
+    </div>
+  </section>
+
+  <!-- what matched -->
+  <section class="card">
+    <div class="ch"><h2>What matched</h2><span class="sub" id="mcount"></span></div>
+    <div id="matches"><div class="empty">Deterministic cue matching, no model.</div></div>
+    <div class="ch" style="border-top:1px solid var(--rule)"><h2>Leak check</h2></div>
+    <div class="cb">
+      <input type="text" id="leaktext" placeholder="paste a candidate patient reply…" autocomplete="off">
+      <div id="leakout">Type a reply a model might produce. This is the check that decides whether it reaches the student or falls back to authored text.</div>
+      <div class="try" id="leaktry"></div>
+    </div>
+  </section>
+
+  <!-- score -->
+  <aside class="rail card">
+    <div class="ch"><h2>Score</h2><span class="outcome o-fail" id="outcome">fail</span></div>
+    <div class="cb">
+      <div class="row" style="justify-content:space-between;align-items:baseline">
+        <span class="big" id="pct">0.0</span>
+        <span class="sub" id="credited">0 credited</span>
+      </div>
+      <div style="margin-top:14px" id="phases"></div>
+      <div id="critwrap"></div>
+      <div class="hint" id="penwrap"></div>
+    </div>
+  </aside>
+</div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let CASE = null, SID = null;
+
+const SAMPLES = [
+  "how old are you", "what is your occupation", "did the pain move at all",
+  "how is your appetite", "any herbal medicine or agbo", "who is paying for your treatment",
+  "let me check for pallor", "can I examine the scrotum", "check the rovsink sign",
+  "can I have a full blood count", "I would like a c t scan of the abdomen",
+  "good morning sir my name is doctor bola"
+];
+const LEAKS = [
+  "My belly has been paining me for two days now.",
+  "I vomited five times yesterday.",
+  "They gave me ceftriaxone 2 g at the chemist.",
+  "I have been having haematemesis and melaena.",
+  "The doctor said it is appendicitis."
+];
+
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)} : undefined);
+  return r.json();
+}
+
+function esc(s){ return String(s??'').replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+async function boot(){
+  const cases = await api('/api/cases');
+  CASE = cases[0];
+  $('#caseinfo').textContent =
+    `${CASE.slug} · ${CASE.department} · ${CASE.cues} cues · ${CASE.rubric_items} rubric items`;
+  $('#phase').innerHTML = CASE.phases.map(p =>
+    `<option value="${p}"${p==='hpc'?' selected':''}>${p.replace(/_/g,' ')} · ${Math.round(CASE.phase_weights[p]*100)}%</option>`).join('');
+  $('#try').innerHTML = SAMPLES.map(s=>`<button type="button" data-s="${esc(s)}">${esc(s)}</button>`).join('');
+  $('#leaktry').innerHTML = LEAKS.map(s=>`<button type="button" data-l="${esc(s)}">${esc(s.slice(0,28))}…</button>`).join('');
+  await reset();
+}
+
+async function reset(){
+  const r = await api('/api/session', {slug: CASE.slug});
+  SID = r.session_id;
+  $('#log').innerHTML = '<div class="empty">Say something a student would say.</div>';
+  $('#matches').innerHTML = '<div class="empty">Deterministic cue matching, no model.</div>';
+  $('#turncount').textContent = '0 turns';
+  $('#mcount').textContent = '';
+  renderScore(r.score, 0, []);
+}
+
+function renderScore(s, credited, penalties){
+  $('#pct').textContent = s.percent.toFixed(1);
+  $('#credited').textContent = credited + ' credited';
+  const o = $('#outcome'); o.textContent = s.outcome; o.className = 'outcome o-' + s.outcome;
+  $('#phases').innerHTML = Object.entries(s.per_phase).map(([k,v])=>`
+    <div class="ph"><span>${esc(v.label)}</span>
+    <div class="bar"><i style="width:${v.percent}%"></i></div>
+    <em>${Math.round(v.percent)}%</em></div>`).join('');
+  $('#critwrap').innerHTML = s.critical_labels.length
+    ? `<div class="crit"><b>Critical miss</b><br>${s.critical_labels.map(esc).join('<br>')}</div>` : '';
+  $('#penwrap').innerHTML = penalties.length
+    ? `Penalised: ${penalties.map(esc).join(', ')} (−${s.penalty_total} marks)` : '';
+}
+
+function renderTurns(turns){
+  $('#log').innerHTML = turns.map(t=>`
+    <div class="msg ${t.role}"><span class="tag">${t.role}${t.source?' · '+t.source:''}</span>${esc(t.text)}</div>`).join('');
+  $('#log').scrollTop = $('#log').scrollHeight;
+}
+
+function pillFor(kind, critical){
+  const map = {must_ask:['p-must','must ask'],expected:['p-exp','expected'],bonus:['p-bonus','bonus'],
+               judged:['p-exp','judged'],harmful:['p-pen','harmful'],wasteful:['p-pen','wasteful']};
+  const [cls,label] = map[kind] || ['p-exp', kind||'—'];
+  return `<span class="pill ${cls}">${label}</span>` +
+         (critical?'<span class="pill p-crit">critical</span>':'');
+}
+
+async function ask(text){
+  const r = await api('/api/turn', {session_id:SID, utterance:text, scope:$('#scope').checked});
+  if (r.error) return;
+  renderTurns(r.turns);
+  $('#turncount').textContent = r.turns.filter(t=>t.role==='student').length + ' shown';
+  $('#mcount').textContent = r.matched_count + ' items credited';
+  $('#matches').innerHTML = r.unmatched
+    ? `<div class="miss">No cue matched. In the live engine this falls through to the constrained classifier — which is the fallback, not the default.</div>`
+    : r.matches.map(m=>`
+      <div class="m">
+        <div class="m-top"><b>${esc(m.rubric_label||m.content_id)}</b>${pillFor(m.kind,m.critical)}</div>
+        <div class="meta">
+          <span>${m.tier} · ${m.confidence}</span>
+          <span>cue: "${esc(m.cue)}"</span>
+          <span>${esc(m.content_id)}</span>
+          ${m.weight?`<span>${m.weight} marks</span>`:''}
+          <span>${m.leak_ok?'leak check ok':'LEAK'}</span>
+        </div>
+      </div>`).join('');
+  renderScore(r.score, r.matched_count, r.penalties);
+}
+
+async function checkLeak(text){
+  const out = $('#leakout');
+  if (!text.trim()){ out.className=''; out.textContent='Type a reply a model might produce.'; return; }
+  const r = await api('/api/leak', {slug:CASE.slug, phase:$('#phase').value, text});
+  if (r.ok){ out.className='ok'; out.textContent='CLEAN — this reply would reach the student.'; return; }
+  out.className='bad';
+  out.textContent = 'LEAK — falls back to the authored line, and is never retried.\n\n' +
+    r.leaks.map(l=>`· ${l.kind}: ${l.token}\n  ${l.detail}`).join('\n');
+}
+
+$('#f').addEventListener('submit', e=>{e.preventDefault();
+  const v=$('#utt').value.trim(); if(!v)return; $('#utt').value=''; ask(v);});
+$('#try').addEventListener('click', e=>{const b=e.target.closest('button'); if(b) ask(b.dataset.s);});
+$('#leaktry').addEventListener('click', e=>{const b=e.target.closest('button');
+  if(b){ $('#leaktext').value=b.dataset.l; checkLeak(b.dataset.l);} });
+let t; $('#leaktext').addEventListener('input', e=>{clearTimeout(t);
+  t=setTimeout(()=>checkLeak(e.target.value),250);});
+$('#phase').addEventListener('change', e=>api('/api/phase',{session_id:SID,phase:e.target.value}));
+$('#reset').addEventListener('click', reset);
+boot();
+</script>
+</body></html>
