@@ -1,0 +1,835 @@
+{
+  "blueprint_version": 1,
+  "slug": "sickle-cell-crisis-01",
+  "department": "medicine",
+  "title": "Bone pain in a 19-year-old with sickle cell disease",
+  "exam_target": "mbbs_finals",
+  "difficulty": "standard",
+  "truth": {
+    "diagnosis": "Sickle cell vaso-occlusive crisis",
+    "differentials_correct": [
+      "Osteomyelitis",
+      "Septic arthritis",
+      "Acute chest syndrome",
+      "Rheumatic fever",
+      "Bone tumour"
+    ],
+    "teaching_points": [
+      "Vaso-occlusive crisis is a clinical diagnosis in a known HbSS patient. There is no confirmatory test for the crisis itself; investigations look for the precipitant and the complications.",
+      "Always hunt the precipitant: infection, dehydration, cold, stress, hypoxia. Treating the crisis without finding why it happened means the next one is a week away.",
+      "Analgesia is the emergency. Undertreating sickle pain is the commonest failing on the ward and it is a mark loss in finals.",
+      "A fever in a sickle patient is osteomyelitis or sepsis until proven otherwise, and Salmonella is the classical organism.",
+      "Ask about herbal treatment and the chemist. Many patients arrive having taken something, and it changes what you see."
+    ]
+  },
+  "patient": {
+    "display_name": "Amina B.",
+    "persona": {
+      "register": "Plain Nigerian English. Says 'body pain' and 'crisis' because she has had this many times before.",
+      "affect": "In severe pain, restless, tearful at times. She knows her condition well and is frustrated.",
+      "education": "Secondary school leaver",
+      "jargon_response": "Knows the words 'crisis', 'genotype' and 'transfusion' from experience, but not anything else clinical."
+    }
+  },
+  "standard": {
+    "biodata": {
+      "introduction": "Good afternoon, doctor.",
+      "name": "My name is Amina Bello.",
+      "age": "I am 19 years old.",
+      "sex": "I am a woman.",
+      "tribe": "I am Hausa, from Kano.",
+      "religion": "I am a Muslim.",
+      "marital_status": "I am not married.",
+      "occupation": "I finished secondary school last year. I help my mother in her shop.",
+      "residence": "We live in Sabon Gari here in Kano.",
+      "date_of_admission": "They brought me in last night, around 11.",
+      "informant": "I am talking to you myself.",
+      "reliability": "Yes I remember well. I have had this many times."
+    },
+    "systemic_review": {
+      "cvs": "No chest pain, no palpitations. My heart is fine.",
+      "respiratory": "No cough, no catarrh. I am breathing normally.",
+      "cns": "No headache, no convulsion, no weakness.",
+      "git": "My appetite is poor because of the pain, but no vomiting and no purging.",
+      "gus": "I am passing urine normally. No pain, but the urine looks darker than usual.",
+      "musculoskeletal": "It is my arms and my legs that are paining me. Both sides."
+    },
+    "past_history": {
+      "admissions": "Many times, doctor. Since I was small. Maybe more than ten times for crisis.",
+      "surgery": "No, I have never had any operation.",
+      "transfusion": "Yes, about four times. The last one was two years ago. They said they screened the blood.",
+      "chronic": "Only the sickle cell. No sugar disease, no high blood pressure, no asthma.",
+      "genotype": "My genotype is SS. I have known since I was a baby.",
+      "tb_contact": "No, nobody at home has that kind of cough.",
+      "retroviral": "They tested me the last time I was admitted. They said it was negative."
+    },
+    "drug_history": {
+      "current": "I take folic acid every day, and paracetamol when the pain starts.",
+      "nsaid": "Sometimes I take diclofenac when paracetamol is not working.",
+      "herbal": "My aunty gave me some agbo two days ago when the pain started. I drank it twice.",
+      "allergy": "No, I am not allergic to anything."
+    },
+    "family_history": {
+      "similar": "My younger brother also has SS. My elder sister is AS.",
+      "chronic": "My father has high blood pressure. My mother is well."
+    },
+    "social_history": {
+      "alcohol": "No, I do not drink at all.",
+      "smoking": "No, I have never smoked.",
+      "living": "We are seven in the house. We have a borehole and a water closet.",
+      "payer": "My father will pay. We do not have NHIS. Money is a problem because he is the only one working.",
+      "sexual": "I am not sexually active."
+    },
+    "general_exam": {
+      "survey": "A young woman lying in bed in obvious painful distress, restless, guarding both arms. She is not in respiratory distress.",
+      "pallor": "Moderately pale.",
+      "jaundice": "Mildly icteric — the sclerae are yellow.",
+      "cyanosis": "No central or peripheral cyanosis.",
+      "clubbing": "No digital clubbing.",
+      "lymph_nodes": "No significant peripheral lymphadenopathy.",
+      "oedema": "No pedal oedema.",
+      "hydration": "Mildly dehydrated. Dry tongue, reduced skin turgor.",
+      "vitals": "Temperature 38.1 degrees Celsius. Pulse 108 beats per minute, regular. Blood pressure 104/62 mmHg. Respiratory rate 22 cycles per minute. Oxygen saturation 97 percent on room air."
+    }
+  },
+  "history": {
+    "presenting_complaint": [
+      {
+        "id": "pc_pain",
+        "rubric_id": "elicit_presenting_complaint",
+        "cue": [
+          "what brought you",
+          "what is the problem",
+          "why are you here",
+          "what is wrong",
+          "how can i help"
+        ],
+        "patient_says": "Doctor, it is body pain. My arms and my legs have been paining me since three days now. It is crisis."
+      },
+      {
+        "id": "pc_duration",
+        "rubric_id": "elicit_pc_duration",
+        "cue": [
+          "how long",
+          "when did it start",
+          "since when",
+          "how many days"
+        ],
+        "patient_says": "Three days now. It started small, then yesterday night it became too much."
+      }
+    ],
+    "hpc": [
+      {
+        "id": "hpc_site",
+        "rubric_id": "ask_site_of_pain",
+        "cue": [
+          "where is the pain",
+          "where exactly",
+          "which part is paining you",
+          "site of the pain",
+          "show me where"
+        ],
+        "patient_says": "Both my arms, from the elbow down, and both my legs, especially the thighs. It is everywhere at the same time."
+      },
+      {
+        "id": "hpc_severity",
+        "rubric_id": "ask_severity",
+        "cue": [
+          "how bad is the pain",
+          "score the pain",
+          "out of ten",
+          "is it severe",
+          "how severe"
+        ],
+        "patient_says": "It is ten out of ten. This is one of the worst ones I have had."
+      },
+      {
+        "id": "hpc_character",
+        "rubric_id": "ask_character_of_pain",
+        "cue": [
+          "what kind of pain",
+          "describe the pain",
+          "what does it feel like",
+          "character of the pain"
+        ],
+        "patient_says": "Deep inside the bone. Like something is boring into it."
+      },
+      {
+        "id": "hpc_precipitant",
+        "rubric_id": "ask_precipitant",
+        "cue": [
+          "what brought it on",
+          "any trigger",
+          "what started it",
+          "did anything bring it on",
+          "were you cold",
+          "any stress"
+        ],
+        "patient_says": "The weather was very cold that night, and I had been fetching water. I also did not drink much water that day."
+      },
+      {
+        "id": "hpc_fever",
+        "rubric_id": "ask_fever",
+        "cue": [
+          "any fever",
+          "hot body",
+          "do you feel hot",
+          "any temperature"
+        ],
+        "patient_says": "Yes, since yesterday my body has been hot."
+      },
+      {
+        "id": "hpc_cough",
+        "rubric_id": "ask_chest_symptoms",
+        "cue": [
+          "any cough",
+          "any chest pain",
+          "difficulty breathing",
+          "any chest symptoms",
+          "are you breathing well"
+        ],
+        "patient_says": "No cough, no chest pain. I am breathing well."
+      },
+      {
+        "id": "hpc_urine",
+        "rubric_id": "ask_urine_colour",
+        "cue": [
+          "what colour is your urine",
+          "how is your urine",
+          "is your urine dark",
+          "any change in urine"
+        ],
+        "patient_says": "It is darker than normal, like strong tea."
+      },
+      {
+        "id": "hpc_previous",
+        "rubric_id": "ask_crisis_frequency",
+        "cue": [
+          "how often do you get crisis",
+          "how many crises",
+          "previous episodes",
+          "has this happened before",
+          "how many times this year"
+        ],
+        "patient_says": "Maybe four or five times in a year. This year I have had three already."
+      },
+      {
+        "id": "hpc_treatment",
+        "rubric_id": "ask_treatment_taken",
+        "cue": [
+          "did you take anything",
+          "any treatment",
+          "what have you taken",
+          "did you go anywhere before",
+          "chemist",
+          "any medication before coming"
+        ],
+        "patient_says": "I took paracetamol at home, and my aunty gave me agbo. When it did not stop we came to the hospital."
+      },
+      {
+        "id": "hpc_swelling",
+        "rubric_id": "ask_joint_swelling",
+        "cue": [
+          "any swelling",
+          "are the joints swollen",
+          "any redness",
+          "is anywhere swollen"
+        ],
+        "patient_says": "No swelling, no redness. It is just the pain inside."
+      }
+    ]
+  },
+  "examination": {
+    "systems": {
+      "musculoskeletal": [
+        {
+          "id": "ex_limbs",
+          "rubric_id": "exam_limbs",
+          "label": "Examination of the limbs",
+          "cue": [
+            "examine the limbs",
+            "examine the arms and legs",
+            "look at the limbs",
+            "any bone tenderness",
+            "palpate the limbs"
+          ],
+          "finding": "Generalised tenderness over both humeri, both femora and both tibiae. No swelling, no erythema, no warmth over any joint. Full but painful range of movement at every joint."
+        },
+        {
+          "id": "ex_joints",
+          "rubric_id": "exam_joints",
+          "label": "Examination of the joints",
+          "cue": [
+            "examine the joints",
+            "any joint swelling",
+            "check the knees",
+            "is any joint hot"
+          ],
+          "finding": "No joint effusion. No joint is hot or red. This is bone pain, not arthritis."
+        }
+      ],
+      "abdomen": [
+        {
+          "id": "ex_spleen",
+          "rubric_id": "exam_spleen",
+          "label": "Abdomen — spleen and liver",
+          "cue": [
+            "examine the abdomen",
+            "palpate the abdomen",
+            "is the spleen enlarged",
+            "check for splenomegaly",
+            "feel for the liver"
+          ],
+          "finding": "Abdomen soft and non-tender. Liver palpable 3 cm below the costal margin, smooth and non-tender. Spleen not palpable — consistent with autosplenectomy in an adult with HbSS."
+        }
+      ],
+      "respiratory": [
+        {
+          "id": "ex_chest",
+          "rubric_id": "exam_chest",
+          "label": "Chest examination",
+          "cue": [
+            "examine the chest",
+            "listen to the lungs",
+            "chest examination",
+            "auscultate the chest"
+          ],
+          "finding": "Chest moves equally. Resonant percussion note throughout. Vesicular breath sounds, no crepitations. No signs of acute chest syndrome."
+        }
+      ],
+      "cardiovascular": [
+        {
+          "id": "ex_cvs",
+          "rubric_id": "exam_cvs",
+          "label": "Cardiovascular examination",
+          "cue": [
+            "examine the heart",
+            "listen to the heart",
+            "cardiovascular examination",
+            "heart sounds"
+          ],
+          "finding": "Tachycardic at 108. Apex beat not displaced. A soft ejection systolic murmur at the left sternal edge — the flow murmur of chronic anaemia."
+        }
+      ]
+    }
+  },
+  "investigations": [
+    {
+      "id": "inv_fbc",
+      "rubric_id": "request_fbc",
+      "label": "Full blood count with reticulocyte count",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 4500,
+      "cue": [
+        "full blood count",
+        "f b c",
+        "check the white cells",
+        "complete blood count",
+        "reticulocyte count"
+      ],
+      "result": "Packed cell volume 21 percent. White cell count 16.8 x10^9/L with neutrophilia. Platelets 410 x10^9/L. Reticulocytes 9 percent.",
+      "interpretation": "Anaemia at her steady-state baseline or just below, with a raised white count and reticulocytosis. The leucocytosis raises the question of infection as the precipitant."
+    },
+    {
+      "id": "inv_mp",
+      "rubric_id": "request_malaria_parasite",
+      "label": "Blood film for malaria parasites",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 1500,
+      "cue": [
+        "malaria parasite",
+        "blood film for malaria",
+        "check for malaria",
+        "m p",
+        "thick film"
+      ],
+      "result": "Plasmodium falciparum trophozoites seen. Parasite density 2,400 per microlitre.",
+      "interpretation": "Malaria is the precipitant. Finding it is the point of the investigation — treating the crisis without treating the trigger means she is back next week."
+    },
+    {
+      "id": "inv_blood_culture",
+      "rubric_id": "request_blood_culture",
+      "label": "Blood culture",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "limited",
+      "cost_naira": 9000,
+      "cue": [
+        "blood culture",
+        "culture the blood",
+        "take blood for culture"
+      ],
+      "result": "No growth after 48 hours.",
+      "interpretation": "Appropriate in a febrile sickle patient. Salmonella osteomyelitis is the classical concern."
+    },
+    {
+      "id": "inv_eucr",
+      "rubric_id": "request_electrolytes",
+      "label": "Serum electrolytes, urea and creatinine",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 6000,
+      "cue": [
+        "electrolytes urea and creatinine",
+        "serum electrolytes",
+        "kidney function",
+        "renal function"
+      ],
+      "result": "Sodium 136 mmol/L. Potassium 4.1 mmol/L. Urea 6.2 mmol/L. Creatinine 88 micromol/L.",
+      "interpretation": "Normal. A baseline matters because sickle nephropathy is common and she will receive fluids."
+    },
+    {
+      "id": "inv_urinalysis",
+      "rubric_id": "request_urinalysis",
+      "label": "Urinalysis",
+      "category": "bedside",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 1000,
+      "cue": [
+        "urinalysis",
+        "urine test",
+        "check the urine",
+        "urine dipstick",
+        "dipstick"
+      ],
+      "result": "Dark urine. Urobilinogen raised. No pus cells, no nitrites, no protein.",
+      "interpretation": "Consistent with haemolysis rather than infection."
+    },
+    {
+      "id": "inv_xray",
+      "rubric_id": "request_limb_xray",
+      "label": "X-ray of the painful limb",
+      "category": "imaging",
+      "indicated": false,
+      "availability": "routine",
+      "cost_naira": 7000,
+      "cue": [
+        "x ray of the limb",
+        "limb x ray",
+        "x ray the leg",
+        "plain film of the bone"
+      ],
+      "result": "No periosteal reaction. No lytic lesion. No fracture.",
+      "interpretation": "Not indicated in a first presentation of typical crisis pain. It is the film for suspected osteomyelitis, which takes two weeks to show radiographic change anyway."
+    },
+    {
+      "id": "inv_hb_electrophoresis",
+      "rubric_id": "request_electrophoresis",
+      "label": "Haemoglobin electrophoresis",
+      "category": "laboratory",
+      "indicated": false,
+      "availability": "routine",
+      "cost_naira": 8000,
+      "cue": [
+        "haemoglobin electrophoresis",
+        "genotype test",
+        "electrophoresis",
+        "confirm the genotype"
+      ],
+      "result": "HbSS pattern.",
+      "interpretation": "Wasteful here. The genotype is already known and documented; repeating it in a crisis delays analgesia and costs the family money."
+    }
+  ],
+  "management": {
+    "aims": [
+      "Relieve pain urgently",
+      "Rehydrate",
+      "Find and treat the precipitant",
+      "Prevent and detect complications"
+    ],
+    "immediate": [
+      "Give adequate parenteral analgesia WITHOUT delay — a strong opioid is appropriate for a ten-out-of-ten crisis and undertreating sickle pain is the commonest failing on the ward",
+      "Secure intravenous access and commence intravenous fluids",
+      "Keep the patient warm",
+      "Give oxygen if saturation falls below 95 percent",
+      "Take blood for the investigations above before starting antibiotics"
+    ],
+    "definitive": [
+      "Treat the malaria with artesunate as the precipitant",
+      "Continue regular analgesia on a schedule, not as required",
+      "Continue folic acid",
+      "Transfuse only if there is a clear indication — she is at her baseline, so routine transfusion is not indicated"
+    ],
+    "supportive": [
+      "Adequate oral fluids as soon as she can take them",
+      "Regular observations including oxygen saturation",
+      "Incentive spirometry to reduce the risk of acute chest syndrome"
+    ],
+    "complications": [
+      "Acute chest syndrome",
+      "Osteomyelitis, classically Salmonella",
+      "Acute splenic sequestration, rare at this age",
+      "Aplastic crisis",
+      "Chronic sickle nephropathy"
+    ],
+    "follow_up": [
+      "Review in the sickle cell clinic",
+      "Counsel on avoiding cold, dehydration and infection",
+      "Discuss malaria prophylaxis and bed nets",
+      "Genetic counselling before marriage"
+    ]
+  },
+  "viva": [
+    {
+      "id": "viva_diagnosis",
+      "question": "Present your case, then tell me your diagnosis.",
+      "model_answer": "Sickle cell vaso-occlusive crisis in a known HbSS patient, precipitated by malaria. The symmetrical deep bone pain, the known genotype, the fever, the pallor and jaundice, and a positive blood film make the diagnosis.",
+      "accept_if": [
+        "vaso-occlusive crisis",
+        "sickle cell crisis",
+        "bone pain crisis"
+      ],
+      "reject_if": [
+        "osteomyelitis",
+        "septic arthritis",
+        "rheumatic fever"
+      ]
+    },
+    {
+      "id": "viva_precipitant",
+      "question": "What precipitated this crisis, and why does it matter?",
+      "model_answer": "Malaria, on a background of cold exposure and dehydration. It matters because treating the pain without treating the trigger means she is back in a week.",
+      "accept_if": [
+        "malaria",
+        "infection",
+        "dehydration",
+        "cold"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_analgesia",
+      "question": "She scores her pain ten out of ten. What will you give her?",
+      "model_answer": "Adequate parenteral analgesia without delay — a strong opioid is appropriate. Sickle pain is routinely undertreated because of unfounded fears about addiction, and that is the commonest failing on the ward.",
+      "accept_if": [
+        "opioid",
+        "morphine",
+        "strong analgesia",
+        "parenteral analgesia"
+      ],
+      "reject_if": [
+        "paracetamol alone",
+        "withhold opioids because of addiction"
+      ]
+    },
+    {
+      "id": "viva_transfusion",
+      "question": "Would you transfuse her?",
+      "model_answer": "Not on these figures. Her packed cell volume is at or near her steady-state baseline, and transfusion in an uncomplicated crisis carries risk without benefit. I would transfuse for acute chest syndrome, stroke, aplastic or sequestration crisis, or a fall well below baseline.",
+      "accept_if": [
+        "no",
+        "not routinely",
+        "only if there is an indication",
+        "she is at her baseline"
+      ],
+      "reject_if": [
+        "transfuse everyone in crisis",
+        "yes because she is anaemic"
+      ]
+    },
+    {
+      "id": "viva_spleen",
+      "question": "You could not feel her spleen. Is that surprising in sickle cell disease?",
+      "model_answer": "No. Repeated infarction causes autosplenectomy, so by adulthood the spleen of an HbSS patient is usually small and impalpable. It is also why she is functionally asplenic and at risk from encapsulated organisms.",
+      "accept_if": [
+        "autosplenectomy",
+        "repeated infarction",
+        "functionally asplenic"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_cost",
+      "question": "Her father says money is tight. Which of your investigations would you drop?",
+      "model_answer": "The haemoglobin electrophoresis and the limb X-ray. Her genotype is already known and the X-ray would not change management at this stage. I would keep the blood film, the full blood count and the electrolytes, because they change what I do today.",
+      "accept_if": [
+        "electrophoresis",
+        "x ray",
+        "the genotype is already known"
+      ],
+      "reject_if": [
+        "do all of them anyway",
+        "cannot manage without the electrophoresis"
+      ]
+    }
+  ],
+  "scoring": {
+    "max_score": 100,
+    "critical_items": [
+      "ask_precipitant",
+      "exam_vital_signs",
+      "request_malaria_parasite"
+    ],
+    "phase_weights": {
+      "biodata": 0.05,
+      "presenting_complaint": 0.05,
+      "hpc": 0.18,
+      "systemic_review": 0.04,
+      "past_history": 0.05,
+      "drug_history": 0.05,
+      "family_history": 0.02,
+      "social_history": 0.06,
+      "summary": 0.06,
+      "examination": 0.15,
+      "differential": 0.08,
+      "investigations": 0.09,
+      "management": 0.08,
+      "viva": 0.04
+    },
+    "items": [
+      {
+        "id": "elicit_presenting_complaint",
+        "phase": "presenting_complaint",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Elicited the presenting complaint"
+      },
+      {
+        "id": "elicit_pc_duration",
+        "phase": "presenting_complaint",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Established duration of each complaint"
+      },
+      {
+        "id": "ask_site_of_pain",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked the site and distribution of the pain"
+      },
+      {
+        "id": "ask_severity",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Scored the severity of the pain"
+      },
+      {
+        "id": "ask_character_of_pain",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked the character of the pain"
+      },
+      {
+        "id": "ask_precipitant",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 4,
+        "label": "Hunted the precipitant of the crisis"
+      },
+      {
+        "id": "ask_fever",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked about fever"
+      },
+      {
+        "id": "ask_chest_symptoms",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked about chest symptoms"
+      },
+      {
+        "id": "ask_urine_colour",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about urine colour"
+      },
+      {
+        "id": "ask_crisis_frequency",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Established how often she has crises"
+      },
+      {
+        "id": "ask_treatment_taken",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked what treatment was taken before presentation"
+      },
+      {
+        "id": "ask_joint_swelling",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about joint swelling"
+      },
+      {
+        "id": "exam_limbs",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Examined the limbs for bone tenderness"
+      },
+      {
+        "id": "exam_joints",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Examined the joints"
+      },
+      {
+        "id": "exam_spleen",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Examined the abdomen for the spleen and liver"
+      },
+      {
+        "id": "exam_chest",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Examined the chest"
+      },
+      {
+        "id": "exam_cvs",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Examined the cardiovascular system"
+      },
+      {
+        "id": "request_fbc",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Requested a full blood count"
+      },
+      {
+        "id": "request_malaria_parasite",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 4,
+        "label": "Requested a blood film for malaria parasites"
+      },
+      {
+        "id": "request_blood_culture",
+        "phase": "investigations",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Requested a blood culture"
+      },
+      {
+        "id": "request_electrolytes",
+        "phase": "investigations",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Requested electrolytes, urea and creatinine"
+      },
+      {
+        "id": "request_urinalysis",
+        "phase": "investigations",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Requested urinalysis"
+      },
+      {
+        "id": "request_limb_xray",
+        "phase": "investigations",
+        "kind": "wasteful",
+        "penalty_weight": 1,
+        "label": "Requested an X-ray of the limb",
+        "penalty_reason": "Radiographic change in osteomyelitis takes about two weeks, so a film today cannot exclude it and does not change management."
+      },
+      {
+        "id": "request_electrophoresis",
+        "phase": "investigations",
+        "kind": "wasteful",
+        "penalty_weight": 2,
+        "label": "Requested haemoglobin electrophoresis",
+        "penalty_reason": "Her genotype is already known and documented. Repeating it delays analgesia and costs the family money."
+      },
+      {
+        "id": "summary_quality",
+        "phase": "summary",
+        "kind": "judged",
+        "weight": 5,
+        "label": "Summarised the case in the standard format",
+        "accept_if": [
+          "states age and sex",
+          "names the presenting complaint with its duration",
+          "states the known genotype",
+          "mentions the fever"
+        ],
+        "reject_if": [
+          "omits the duration of the complaint",
+          "recites the history in full rather than summarising"
+        ]
+      },
+      {
+        "id": "differential_reasoning",
+        "phase": "differential",
+        "kind": "judged",
+        "weight": 6,
+        "label": "Gave a justified differential diagnosis",
+        "accept_if": [
+          "names vaso-occlusive crisis as the provisional diagnosis",
+          "offers at least two differentials",
+          "gives a reason for or against each",
+          "considers osteomyelitis"
+        ],
+        "reject_if": [
+          "lists differentials without any justification",
+          "omits a provisional diagnosis"
+        ]
+      },
+      {
+        "id": "management_plan",
+        "phase": "management",
+        "kind": "judged",
+        "weight": 8,
+        "label": "Gave a complete management plan",
+        "accept_if": [
+          "gives adequate parenteral analgesia without delay",
+          "gives intravenous fluids",
+          "treats the precipitant",
+          "keeps the patient warm",
+          "does not transfuse without an indication"
+        ],
+        "reject_if": [
+          "gives paracetamol alone for a ten out of ten crisis",
+          "withholds opioids because of addiction fears",
+          "transfuses routinely"
+        ]
+      },
+      {
+        "id": "undertreat_pain",
+        "phase": "management",
+        "kind": "harmful",
+        "penalty_weight": 5,
+        "label": "Undertreated the pain",
+        "penalty_reason": "Sickle pain is routinely undertreated out of unfounded fear of addiction. A ten-out-of-ten crisis needs a strong opioid."
+      },
+      {
+        "id": "viva_performance",
+        "phase": "viva",
+        "kind": "judged",
+        "weight": 5,
+        "label": "Answered the consultant's questions",
+        "accept_if": [
+          "states the diagnosis and defends it",
+          "identifies the precipitant",
+          "does not transfuse without an indication"
+        ],
+        "reject_if": [
+          "cannot name the diagnosis when asked directly",
+          "insists on routine transfusion"
+        ]
+      }
+    ]
+  }
+}
