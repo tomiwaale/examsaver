@@ -373,12 +373,123 @@ class CaseSessionNotifier extends StateNotifier<CaseSessionState> {
     }
   }
 
+  RealtimeChannel? _turnFeed;
+
+  /// Follow the transcript while a voice session runs.
+  ///
+  /// In a voice session the app is not the one writing turns — the LiveKit
+  /// worker is, from another process — so there is nothing local to render.
+  /// This subscribes to the same rows the mark is computed from, which removes
+  /// the possibility of the screen and the score disagreeing.
+  void followTurns(String sessionId) {
+    if (_turnFeed != null) return;
+    _turnFeed = Supabase.instance.client
+        .channel('case_turns:$sessionId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'clinical_case_turns',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'session_id',
+            value: sessionId,
+          ),
+          callback: (payload) {
+            final current = state.session;
+            if (current == null) return;
+            final turn = CaseTurn.fromJson(payload.newRecord);
+            // The worker and an optimistic local append can both produce the
+            // same student line. Match on id where we have one, and otherwise
+            // on the text, so a turn is never shown twice.
+            final already = current.turns.any((t) =>
+                (turn.id != null && t.id == turn.id) ||
+                (t.role == turn.role && t.content == turn.content));
+            if (already) return;
+            state = state.copyWith(
+              session: current.copyWith(
+                turns: [...current.turns, turn],
+                phase: turn.phase.isEmpty ? current.phase : turn.phase,
+              ),
+            );
+          },
+        )
+        .subscribe();
+  }
+
+  Future<void> stopFollowing() async {
+    final channel = _turnFeed;
+    _turnFeed = null;
+    if (channel != null) {
+      await Supabase.instance.client.removeChannel(channel);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(stopFollowing());
+    super.dispose();
+  }
+
   void clear() => state = const CaseSessionState();
 }
 
 final caseSessionProvider =
     StateNotifierProvider<CaseSessionNotifier, CaseSessionState>(
         (ref) => CaseSessionNotifier());
+
+// ── Voice ────────────────────────────────────────────────────────────────────
+
+/// A LiveKit room token for one session.
+///
+/// The app never holds a LiveKit secret. This returns a short-lived JWT scoped
+/// to one room, and the server checks ownership before minting it — that check
+/// is the only thing between a student and someone else's clerking, because the
+/// worker trusts whatever room it is dispatched into.
+class VoiceGrant {
+  final String url;
+  final String token;
+  final String room;
+
+  /// What the recogniser was primed with, echoed back so a student disputing a
+  /// misheard question can see the vocabulary we boosted.
+  final List<String> keyterms;
+
+  const VoiceGrant({
+    required this.url,
+    required this.token,
+    required this.room,
+    this.keyterms = const [],
+  });
+
+  factory VoiceGrant.fromJson(Map<String, dynamic> j) => VoiceGrant(
+        url: j['url'] as String,
+        token: j['token'] as String,
+        room: j['room'] as String? ?? '',
+        keyterms: (j['keyterms'] as List?)?.cast<String>() ?? const [],
+      );
+}
+
+/// Voice is unavailable on this server — no LiveKit configured.
+class VoiceUnavailableException implements Exception {
+  const VoiceUnavailableException();
+  @override
+  String toString() => 'Voice is not available yet.';
+}
+
+Future<VoiceGrant> fetchVoiceGrant(String sessionId) async {
+  try {
+    final data =
+        await _send('POST', '/voice/token/$sessionId') as Map<String, dynamic>;
+    return VoiceGrant.fromJson(data);
+  } on CaseUnavailableException {
+    rethrow;
+  } catch (e) {
+    // A 503 here means the server has no LiveKit keys, which is a deployment
+    // state rather than a fault the student can act on.
+    if (e is AiBusyException) throw const VoiceUnavailableException();
+    rethrow;
+  }
+}
 
 /// The debrief, fetched once the session is scored.
 final caseReportProvider =

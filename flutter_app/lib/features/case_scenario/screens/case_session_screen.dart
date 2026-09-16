@@ -11,6 +11,8 @@
 /// conversation.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +23,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
 import '../models/case_models.dart';
 import '../providers/case_provider.dart';
+import '../services/case_voice.dart';
 import '../widgets/case_turn_bubble.dart';
 import '../widgets/phase_rail.dart';
 
@@ -35,6 +38,8 @@ class CaseSessionScreen extends ConsumerStatefulWidget {
 class _CaseSessionScreenState extends ConsumerState<CaseSessionScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _voice = CaseVoice();
+  bool _connecting = false;
 
   @override
   void initState() {
@@ -52,9 +57,47 @@ class _CaseSessionScreenState extends ConsumerState<CaseSessionScreen> {
 
   @override
   void dispose() {
+    _voice.dispose();
+    // The worker stays in the room otherwise, and audio keeps being billed.
+    unawaited(ref.read(caseSessionProvider.notifier).stopFollowing());
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Hand the microphone to the patient.
+  ///
+  /// Turns arrive over Postgres Changes once this is live, because the worker
+  /// writes them from its own process — so the feed is started BEFORE the room,
+  /// or the patient's first line lands before anything is listening for it.
+  Future<void> _goLive() async {
+    setState(() => _connecting = true);
+    try {
+      ref.read(caseSessionProvider.notifier).followTurns(widget.sessionId);
+      final grant = await fetchVoiceGrant(widget.sessionId);
+      await _voice.connect(url: grant.url, token: grant.token);
+      if (!mounted) return;
+
+      if (_voice.state.value == VoiceState.micDenied) {
+        _snack('ExamSaver needs the microphone to clerk by voice. '
+            'You can still type.');
+      } else if (_voice.state.value == VoiceState.failed) {
+        _snack('Could not connect the call. You can still type.');
+      }
+    } on VoiceUnavailableException {
+      if (mounted) _snack('Voice is not switched on yet — type for now.');
+    } catch (e) {
+      if (mounted) {
+        _snack(friendlyError(e, context: 'cases', action: 'start the call'));
+      }
+    } finally {
+      if (mounted) setState(() => _connecting = false);
+    }
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _scrollToEnd() {
@@ -143,6 +186,9 @@ class _CaseSessionScreenState extends ConsumerState<CaseSessionScreen> {
             controller: _input,
             busy: state.busy,
             onSend: _say,
+            voice: _voice,
+            connecting: _connecting,
+            onGoLive: _goLive,
           ),
         ],
       ),
@@ -169,12 +215,28 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final bool busy;
   final VoidCallback onSend;
+  final CaseVoice voice;
+  final bool connecting;
+  final VoidCallback onGoLive;
 
-  const _Composer(
-      {required this.controller, required this.busy, required this.onSend});
+  const _Composer({
+    required this.controller,
+    required this.busy,
+    required this.onSend,
+    required this.voice,
+    required this.connecting,
+    required this.onGoLive,
+  });
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => ValueListenableBuilder<VoiceState>(
+        valueListenable: voice.state,
+        builder: (context, voiceState, _) => voiceState == VoiceState.live
+            ? _LiveBar(voice: voice)
+            : _typing(context, voiceState),
+      );
+
+  Widget _typing(BuildContext context, VoiceState voiceState) => Container(
         padding: EdgeInsets.fromLTRB(
             14, 10, 14, 10 + MediaQuery.of(context).padding.bottom),
         decoration: const BoxDecoration(
@@ -183,6 +245,19 @@ class _Composer extends StatelessWidget {
         ),
         child: Row(
           children: [
+            // Voice is the intended way in; typing is the fallback when the
+            // mic is refused or the call will not connect.
+            IconButton(
+              onPressed: connecting ? null : onGoLive,
+              icon: connecting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.mic_none_rounded),
+              color: AppColors.primary,
+              tooltip: 'Talk to the patient',
+            ),
             Expanded(
               child: TextField(
                 controller: controller,
@@ -209,6 +284,77 @@ class _Composer extends StatelessWidget {
               style: IconButton.styleFrom(backgroundColor: AppColors.primary),
             ),
           ],
+        ),
+      );
+}
+
+/// What replaces the keyboard once the call is live.
+///
+/// No send button and no text field: the student talks, the worker decides when
+/// they have finished, and the transcript fills in underneath. The only control
+/// is mute, for a student who wants to think.
+class _LiveBar extends StatefulWidget {
+  final CaseVoice voice;
+  const _LiveBar({required this.voice});
+
+  @override
+  State<_LiveBar> createState() => _LiveBarState();
+}
+
+class _LiveBarState extends State<_LiveBar> {
+  bool _muted = false;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.fromLTRB(
+            16, 14, 16, 14 + MediaQuery.of(context).padding.bottom),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: widget.voice.agentSpeaking,
+          builder: (context, speaking, _) => Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: _muted
+                      ? AppColors.textMuted.withValues(alpha: 0.15)
+                      : AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: IconButton(
+                  onPressed: () async {
+                    setState(() => _muted = !_muted);
+                    await widget.voice.setMuted(_muted);
+                  },
+                  icon: Icon(_muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                      color: _muted ? AppColors.textMuted : Colors.white,
+                      size: 21),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  _muted
+                      ? 'Muted — the patient cannot hear you'
+                      : speaking
+                          // Said plainly rather than shown as a waveform: a
+                          // student who talks over the patient loses the answer.
+                          ? 'The patient is speaking…'
+                          : 'Listening — just talk',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: () => widget.voice.disconnect(),
+                child: const Text('End call'),
+              ),
+            ],
+          ),
         ),
       );
 }

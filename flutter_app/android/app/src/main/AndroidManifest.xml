@@ -7,6 +7,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.android.vending.BILLING" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- LiveKit, for the clinical case voice session. Both are normal
+         permissions: neither prompts the student.
+
+         BLUETOOTH_CONNECT is deliberately NOT here. It would route audio to a
+         Bluetooth headset, but on Android 12+ it costs a "Nearby devices"
+         prompt on a study app, and wired earphones and the speaker work
+         without it. Add it only if headset routing turns out to matter. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Recorded notes. A lecture or ward round runs 45-90 minutes with the
          phone in a bag or a pocket; without a foreground service Android kills
          the recorder on screen lock and the student finds out afterwards, with

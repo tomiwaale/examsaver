@@ -27,7 +27,7 @@
 	<key>NSContactsUsageDescription</key>
 	<string>ExamSaver uses your contacts to show you which friends are already using the app.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ExamSaver uses your microphone to record voice notes and audio you want turned into study material.</string>
+	<string>ExamSaver uses your microphone to record voice notes and audio you want turned into study material, and to let you talk to a simulated patient during a clinical case.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>ExamSaver uses your camera to capture notes, textbook pages and past questions to study from.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
