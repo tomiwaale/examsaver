@@ -32,7 +32,8 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator import generator
-from app.services.case_engine import classifier, consultant, patient
+from app.services.case_engine import classifier, consultant, judge, patient
+from app.services.case_engine import scoring
 from app.services.case_engine.library import BlueprintUnusableError, LoadedCase, load_revision
 from app.services.plan_enforcement import (
     enforce_clinical_case_quota,
@@ -101,6 +102,13 @@ class PresentRequest(BaseModel):
 
 class VivaRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=4000)
+    client_turn_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class SubmitRequest(BaseModel):
+    """A free-text answer for a judged rubric item."""
+    item_id: str = Field(min_length=1, max_length=120)
+    answer: str = Field(min_length=1, max_length=6000)
     client_turn_id: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -529,9 +537,8 @@ async def present_case(
     # The presentation is a judged item, so record that it was submitted at all:
     # "judge silence is an accept" applies only to things the student actually
     # produced.
-    submissions = list(session.get("submissions") or [])
-    if "summary_quality" in loaded.rubric.items and "summary_quality" not in submissions:
-        submissions.append("summary_quality")
+    submissions = _record(session.get("submissions"), "summary_quality", req.summary,
+                          loaded)
 
     await sb.table("clinical_case_turns").insert([
         {"session_id": session_id, "role": "student", "phase": "presentation",
@@ -605,9 +612,10 @@ async def answer_viva(
         "content": req.answer, "client_turn_id": req.client_turn_id,
         "matched_rubric_ids": [current.rubric_id] if current.rubric_id else []}).execute()
 
-    submissions = list(session.get("submissions") or [])
-    if "viva_performance" in loaded.rubric.items and "viva_performance" not in submissions:
-        submissions.append("viva_performance")
+    # Viva answers accumulate into one body of text: the judge rules on the
+    # student's performance across the viva, not question by question.
+    submissions = _record(session.get("submissions"), "viva_performance",
+                          req.answer, loaded, append=True)
 
     system = consultant.build_system(
         loaded.section("viva"), loaded.rubric, session.get("matched_rubric") or {})
@@ -647,6 +655,24 @@ async def answer_viva(
                         question_index=nxt, question_total=len(plan_rows), phase="viva")
 
 
+def _record(existing: Any, item_id: str, text: str, loaded: "LoadedCase",
+            *, append: bool = False) -> list[dict]:
+    """Store what the student actually wrote for a judged item.
+
+    Ids alone are not enough: `scoring` needs to know an item was submitted, and
+    the judge needs the text. Both live here.
+    """
+    rows = [dict(r) for r in (existing or []) if isinstance(r, dict)]
+    if item_id not in loaded.rubric.items:
+        return rows
+    for row in rows:
+        if row.get("item_id") == item_id:
+            row["text"] = (row.get("text", "") + "\n\n" + text).strip() if append else text
+            return rows
+    rows.append({"item_id": item_id, "text": text})
+    return rows
+
+
 def _question_from(row: dict, loaded: "LoadedCase") -> consultant.VivaQuestion:
     """Rehydrate a planned question, pulling its model answer from the blueprint.
 
@@ -673,6 +699,129 @@ async def _finish_viva(sb, session_id: str, submissions: list) -> None:
     await sb.table("clinical_case_sessions").update({
         "phase": "report", "submissions": submissions, "last_turn_at": "now()",
     }).eq("id", session_id).execute()
+
+
+@router.post("/sessions/{session_id}/submit", response_model=dict)
+async def submit_answer(
+    session_id: str,
+    req: SubmitRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Record a free-text answer the judge will rule on.
+
+    The differential and the management plan arrive this way. Nothing is judged
+    here — verdicts are computed once, at `finish`, because the harshness floor
+    is a fraction of everything ruled on and needs the whole set.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if session["status"] != "active":
+        raise HTTPException(status_code=409, detail="This session is already finished.")
+
+    loaded = await _loaded_for(sb, session)
+    if loaded.rubric.kind(req.item_id) != "judged":
+        raise HTTPException(status_code=400, detail="Not a judged item.")
+
+    submissions = _record(session.get("submissions"), req.item_id, req.answer, loaded)
+    await sb.table("clinical_case_sessions").update({
+        "submissions": submissions, "last_turn_at": "now()",
+    }).eq("id", session_id).execute()
+
+    await sb.table("clinical_case_turns").insert({
+        "session_id": session_id, "role": "student", "phase": session["phase"],
+        "content": req.answer, "client_turn_id": req.client_turn_id}).execute()
+
+    return {"submitted": [s["item_id"] for s in submissions]}
+
+
+@router.post("/sessions/{session_id}/finish", response_model=dict)
+async def finish_session(
+    session_id: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Judge, score, and close the session.
+
+    Idempotent: a session already scored returns its existing card rather than
+    re-judging. Re-running would give a student a second roll of the dice on
+    every judged item, and the two scores would disagree.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if session.get("score"):
+        return {"score": session["score"], "already_scored": True}
+
+    loaded = await _loaded_for(sb, session)
+    submissions = [s for s in (session.get("submissions") or []) if isinstance(s, dict)]
+    answers = {s["item_id"]: s.get("text") or "" for s in submissions}
+
+    verdicts = await judge.judge(
+        loaded.judging()["judged_items"], answers,
+        chat=generator._chat,
+        model_chain=settings.case_judge_model_chain,
+        user_id=current_user.id, case_id=loaded.case_id,
+    )
+
+    card = scoring.score_session(
+        loaded.blueprint,
+        session.get("matched_rubric") or {},
+        session.get("penalties") or [],
+        [v.as_dict() for v in verdicts],
+        submissions=[s["item_id"] for s in submissions],
+    )
+    payload = card.as_dict()
+
+    await sb.table("clinical_case_sessions").update({
+        "status": "completed",
+        "phase": "report",
+        "judge_verdicts": [v.as_dict() for v in verdicts],
+        "score": payload,
+        "percent": card.percent,
+        "outcome": card.outcome,
+        "scoring_version": card.scoring_version,
+        "completed_at": "now()",
+    }).eq("id", session_id).execute()
+
+    return {"score": payload, "already_scored": False}
+
+
+@router.get("/sessions/{session_id}/report", response_model=dict)
+async def session_report(
+    session_id: str,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """The debrief. Everything withheld during the session is released here.
+
+    This is the ONLY endpoint that returns the diagnosis, the teaching points,
+    the model answers and the coverage map. Withholding them was never about
+    secrecy — it was about not answering the question while it was being asked.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if not session.get("score"):
+        raise HTTPException(status_code=409, detail="This session has not been scored yet.")
+
+    loaded = await _loaded_for(sb, session)
+    rubric = loaded.rubric
+    card = session["score"]
+
+    return {
+        "score": card,
+        "debrief": loaded.debrief(),
+        # What earned a mark, and off which utterance — so a student can check a
+        # score they disagree with rather than being told to trust it.
+        "evidence": [
+            {"rubric_id": rid, "label": rubric.label(rid),
+             "phase": rubric.phase_of(rid), "evidence": (m or {}).get("evidence")}
+            for rid, m in sorted((session.get("matched_rubric") or {}).items())
+        ],
+        "missed": [
+            {"rubric_id": rid, "label": rubric.label(rid), "phase": rubric.phase_of(rid),
+             "critical": rubric.is_critical(rid)}
+            for rid in card.get("missed_items", [])
+        ],
+        "judge_verdicts": session.get("judge_verdicts") or [],
+        "turns": await _turns(sb, session_id),
+    }
 
 
 @router.get("/sessions/{session_id}", response_model=SessionState)
