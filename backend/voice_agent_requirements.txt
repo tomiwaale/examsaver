@@ -1,0 +1,23 @@
+# The voice worker runs in its own venv (./.venv-voice), deliberately.
+#
+# livekit-agents pins its own websockets/aiohttp ranges, and backend
+# requirements.txt pins supabase==2.15.1 and httpx==0.28.1 exactly. Sharing one
+# environment means one of the two loses.
+#
+# NOTHING HERE IS PINNED TO THE BACKEND'S VERSIONS, and that is the point. An
+# earlier version of this file copied those exact pins across, which recreated
+# the conflict the separate venv exists to avoid — and on a machine without
+# matching wheels it sent pip off to compile pydantic-core with Rust. The worker
+# needs these libraries to WORK, not to match; the engine modules it imports are
+# pure stdlib and care about neither.
+livekit-agents[deepgram,silero]~=1.5
+livekit-api~=1.0
+
+# Only what the imported backend modules actually touch:
+#   app.core.config          -> pydantic-settings, python-dotenv
+#   app.services.ai_generator -> google-genai
+#   the worker itself         -> supabase
+google-genai>=1.5
+supabase>=2.15
+pydantic-settings>=2.3
+python-dotenv>=1.0

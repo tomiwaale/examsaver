@@ -11,6 +11,7 @@ import '../widgets/saved_quiz_card.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/explain_sheet.dart';
 import '../widgets/topic_quiz_sheet.dart';
+import '../../case_scenario/providers/case_provider.dart';
 
 class PracticeScreen extends ConsumerWidget {
   const PracticeScreen({super.key});
@@ -50,6 +51,13 @@ class PracticeScreen extends ConsumerWidget {
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
               SliverToBoxAdapter(child: _DueTodayCard(count: dueCount)),
             ],
+
+            // Clinical cases. A full-width card rather than a fourth doorway
+            // tile: it is a sustained thing to DO, not somewhere to look
+            // something up, and the row above is deliberately only look-ups.
+            // Renders nothing when the library is empty, which it is until a
+            // doctor has signed a case off.
+            const SliverToBoxAdapter(child: _ClinicalCasesCard()),
 
             // Quizzes worth returning to — a paused attempt above all. Renders
             // nothing until the user has actually started one.
@@ -235,6 +243,75 @@ class _DoorwayTile extends StatelessWidget {
 }
 
 /// How many cards are waiting, across every material — and the way in.
+/// Entry point for clinical case scenarios.
+///
+/// Hidden entirely while the library is empty. The publish gate refuses
+/// unreviewed cases, so an empty library is the normal state before sign-off —
+/// and a card that leads to "nothing here yet" teaches a student to stop
+/// tapping it.
+class _ClinicalCasesCard extends ConsumerWidget {
+  const _ClinicalCasesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cases = ref.watch(caseLibraryProvider);
+    final count = cases.maybeWhen(data: (c) => c.length, orElse: () => 0);
+    if (count == 0) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => context.push(AppRoutes.caseLibrary),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.medical_services_rounded,
+                      color: AppColors.primary, size: 22),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Clerk a patient',
+                          style: AppTextStyles.headingSmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        count == 1
+                            ? '1 case · take the history, then face the consultant'
+                            : '$count cases · take the history, then face the consultant',
+                        style: AppTextStyles.bodySmall
+                            .copyWith(color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DueTodayCard extends StatelessWidget {
   final int count;
   const _DueTodayCard({required this.count});

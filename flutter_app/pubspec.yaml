@@ -77,6 +77,7 @@ dependencies:
   # the Play Store's own in-place update flow (Android only, no-op elsewhere).
   package_info_plus: ^9.0.1
   in_app_update: ^4.2.5
+  livekit_client: ^2.5.4
 
 dependency_overrides:
   flutter_timezone:

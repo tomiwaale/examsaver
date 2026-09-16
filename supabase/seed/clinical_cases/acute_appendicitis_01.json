@@ -1,0 +1,2044 @@
+{
+  "blueprint_version": 1,
+  "slug": "acute-appendicitis-01",
+  "department": "surgery",
+  "title": "Right iliac fossa pain in a 22-year-old student",
+  "exam_target": "mbbs_finals",
+  "difficulty": "standard",
+  "truth": {
+    "diagnosis": "Acute appendicitis",
+    "differentials_correct": [
+      "Testicular torsion",
+      "Right ureteric colic",
+      "Mesenteric adenitis",
+      "Typhoid enteritis",
+      "Meckel's diverticulitis",
+      "Urinary tract infection"
+    ],
+    "teaching_points": [
+      "Central pain that shifts to the right iliac fossa over 12-24 hours, with anorexia, is the classical history and is worth more than any single sign.",
+      "Every young man with right iliac fossa pain must have his scrotum examined. Testicular torsion presents with referred iliac fossa pain and is limb-threatening within hours.",
+      "Appendicitis is a clinical diagnosis. Imaging supports it; a normal ultrasound does not exclude it.",
+      "Anorexia is almost universal. A hungry patient should make you doubt the diagnosis.",
+      "Ask what the patient took before coming. Analgesia and antibiotics from a patent medicine vendor blunt the signs and delay presentation."
+    ]
+  },
+  "patient": {
+    "display_name": "Chinedu O.",
+    "persona": {
+      "register": "Plain English with occasional Nigerian English idiom. Says 'my belle' for abdomen and 'purge' for diarrhoea unless asked to clarify.",
+      "affect": "In pain, guarded, answers briefly and lies still. Volunteers little unless asked directly.",
+      "education": "Undergraduate",
+      "jargon_response": "Does not understand clinical terms. If the student says a word like 'anorexia', 'haematuria' or 'rebound tenderness', asks what it means rather than guessing."
+    },
+    "biodata": {
+      "name": {
+        "id": "bio_name",
+        "rubric_id": "ask_name",
+        "cue": [
+          "what is your name",
+          "your name",
+          "may i know your name",
+          "who am i speaking to"
+        ],
+        "patient_says": "My name is Chinedu Okeke."
+      },
+      "age": {
+        "id": "bio_age",
+        "rubric_id": "ask_age",
+        "cue": [
+          "how old are you",
+          "your age",
+          "what is your age",
+          "when were you born"
+        ],
+        "patient_says": "I am 22 years old."
+      },
+      "sex": {
+        "id": "bio_sex",
+        "rubric_id": "ask_sex",
+        "cue": [
+          "your sex",
+          "your gender",
+          "are you male"
+        ],
+        "patient_says": "I am a man."
+      },
+      "tribe": {
+        "id": "bio_tribe",
+        "rubric_id": "ask_tribe",
+        "cue": [
+          "what tribe",
+          "your tribe",
+          "where are you from",
+          "your ethnic group",
+          "what state are you from"
+        ],
+        "patient_says": "I am Igbo, from Enugu State."
+      },
+      "religion": {
+        "id": "bio_religion",
+        "rubric_id": "ask_religion",
+        "cue": [
+          "your religion",
+          "what religion",
+          "are you a christian",
+          "do you go to church"
+        ],
+        "patient_says": "I am a Christian, Catholic."
+      },
+      "marital_status": {
+        "id": "bio_marital",
+        "rubric_id": "ask_marital_status",
+        "cue": [
+          "are you married",
+          "your marital status",
+          "do you have a wife",
+          "any children"
+        ],
+        "patient_says": "I am single. No children."
+      },
+      "occupation": {
+        "id": "bio_occupation",
+        "rubric_id": "ask_occupation",
+        "cue": [
+          "what do you do",
+          "your occupation",
+          "your work",
+          "do you work",
+          "are you a student"
+        ],
+        "patient_says": "I am a student. I study Accounting, 300 level."
+      },
+      "residence": {
+        "id": "bio_residence",
+        "rubric_id": "ask_residence",
+        "cue": [
+          "where do you live",
+          "your address",
+          "where do you stay",
+          "your residence"
+        ],
+        "patient_says": "I stay in the school hostel here in Nsukka."
+      },
+      "date_of_admission": {
+        "id": "bio_admission",
+        "rubric_id": "ask_admission_date",
+        "cue": [
+          "when were you admitted",
+          "when did you come to the hospital",
+          "how long have you been here"
+        ],
+        "patient_says": "They admitted me this morning, around 9 o'clock."
+      },
+      "informant": {
+        "id": "bio_informant",
+        "rubric_id": "ask_informant",
+        "cue": [
+          "who is giving the history",
+          "are you the one telling me",
+          "who brought you"
+        ],
+        "patient_says": "I am telling you myself. My roommate brought me but he has gone back."
+      },
+      "reliability": {
+        "id": "bio_reliability",
+        "rubric_id": "ask_reliability",
+        "cue": [
+          "do you remember clearly",
+          "are you sure of the dates",
+          "how well do you recall"
+        ],
+        "patient_says": "Yes, I remember everything clearly. It only started two days ago."
+      }
+    }
+  },
+  "history": {
+    "presenting_complaint": [
+      {
+        "id": "pc_pain",
+        "rubric_id": "elicit_presenting_complaint",
+        "cue": [
+          "what brought you",
+          "what is the problem",
+          "why are you here",
+          "what is wrong",
+          "how can i help",
+          "complaint"
+        ],
+        "patient_says": "Doctor, it is my belle. It has been paining me for two days now. And I vomited since yesterday."
+      },
+      {
+        "id": "pc_duration",
+        "rubric_id": "elicit_pc_duration",
+        "cue": [
+          "how long",
+          "when did it start",
+          "since when",
+          "how many days"
+        ],
+        "patient_says": "The pain started two days ago. The vomiting started yesterday morning."
+      }
+    ],
+    "hpc": [
+      {
+        "id": "hpc_site_onset",
+        "rubric_id": "ask_site_of_pain",
+        "cue": [
+          "where is the pain",
+          "where exactly",
+          "show me where",
+          "site of the pain",
+          "which part of your belly"
+        ],
+        "patient_says": "At first it was around my navel, here in the middle. But now it has moved to this side, the lower right."
+      },
+      {
+        "id": "hpc_shift",
+        "rubric_id": "ask_pain_shift",
+        "cue": [
+          "did the pain move",
+          "has it shifted",
+          "was it always there",
+          "did it start somewhere else",
+          "migration"
+        ],
+        "patient_says": "Yes. It started near my navel, then after about half a day it moved down to the right side and stayed there."
+      },
+      {
+        "id": "hpc_onset_mode",
+        "rubric_id": "ask_onset",
+        "cue": [
+          "how did it start",
+          "sudden or gradual",
+          "was it sudden",
+          "did it come on slowly",
+          "onset"
+        ],
+        "patient_says": "It came on slowly. At first I thought it was just hunger."
+      },
+      {
+        "id": "hpc_character",
+        "rubric_id": "ask_character_of_pain",
+        "cue": [
+          "what kind of pain",
+          "describe the pain",
+          "is it sharp",
+          "character of the pain",
+          "what does it feel like"
+        ],
+        "patient_says": "At first it was coming and going, like something twisting. Now it is sharp and it does not stop."
+      },
+      {
+        "id": "hpc_radiation",
+        "rubric_id": "ask_radiation",
+        "cue": [
+          "does it go anywhere",
+          "does it radiate",
+          "does it move to your back",
+          "does it spread"
+        ],
+        "patient_says": "No, it stays in that one place now."
+      },
+      {
+        "id": "hpc_severity",
+        "rubric_id": "ask_severity",
+        "cue": [
+          "how bad is the pain",
+          "score the pain",
+          "out of ten",
+          "severity",
+          "is it severe"
+        ],
+        "patient_says": "If ten is the worst, it is about seven. I cannot sleep on that side."
+      },
+      {
+        "id": "hpc_aggravating",
+        "rubric_id": "ask_aggravating_factors",
+        "cue": [
+          "what makes it worse",
+          "does anything make it worse",
+          "aggravating",
+          "worse on movement",
+          "when you cough"
+        ],
+        "patient_says": "Moving makes it worse. When I cough or when the vehicle enters pothole, it pains me badly."
+      },
+      {
+        "id": "hpc_relieving",
+        "rubric_id": "ask_relieving_factors",
+        "cue": [
+          "what makes it better",
+          "does anything relieve it",
+          "relieving",
+          "does lying still help"
+        ],
+        "patient_says": "Lying still and curling up small helps a little. Nothing else."
+      },
+      {
+        "id": "hpc_anorexia",
+        "rubric_id": "ask_appetite",
+        "cue": [
+          "your appetite",
+          "are you eating",
+          "can you eat",
+          "do you feel like eating",
+          "appetite"
+        ],
+        "patient_says": "I have no appetite at all. I have not eaten anything since yesterday morning. Even the smell of food is worrying me."
+      },
+      {
+        "id": "hpc_vomiting",
+        "rubric_id": "ask_vomiting",
+        "cue": [
+          "are you vomiting",
+          "did you vomit",
+          "vomiting",
+          "throwing up",
+          "how many times did you vomit",
+          "have you been vomiting",
+          "have you vomited",
+          "any vomiting",
+          "did you throw up",
+          "how many times have you vomited"
+        ],
+        "patient_says": "I vomited two times yesterday. It was the food I ate, not yellow, and it did not shoot out far."
+      },
+      {
+        "id": "hpc_nausea",
+        "rubric_id": "ask_nausea",
+        "cue": [
+          "do you feel like vomiting",
+          "nausea",
+          "feeling sick",
+          "queasy",
+          "do you feel like throwing up",
+          "any nausea",
+          "feel like vomiting"
+        ],
+        "patient_says": "Yes, I still feel like vomiting most of the time."
+      },
+      {
+        "id": "hpc_fever",
+        "rubric_id": "ask_fever",
+        "cue": [
+          "any fever",
+          "hot body",
+          "temperature",
+          "do you feel hot",
+          "fever"
+        ],
+        "patient_says": "Yes, my body has been hot since yesterday night, but not too much."
+      },
+      {
+        "id": "hpc_bowel",
+        "rubric_id": "ask_bowel_habit",
+        "cue": [
+          "bowel",
+          "are you passing stool",
+          "any diarrhoea",
+          "constipation",
+          "have you opened your bowels",
+          "purge"
+        ],
+        "patient_says": "I have not gone to toilet since yesterday. No purging."
+      },
+      {
+        "id": "hpc_flatus",
+        "rubric_id": "ask_flatus",
+        "cue": [
+          "passing gas",
+          "passing flatus",
+          "breaking wind"
+        ],
+        "patient_says": "Yes, I am still passing gas."
+      },
+      {
+        "id": "hpc_urinary",
+        "rubric_id": "ask_urinary_symptoms",
+        "cue": [
+          "passing urine",
+          "any pain when you urinate",
+          "urinary",
+          "burning sensation",
+          "frequency of urine",
+          "blood in urine"
+        ],
+        "patient_says": "No problem there. Urine is normal, no pain, no blood."
+      },
+      {
+        "id": "hpc_scrotal",
+        "rubric_id": "ask_scrotal_pain",
+        "cue": [
+          "any pain in your scrotum",
+          "testicular pain",
+          "any swelling in your private part",
+          "scrotum",
+          "testes",
+          "any pain in your testes",
+          "any swelling in your testes"
+        ],
+        "patient_says": "No. Nothing like that, doctor."
+      },
+      {
+        "id": "hpc_prior_episode",
+        "rubric_id": "ask_previous_episodes",
+        "cue": [
+          "has this happened before",
+          "first time",
+          "any previous episode",
+          "ever had this pain"
+        ],
+        "patient_says": "No, this is the first time."
+      },
+      {
+        "id": "hpc_pmv_treatment",
+        "rubric_id": "ask_treatment_taken",
+        "cue": [
+          "did you take anything",
+          "any treatment",
+          "what have you taken",
+          "did you go anywhere before",
+          "chemist",
+          "did you see anybody",
+          "any medication before coming"
+        ],
+        "patient_says": "Yes. Yesterday I went to the chemist near our hostel. He gave me paracetamol and one flagyl and an injection. It helped small but the pain came back."
+      },
+      {
+        "id": "hpc_herbal",
+        "rubric_id": "ask_herbal_use",
+        "cue": [
+          "any herbal",
+          "native medicine",
+          "traditional medicine",
+          "agbo",
+          "did you take anything local",
+          "herbal medicine",
+          "any native medicine",
+          "herbal preparation",
+          "traditional healer",
+          "did you take agbo"
+        ],
+        "patient_says": "No, I did not take any native medicine."
+      },
+      {
+        "id": "hpc_delay",
+        "rubric_id": "ask_reason_for_delay",
+        "cue": [
+          "why did you wait",
+          "why did you not come earlier",
+          "what made you come today",
+          "why now"
+        ],
+        "patient_says": "I thought it was just stomach upset and the chemist medicine would settle it. This morning I could not stand up straight, so my roommate brought me."
+      }
+    ],
+    "systemic_review": [
+      {
+        "id": "sr_cvs",
+        "rubric_id": "review_cvs",
+        "cue": [
+          "chest pain",
+          "palpitations",
+          "shortness of breath",
+          "leg swelling",
+          "cardiovascular",
+          "any chest pain or palpitations",
+          "any cardiovascular symptoms"
+        ],
+        "patient_says": "No chest pain, no palpitations, no difficulty in breathing, no swelling of legs."
+      },
+      {
+        "id": "sr_resp",
+        "rubric_id": "review_respiratory",
+        "cue": [
+          "cough",
+          "difficulty breathing",
+          "sputum",
+          "respiratory",
+          "chest",
+          "any cough or chest problem",
+          "any respiratory symptoms",
+          "any difficulty with breathing"
+        ],
+        "patient_says": "No cough, no catarrh, no difficulty breathing."
+      },
+      {
+        "id": "sr_cns",
+        "rubric_id": "review_cns",
+        "cue": [
+          "headache",
+          "dizziness",
+          "fits",
+          "convulsion",
+          "weakness of limbs",
+          "nervous system"
+        ],
+        "patient_says": "No headache, no dizziness, no convulsion."
+      },
+      {
+        "id": "sr_msk",
+        "rubric_id": "review_musculoskeletal",
+        "cue": [
+          "joint pain",
+          "back pain",
+          "muscle pain",
+          "musculoskeletal"
+        ],
+        "patient_says": "No joint pain, no back pain."
+      }
+    ],
+    "past_history": [
+      {
+        "id": "ph_admissions",
+        "rubric_id": "ask_past_admissions",
+        "cue": [
+          "been admitted before",
+          "any previous admission",
+          "hospitalised",
+          "past medical history"
+        ],
+        "patient_says": "No, I have never been admitted before."
+      },
+      {
+        "id": "ph_surgery",
+        "rubric_id": "ask_past_surgery",
+        "cue": [
+          "any surgery",
+          "any operation",
+          "have you been operated",
+          "surgical history"
+        ],
+        "patient_says": "No, I have never had any operation."
+      },
+      {
+        "id": "ph_transfusion",
+        "rubric_id": "ask_transfusion",
+        "cue": [
+          "blood transfusion",
+          "have you received blood",
+          "transfused"
+        ],
+        "patient_says": "No, I have never received blood."
+      },
+      {
+        "id": "ph_chronic",
+        "rubric_id": "ask_chronic_illness",
+        "cue": [
+          "diabetes",
+          "hypertension",
+          "high blood pressure",
+          "asthma",
+          "ulcer",
+          "any known illness",
+          "chronic illness",
+          "do you have diabetes or hypertension",
+          "are you diabetic",
+          "any known chronic illness",
+          "do you have high blood pressure",
+          "any chronic medical condition"
+        ],
+        "patient_says": "No. I am not diabetic, no high blood pressure, no asthma, no ulcer."
+      },
+      {
+        "id": "ph_genotype",
+        "rubric_id": "ask_genotype",
+        "cue": [
+          "your genotype",
+          "sickle cell",
+          "do you know your genotype",
+          "ss or aa"
+        ],
+        "patient_says": "My genotype is AA. We did it in school."
+      },
+      {
+        "id": "ph_tb_contact",
+        "rubric_id": "ask_tb_contact",
+        "cue": [
+          "tuberculosis",
+          "tb contact",
+          "anyone coughing at home",
+          "chronic cough contact"
+        ],
+        "patient_says": "No, nobody around me has that kind of long cough."
+      },
+      {
+        "id": "ph_retroviral",
+        "rubric_id": "ask_retroviral_status",
+        "cue": [
+          "retroviral status",
+          "hiv",
+          "have you been tested",
+          "retroviral"
+        ],
+        "patient_says": "I have never done that test before."
+      }
+    ],
+    "drug_history": [
+      {
+        "id": "dh_current",
+        "rubric_id": "ask_current_medication",
+        "cue": [
+          "any drugs",
+          "what medication",
+          "drug history",
+          "are you on any medicine",
+          "taking any tablets"
+        ],
+        "patient_says": "Only the paracetamol and flagyl the chemist gave me yesterday. Nothing else."
+      },
+      {
+        "id": "dh_nsaid",
+        "rubric_id": "ask_nsaid_use",
+        "cue": [
+          "painkillers",
+          "do you take painkillers often",
+          "nsaid",
+          "diclofenac",
+          "ibuprofen",
+          "how often do you take painkillers"
+        ],
+        "patient_says": "No, I hardly take painkillers. Only when I have body pain after football."
+      },
+      {
+        "id": "dh_allergy",
+        "rubric_id": "ask_allergies",
+        "cue": [
+          "any allergy",
+          "allergic to anything",
+          "any reaction to drugs",
+          "allergies",
+          "allergic to any drug",
+          "any drug allergy",
+          "are you allergic",
+          "any drug reaction",
+          "allergic to any medication"
+        ],
+        "patient_says": "No, I am not allergic to anything that I know."
+      }
+    ],
+    "family_history": [
+      {
+        "id": "fh_similar",
+        "rubric_id": "ask_family_similar_illness",
+        "cue": [
+          "anybody in your family",
+          "family history",
+          "similar illness in the family",
+          "anyone at home sick"
+        ],
+        "patient_says": "Nobody in my family has had this kind of pain."
+      },
+      {
+        "id": "fh_chronic",
+        "rubric_id": "ask_family_chronic_illness",
+        "cue": [
+          "diabetes in the family",
+          "hypertension in the family",
+          "family illness",
+          "are your parents alive",
+          "any diabetes in the family",
+          "any hypertension in the family"
+        ],
+        "patient_says": "My father has high blood pressure, he is on drugs. My mother is alive and well. No sugar disease in the family."
+      }
+    ],
+    "social_history": [
+      {
+        "id": "sh_alcohol",
+        "rubric_id": "ask_alcohol",
+        "cue": [
+          "do you drink",
+          "alcohol",
+          "how much do you drink",
+          "beer"
+        ],
+        "patient_says": "Only on weekends. Maybe two bottles of beer with friends."
+      },
+      {
+        "id": "sh_smoking",
+        "rubric_id": "ask_smoking",
+        "cue": [
+          "do you smoke",
+          "smoking",
+          "cigarette",
+          "how many sticks"
+        ],
+        "patient_says": "No, I have never smoked."
+      },
+      {
+        "id": "sh_living",
+        "rubric_id": "ask_living_conditions",
+        "cue": [
+          "where do you stay",
+          "how many people",
+          "your hostel",
+          "water supply",
+          "toilet",
+          "living conditions"
+        ],
+        "patient_says": "I stay in the hostel, four of us in one room. We have pipe-borne water and a water closet toilet."
+      },
+      {
+        "id": "sh_payer",
+        "rubric_id": "ask_who_pays",
+        "cue": [
+          "who pays",
+          "how will you pay",
+          "do you have insurance",
+          "nhis",
+          "can you afford",
+          "who is paying for your treatment",
+          "who will pay the bills",
+          "how will you pay for this"
+        ],
+        "patient_says": "My parents will pay. I do not have any insurance. But my father said money is tight this month."
+      },
+      {
+        "id": "sh_sexual",
+        "rubric_id": "ask_sexual_history",
+        "cue": [
+          "sexually active",
+          "sexual history",
+          "any discharge",
+          "do you have a girlfriend"
+        ],
+        "patient_says": "I am not sexually active at the moment. No discharge, nothing like that."
+      }
+    ]
+  },
+  "examination": {
+    "general": [
+      {
+        "id": "ex_general_survey",
+        "cue": [
+          "general appearance",
+          "general examination",
+          "general survey",
+          "how does he look",
+          "look at the patient"
+        ],
+        "rubric_id": "exam_general_survey",
+        "label": "General appearance",
+        "finding": "A young man lying still in bed, in obvious painful distress, not in respiratory distress. He resists moving and keeps his right hip slightly flexed."
+      },
+      {
+        "id": "ex_pallor",
+        "cue": [
+          "check for pallor",
+          "is he pale",
+          "pallor",
+          "conjunctiva",
+          "look at his eyes",
+          "any anaemia"
+        ],
+        "rubric_id": "exam_pallor",
+        "label": "Conjunctivae for pallor",
+        "finding": "Not pale."
+      },
+      {
+        "id": "ex_jaundice",
+        "cue": [
+          "jaundice",
+          "check for jaundice",
+          "sclera",
+          "is he yellow",
+          "icterus"
+        ],
+        "rubric_id": "exam_jaundice",
+        "label": "Sclerae for jaundice",
+        "finding": "Anicteric."
+      },
+      {
+        "id": "ex_cyanosis",
+        "cue": [
+          "cyanosis",
+          "check for cyanosis",
+          "is he blue"
+        ],
+        "rubric_id": "exam_cyanosis",
+        "label": "Cyanosis",
+        "finding": "No central or peripheral cyanosis."
+      },
+      {
+        "id": "ex_clubbing",
+        "cue": [
+          "clubbing",
+          "check for clubbing",
+          "look at his fingers",
+          "check his nails"
+        ],
+        "rubric_id": "exam_clubbing",
+        "label": "Fingers for clubbing",
+        "finding": "No digital clubbing."
+      },
+      {
+        "id": "ex_lymph",
+        "cue": [
+          "lymph nodes",
+          "lymphadenopathy",
+          "feel for lymph nodes",
+          "check his neck"
+        ],
+        "rubric_id": "exam_lymph_nodes",
+        "label": "Peripheral lymph nodes",
+        "finding": "No palpable peripheral lymphadenopathy."
+      },
+      {
+        "id": "ex_oedema",
+        "cue": [
+          "pedal oedema",
+          "leg swelling",
+          "swelling of the legs",
+          "check his feet",
+          "any oedema"
+        ],
+        "rubric_id": "exam_pedal_oedema",
+        "label": "Pedal oedema",
+        "finding": "No pedal oedema."
+      },
+      {
+        "id": "ex_hydration",
+        "cue": [
+          "hydration",
+          "hydration status",
+          "is he dehydrated",
+          "check his tongue",
+          "skin turgor"
+        ],
+        "rubric_id": "exam_hydration",
+        "label": "Hydration status",
+        "finding": "Mildly dehydrated: dry tongue, reduced skin turgor. Capillary refill under 2 seconds."
+      },
+      {
+        "id": "ex_vitals",
+        "cue": [
+          "vital signs",
+          "vitals",
+          "temperature",
+          "blood pressure",
+          "pulse rate",
+          "respiratory rate",
+          "observations"
+        ],
+        "rubric_id": "exam_vital_signs",
+        "label": "Vital signs",
+        "finding": "Temperature 37.9 degrees Celsius. Pulse 96 beats per minute, regular, good volume. Blood pressure 118/74 mmHg. Respiratory rate 20 cycles per minute."
+      }
+    ],
+    "systems": {
+      "abdomen": [
+        {
+          "id": "ex_abdo_inspection",
+          "cue": [
+            "inspect the abdomen",
+            "look at the abdomen",
+            "inspection of the abdomen",
+            "does the abdomen move with respiration"
+          ],
+          "rubric_id": "exam_abdomen_inspection",
+          "label": "Abdomen — inspection",
+          "finding": "The abdomen is flat and moves with respiration, though the lower right moves less. Umbilicus is centrally placed and inverted. No scars, no visible peristalsis, no distension. Hernial orifices are intact."
+        },
+        {
+          "id": "ex_abdo_palpation",
+          "cue": [
+            "palpate the abdomen",
+            "feel the abdomen",
+            "palpation",
+            "is there tenderness",
+            "where is he tender"
+          ],
+          "rubric_id": "exam_abdomen_palpation",
+          "label": "Abdomen — palpation",
+          "finding": "Tenderness maximal at McBurney's point in the right iliac fossa, with voluntary guarding there. The rest of the abdomen is soft and non-tender. No rigidity. No palpable mass. Liver, spleen and kidneys are not enlarged."
+        },
+        {
+          "id": "ex_rebound",
+          "cue": [
+            "rebound tenderness",
+            "check for rebound",
+            "rebound"
+          ],
+          "rubric_id": "exam_rebound_tenderness",
+          "label": "Rebound tenderness",
+          "finding": "Rebound tenderness is present in the right iliac fossa."
+        },
+        {
+          "id": "ex_rovsing",
+          "cue": [
+            "rovsing sign",
+            "rovsings sign",
+            "check rovsing",
+            "press the left iliac fossa"
+          ],
+          "rubric_id": "exam_rovsing_sign",
+          "label": "Rovsing's sign",
+          "finding": "Positive — pressure in the left iliac fossa produces pain in the right iliac fossa."
+        },
+        {
+          "id": "ex_psoas",
+          "cue": [
+            "psoas sign",
+            "check the psoas sign",
+            "extend the hip"
+          ],
+          "rubric_id": "exam_psoas_sign",
+          "label": "Psoas sign",
+          "finding": "Positive — passive extension of the right hip reproduces the pain."
+        },
+        {
+          "id": "ex_obturator",
+          "cue": [
+            "obturator sign",
+            "check the obturator sign",
+            "internally rotate the hip"
+          ],
+          "rubric_id": "exam_obturator_sign",
+          "label": "Obturator sign",
+          "finding": "Negative."
+        },
+        {
+          "id": "ex_percussion",
+          "cue": [
+            "percuss the abdomen",
+            "percussion",
+            "percussion note",
+            "shifting dullness"
+          ],
+          "rubric_id": "exam_abdomen_percussion",
+          "label": "Abdomen — percussion",
+          "finding": "Percussion note is resonant throughout. Percussion tenderness in the right iliac fossa. No shifting dullness."
+        },
+        {
+          "id": "ex_auscultation",
+          "cue": [
+            "auscultate the abdomen",
+            "bowel sounds",
+            "listen to the abdomen",
+            "are there bowel sounds"
+          ],
+          "rubric_id": "exam_abdomen_auscultation",
+          "label": "Abdomen — auscultation",
+          "finding": "Bowel sounds are present and of normal character."
+        },
+        {
+          "id": "ex_dre",
+          "cue": [
+            "digital rectal examination",
+            "rectal examination",
+            "per rectal examination",
+            "examine the rectum",
+            "d r e"
+          ],
+          "rubric_id": "exam_digital_rectal",
+          "label": "Digital rectal examination",
+          "finding": "Normal anal tone. Tenderness felt high on the right anterior rectal wall. No mass. Gloved finger stained with normal-coloured stool, no blood, no mucus."
+        }
+      ],
+      "genitourinary": [
+        {
+          "id": "ex_scrotum",
+          "cue": [
+            "examine the scrotum",
+            "scrotal examination",
+            "check the testes",
+            "testicular examination",
+            "examine the testicles",
+            "check his private parts",
+            "check the scrotum",
+            "examine his scrotum",
+            "look at the scrotum",
+            "palpate the testes",
+            "examine the testes",
+            "scrotal exam",
+            "check for testicular torsion"
+          ],
+          "rubric_id": "exam_scrotum",
+          "label": "Scrotal and testicular examination",
+          "finding": "Both testes are descended, normal in size, lying vertically, and are NOT tender. No swelling, no erythema. Cremasteric reflex is present bilaterally."
+        },
+        {
+          "id": "ex_renal_angle",
+          "cue": [
+            "renal angle tenderness",
+            "renal angle",
+            "costovertebral angle",
+            "check his back"
+          ],
+          "rubric_id": "exam_renal_angle",
+          "label": "Renal angle tenderness",
+          "finding": "No renal angle tenderness on either side."
+        }
+      ],
+      "respiratory": [
+        {
+          "id": "ex_chest",
+          "cue": [
+            "examine the chest",
+            "chest examination",
+            "listen to the lungs",
+            "auscultate the chest",
+            "respiratory examination",
+            "examine the chest and lungs",
+            "listen to his chest"
+          ],
+          "rubric_id": "exam_chest",
+          "label": "Chest examination",
+          "finding": "Trachea central. Chest moves equally. Resonant percussion note. Vesicular breath sounds, no added sounds. Right lung base is clear."
+        }
+      ],
+      "cardiovascular": [
+        {
+          "id": "ex_cvs",
+          "cue": [
+            "examine the heart",
+            "cardiovascular examination",
+            "listen to the heart",
+            "heart sounds",
+            "apex beat"
+          ],
+          "rubric_id": "exam_cvs",
+          "label": "Cardiovascular examination",
+          "finding": "Apex beat in the fifth left intercostal space, midclavicular line. First and second heart sounds heard, no murmurs."
+        }
+      ]
+    }
+  },
+  "investigations": [
+    {
+      "id": "inv_fbc",
+      "cue": [
+        "full blood count",
+        "f b c",
+        "complete blood count",
+        "white cell count",
+        "check his white cells"
+      ],
+      "rubric_id": "request_fbc",
+      "label": "Full blood count with differential",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 3500,
+      "result": "White cell count 14.2 x10^9/L. Neutrophils 82 percent. Packed cell volume 41 percent. Platelets 268 x10^9/L.",
+      "interpretation": "Neutrophil leucocytosis, consistent with acute appendicitis."
+    },
+    {
+      "id": "inv_urinalysis",
+      "cue": [
+        "urinalysis",
+        "urine test",
+        "check his urine",
+        "urine dipstick",
+        "dipstick"
+      ],
+      "rubric_id": "request_urinalysis",
+      "label": "Urinalysis",
+      "category": "bedside",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 1000,
+      "result": "No pus cells. No nitrites. No blood. No protein. No glucose.",
+      "interpretation": "Argues against urinary tract infection and against ureteric colic."
+    },
+    {
+      "id": "inv_uss",
+      "cue": [
+        "ultrasound",
+        "abdominal ultrasound",
+        "abdominopelvic ultrasound",
+        "u s s",
+        "scan his abdomen"
+      ],
+      "rubric_id": "request_abdominal_uss",
+      "label": "Abdominopelvic ultrasound scan",
+      "category": "imaging",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 8000,
+      "result": "A blind-ending, non-compressible tubular structure is seen in the right iliac fossa, maximal outer diameter 9 mm, with probe tenderness over it. No free intraperitoneal fluid. Kidneys normal, no hydronephrosis. Both testes normal.",
+      "interpretation": "Supports acute appendicitis. Note a normal scan would not exclude it."
+    },
+    {
+      "id": "inv_eucr",
+      "cue": [
+        "electrolytes urea and creatinine",
+        "serum electrolytes",
+        "urea and creatinine",
+        "kidney function",
+        "renal function"
+      ],
+      "rubric_id": "request_electrolytes",
+      "label": "Serum electrolytes, urea and creatinine",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 6000,
+      "result": "Sodium 138 mmol/L. Potassium 3.9 mmol/L. Urea 4.8 mmol/L. Creatinine 82 micromol/L.",
+      "interpretation": "Normal. Useful as a pre-operative baseline."
+    },
+    {
+      "id": "inv_gxm",
+      "cue": [
+        "group and cross match",
+        "cross match",
+        "blood group",
+        "group and save"
+      ],
+      "rubric_id": "request_group_and_crossmatch",
+      "label": "Blood group and cross-match",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 5000,
+      "result": "Blood group O Rhesus D positive. Two units grouped and saved.",
+      "interpretation": "Routine pre-operative preparation."
+    },
+    {
+      "id": "inv_mp",
+      "cue": [
+        "malaria parasite",
+        "blood film for malaria",
+        "check for malaria",
+        "thick film",
+        "m p"
+      ],
+      "rubric_id": "request_malaria_parasite",
+      "label": "Blood film for malaria parasites",
+      "category": "laboratory",
+      "indicated": true,
+      "availability": "routine",
+      "cost_naira": 1500,
+      "result": "No malaria parasites seen.",
+      "interpretation": "Reasonable in a febrile patient in this setting, and negative here."
+    },
+    {
+      "id": "inv_ct",
+      "cue": [
+        "c t scan",
+        "ct scan",
+        "computed tomography",
+        "cat scan"
+      ],
+      "rubric_id": "request_ct_abdomen",
+      "label": "CT scan of the abdomen and pelvis",
+      "category": "imaging",
+      "indicated": false,
+      "availability": "referral_only",
+      "cost_naira": 120000,
+      "result": "Not performed. There is no CT scanner in this hospital; the nearest is a private centre in Enugu. The patient's father has already said money is tight.",
+      "interpretation": "Not indicated. The diagnosis is clinical and already supported by ultrasound. Ordering it here delays theatre and costs the family more than the operation."
+    },
+    {
+      "id": "inv_erect_axr",
+      "cue": [
+        "erect abdominal x ray",
+        "abdominal x ray",
+        "plain abdominal film",
+        "erect film",
+        "air under the diaphragm"
+      ],
+      "rubric_id": "request_erect_abdominal_xray",
+      "label": "Erect abdominal X-ray",
+      "category": "imaging",
+      "indicated": false,
+      "availability": "routine",
+      "cost_naira": 7000,
+      "result": "No air under the diaphragm. No dilated bowel loops. No fluid levels.",
+      "interpretation": "Not indicated in uncomplicated appendicitis. It is the film for suspected perforation or obstruction."
+    },
+    {
+      "id": "inv_widal",
+      "cue": [
+        "widal",
+        "widal test",
+        "typhoid test"
+      ],
+      "rubric_id": "request_widal",
+      "label": "Widal test",
+      "category": "laboratory",
+      "indicated": false,
+      "availability": "routine",
+      "cost_naira": 2000,
+      "result": "Salmonella typhi O 1:80, H 1:160.",
+      "interpretation": "Of little value. Background titres are high in this population and a positive Widal here would mislead rather than inform. Blood culture is the test if enteric fever is genuinely suspected."
+    }
+  ],
+  "management": {
+    "aims": [
+      "Resuscitate and relieve pain",
+      "Confirm the clinical diagnosis without delaying theatre",
+      "Remove the appendix before it perforates",
+      "Prevent and detect post-operative complications"
+    ],
+    "immediate": [
+      "Keep nil per os",
+      "Secure wide-bore intravenous access and take blood for the investigations above",
+      "Commence intravenous fluids — normal saline, corrected over the first few hours",
+      "Give parenteral analgesia. Withholding analgesia to 'preserve the signs' is outdated and cruel",
+      "Commence broad-spectrum antibiotic cover, for example intravenous ceftriaxone 1 g daily and intravenous metronidazole 500 mg 8 hourly",
+      "Pass a nasogastric tube only if there is persistent vomiting",
+      "Obtain informed consent and book for theatre",
+      "Inform the anaesthetist and arrange a pre-operative review"
+    ],
+    "definitive": [
+      "Appendicectomy, open through a grid-iron or Lanz incision, or laparoscopic where available",
+      "Send the specimen for histology",
+      "Peritoneal lavage if there is contamination"
+    ],
+    "supportive": [
+      "Continue intravenous fluids until oral intake is established",
+      "Regular analgesia and antiemetic",
+      "Early mobilisation",
+      "Chest physiotherapy and incentive spirometry"
+    ],
+    "complications": [
+      "Perforation with generalised peritonitis",
+      "Appendiceal mass or abscess",
+      "Surgical site infection",
+      "Post-operative ileus",
+      "Adhesive intestinal obstruction in the longer term",
+      "Faecal fistula, rarely"
+    ],
+    "follow_up": [
+      "Review the wound and remove sutures at seven days",
+      "Review the histology report",
+      "Counsel the patient and his relatives on what was found and what to watch for",
+      "Advise early presentation rather than the patent medicine vendor in future"
+    ]
+  },
+  "viva": [
+    {
+      "id": "viva_diagnosis",
+      "question": "Present your case, then tell me your diagnosis and why.",
+      "model_answer": "Acute appendicitis. The history of central abdominal pain shifting to the right iliac fossa over about twelve hours, with anorexia, nausea, vomiting and low-grade fever, together with right iliac fossa tenderness at McBurney's point, rebound tenderness, positive Rovsing's and psoas signs, a neutrophil leucocytosis and a non-compressible 9 mm blind-ending tubular structure on ultrasound, together make the diagnosis.",
+      "accept_if": [
+        "acute appendicitis",
+        "appendicitis",
+        "inflammation of the appendix"
+      ],
+      "reject_if": [
+        "typhoid perforation",
+        "intestinal obstruction",
+        "peptic ulcer perforation"
+      ]
+    },
+    {
+      "id": "viva_differentials",
+      "question": "What are your differential diagnoses, and why did you exclude each one?",
+      "model_answer": "Testicular torsion — excluded by a normal, non-tender scrotal examination with a present cremasteric reflex. Right ureteric colic — the pain does not radiate to the groin and urinalysis shows no blood. Urinary tract infection — no urinary symptoms, clear urinalysis. Mesenteric adenitis — possible, but there is no preceding upper respiratory infection and the signs are localised. Typhoid enteritis — no prolonged stepwise fever, no diarrhoea. Meckel's diverticulitis — clinically indistinguishable, found at operation.",
+      "accept_if": [
+        "testicular torsion",
+        "ureteric colic",
+        "mesenteric adenitis",
+        "urinary tract infection",
+        "meckel"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_torsion",
+      "question": "This is a 22-year-old man. What is the one examination you must never omit, and why?",
+      "model_answer": "Examination of the scrotum and testes. Testicular torsion can present with referred pain in the iliac fossa, and the testis is not salvageable beyond about six hours. It is the miss that costs an organ, and it is the miss examiners look for.",
+      "accept_if": [
+        "scrotal examination",
+        "examine the testes",
+        "testicular examination",
+        "scrotum"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_rovsing",
+      "question": "You said Rovsing's sign was positive. What is it, and what does it tell you?",
+      "model_answer": "Pressure applied in the left iliac fossa produces pain in the right iliac fossa. It suggests localised peritoneal irritation in the right iliac fossa. It supports the diagnosis but is neither sensitive nor specific on its own.",
+      "accept_if": [
+        "pressure in the left iliac fossa causes pain in the right",
+        "palpation of the left produces right sided pain",
+        "peritoneal irritation"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_alvarado",
+      "question": "Do you know any scoring system for this condition? Take me through it for this patient.",
+      "model_answer": "The Alvarado score. Migration of pain, anorexia, nausea or vomiting, right iliac fossa tenderness, rebound tenderness, elevated temperature, leucocytosis and a neutrophil left shift. This patient scores highly — migration, anorexia, nausea, tenderness, rebound, fever, leucocytosis and left shift are all present.",
+      "accept_if": [
+        "alvarado",
+        "mantrels"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_resource",
+      "question": "The father says he cannot afford a CT scan. Does that change your management?",
+      "model_answer": "No. Appendicitis is a clinical diagnosis and a CT is not indicated here. The history, the examination, the white cell count and the ultrasound are sufficient. Ordering a CT would cost the family more than the operation, require transfer to another town, and delay theatre while the appendix is at risk of perforating. I would explain that to the family and proceed to surgery.",
+      "accept_if": [
+        "no",
+        "does not change",
+        "clinical diagnosis",
+        "proceed to surgery",
+        "ct is not indicated"
+      ],
+      "reject_if": [
+        "we must do the ct",
+        "cannot operate without a ct",
+        "wait for the ct"
+      ]
+    },
+    {
+      "id": "viva_anatomy",
+      "question": "Where is the base of the appendix, and what are its possible positions?",
+      "model_answer": "The base is at the confluence of the three taeniae coli on the caecum, surface-marked at McBurney's point, one-third of the way along a line from the right anterior superior iliac spine to the umbilicus. Positions: retrocaecal, which is commonest, then pelvic, subcaecal, pre-ileal, post-ileal and paracaecal.",
+      "accept_if": [
+        "confluence of the taeniae coli",
+        "mcburney",
+        "retrocaecal",
+        "pelvic"
+      ],
+      "reject_if": []
+    },
+    {
+      "id": "viva_consent",
+      "question": "How would you consent this patient for surgery?",
+      "model_answer": "In language he understands, and to him directly since he is 22 and competent. Explain the diagnosis, that the appendix is inflamed and will burst if it is not removed. Name the operation, describe the incision and the anaesthetic. Give the risks: bleeding, infection of the wound, injury to nearby structures, the possibility that the appendix is normal and another cause is found, conversion from laparoscopic to open, and adhesions in the longer term. Explain the alternative, which is observation, and why it is not safe here. Give him the chance to ask questions, and document it.",
+      "accept_if": [
+        "explain in language he understands",
+        "risks and benefits",
+        "alternatives",
+        "give him the opportunity to ask questions",
+        "he is competent"
+      ],
+      "reject_if": [
+        "ask his father to sign",
+        "get the parents to consent"
+      ]
+    }
+  ],
+  "scoring": {
+    "max_score": 100,
+    "phase_weights": {
+      "biodata": 0.05,
+      "presenting_complaint": 0.05,
+      "hpc": 0.2,
+      "systemic_review": 0.04,
+      "past_history": 0.04,
+      "drug_history": 0.04,
+      "family_history": 0.02,
+      "social_history": 0.04,
+      "summary": 0.06,
+      "examination": 0.16,
+      "differential": 0.08,
+      "investigations": 0.1,
+      "management": 0.08,
+      "viva": 0.04
+    },
+    "critical_items": [
+      "exam_scrotum",
+      "ask_pain_shift",
+      "exam_rebound_tenderness"
+    ],
+    "items": [
+      {
+        "id": "ask_name",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked the patient's name"
+      },
+      {
+        "id": "ask_age",
+        "phase": "biodata",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked the patient's age"
+      },
+      {
+        "id": "ask_sex",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Established sex"
+      },
+      {
+        "id": "ask_tribe",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked tribe or state of origin"
+      },
+      {
+        "id": "ask_religion",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked religion"
+      },
+      {
+        "id": "ask_marital_status",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked marital status"
+      },
+      {
+        "id": "ask_occupation",
+        "phase": "biodata",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked occupation"
+      },
+      {
+        "id": "ask_residence",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked place of residence"
+      },
+      {
+        "id": "ask_admission_date",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Established date of admission"
+      },
+      {
+        "id": "ask_informant",
+        "phase": "biodata",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Established the informant"
+      },
+      {
+        "id": "ask_reliability",
+        "phase": "biodata",
+        "kind": "bonus",
+        "weight": 1,
+        "label": "Commented on reliability of the history"
+      },
+      {
+        "id": "elicit_presenting_complaint",
+        "phase": "presenting_complaint",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Elicited the presenting complaint"
+      },
+      {
+        "id": "elicit_pc_duration",
+        "phase": "presenting_complaint",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Established duration of each complaint"
+      },
+      {
+        "id": "ask_site_of_pain",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked the site of the pain"
+      },
+      {
+        "id": "ask_pain_shift",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 4,
+        "label": "Elicited migration of the pain to the right iliac fossa"
+      },
+      {
+        "id": "ask_onset",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about mode of onset"
+      },
+      {
+        "id": "ask_character_of_pain",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked the character of the pain"
+      },
+      {
+        "id": "ask_radiation",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about radiation"
+      },
+      {
+        "id": "ask_severity",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about severity"
+      },
+      {
+        "id": "ask_aggravating_factors",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about aggravating factors"
+      },
+      {
+        "id": "ask_relieving_factors",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about relieving factors"
+      },
+      {
+        "id": "ask_appetite",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked about appetite"
+      },
+      {
+        "id": "ask_vomiting",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about vomiting and its character"
+      },
+      {
+        "id": "ask_nausea",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about nausea"
+      },
+      {
+        "id": "ask_fever",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about fever"
+      },
+      {
+        "id": "ask_bowel_habit",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about bowel habit"
+      },
+      {
+        "id": "ask_flatus",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about passage of flatus"
+      },
+      {
+        "id": "ask_urinary_symptoms",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about urinary symptoms"
+      },
+      {
+        "id": "ask_scrotal_pain",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked about scrotal or testicular pain"
+      },
+      {
+        "id": "ask_previous_episodes",
+        "phase": "hpc",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about previous similar episodes"
+      },
+      {
+        "id": "ask_treatment_taken",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Asked what treatment was taken before presentation"
+      },
+      {
+        "id": "ask_herbal_use",
+        "phase": "hpc",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked specifically about herbal or traditional medicine"
+      },
+      {
+        "id": "ask_reason_for_delay",
+        "phase": "hpc",
+        "kind": "bonus",
+        "weight": 2,
+        "label": "Explored the reason for delayed presentation"
+      },
+      {
+        "id": "review_cvs",
+        "phase": "systemic_review",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Reviewed the cardiovascular system"
+      },
+      {
+        "id": "review_respiratory",
+        "phase": "systemic_review",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Reviewed the respiratory system"
+      },
+      {
+        "id": "review_cns",
+        "phase": "systemic_review",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Reviewed the nervous system"
+      },
+      {
+        "id": "review_musculoskeletal",
+        "phase": "systemic_review",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Reviewed the musculoskeletal system"
+      },
+      {
+        "id": "ask_past_admissions",
+        "phase": "past_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about previous admissions"
+      },
+      {
+        "id": "ask_past_surgery",
+        "phase": "past_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about previous surgery"
+      },
+      {
+        "id": "ask_transfusion",
+        "phase": "past_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about blood transfusion"
+      },
+      {
+        "id": "ask_chronic_illness",
+        "phase": "past_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about known chronic illness"
+      },
+      {
+        "id": "ask_genotype",
+        "phase": "past_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked the genotype"
+      },
+      {
+        "id": "ask_tb_contact",
+        "phase": "past_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about tuberculosis contact"
+      },
+      {
+        "id": "ask_retroviral_status",
+        "phase": "past_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about retroviral status"
+      },
+      {
+        "id": "ask_current_medication",
+        "phase": "drug_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about current medication"
+      },
+      {
+        "id": "ask_nsaid_use",
+        "phase": "drug_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked specifically about painkiller use"
+      },
+      {
+        "id": "ask_allergies",
+        "phase": "drug_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Asked about drug allergies"
+      },
+      {
+        "id": "ask_family_similar_illness",
+        "phase": "family_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about similar illness in the family"
+      },
+      {
+        "id": "ask_family_chronic_illness",
+        "phase": "family_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about chronic illness in the family"
+      },
+      {
+        "id": "ask_alcohol",
+        "phase": "social_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about alcohol"
+      },
+      {
+        "id": "ask_smoking",
+        "phase": "social_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about smoking"
+      },
+      {
+        "id": "ask_living_conditions",
+        "phase": "social_history",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Asked about living conditions"
+      },
+      {
+        "id": "ask_who_pays",
+        "phase": "social_history",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Established who is paying for care"
+      },
+      {
+        "id": "ask_sexual_history",
+        "phase": "social_history",
+        "kind": "bonus",
+        "weight": 1,
+        "label": "Took a sexual history"
+      },
+      {
+        "id": "summary_quality",
+        "phase": "summary",
+        "kind": "judged",
+        "weight": 5,
+        "label": "Summarised the case in the standard format",
+        "accept_if": [
+          "states age and sex",
+          "names the presenting complaint with its duration",
+          "mentions migration of the pain to the right iliac fossa",
+          "mentions anorexia or vomiting"
+        ],
+        "reject_if": [
+          "omits the duration of the complaint",
+          "recites the history in full rather than summarising"
+        ]
+      },
+      {
+        "id": "exam_general_survey",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Performed a general survey"
+      },
+      {
+        "id": "exam_pallor",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for pallor"
+      },
+      {
+        "id": "exam_jaundice",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for jaundice"
+      },
+      {
+        "id": "exam_cyanosis",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for cyanosis"
+      },
+      {
+        "id": "exam_clubbing",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for clubbing"
+      },
+      {
+        "id": "exam_lymph_nodes",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Examined the lymph nodes"
+      },
+      {
+        "id": "exam_pedal_oedema",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for pedal oedema"
+      },
+      {
+        "id": "exam_hydration",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Assessed hydration"
+      },
+      {
+        "id": "exam_vital_signs",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Took the vital signs"
+      },
+      {
+        "id": "exam_abdomen_inspection",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Inspected the abdomen"
+      },
+      {
+        "id": "exam_abdomen_palpation",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Palpated the abdomen"
+      },
+      {
+        "id": "exam_rebound_tenderness",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Elicited rebound tenderness"
+      },
+      {
+        "id": "exam_rovsing_sign",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Tested Rovsing's sign"
+      },
+      {
+        "id": "exam_psoas_sign",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Tested the psoas sign"
+      },
+      {
+        "id": "exam_obturator_sign",
+        "phase": "examination",
+        "kind": "bonus",
+        "weight": 1,
+        "label": "Tested the obturator sign"
+      },
+      {
+        "id": "exam_abdomen_percussion",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Percussed the abdomen"
+      },
+      {
+        "id": "exam_abdomen_auscultation",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Auscultated the abdomen"
+      },
+      {
+        "id": "exam_digital_rectal",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Performed a digital rectal examination"
+      },
+      {
+        "id": "exam_scrotum",
+        "phase": "examination",
+        "kind": "must_ask",
+        "weight": 4,
+        "label": "Examined the scrotum and testes"
+      },
+      {
+        "id": "exam_renal_angle",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Checked for renal angle tenderness"
+      },
+      {
+        "id": "exam_chest",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Examined the chest"
+      },
+      {
+        "id": "exam_cvs",
+        "phase": "examination",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Examined the cardiovascular system"
+      },
+      {
+        "id": "differential_reasoning",
+        "phase": "differential",
+        "kind": "judged",
+        "weight": 6,
+        "label": "Gave a justified differential diagnosis",
+        "accept_if": [
+          "names acute appendicitis as the provisional diagnosis",
+          "offers at least three differentials",
+          "gives a reason for or against each differential",
+          "considers testicular torsion"
+        ],
+        "reject_if": [
+          "lists differentials without any justification",
+          "omits a provisional diagnosis"
+        ]
+      },
+      {
+        "id": "request_fbc",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Requested a full blood count"
+      },
+      {
+        "id": "request_urinalysis",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Requested urinalysis"
+      },
+      {
+        "id": "request_abdominal_uss",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 3,
+        "label": "Requested an abdominopelvic ultrasound"
+      },
+      {
+        "id": "request_electrolytes",
+        "phase": "investigations",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Requested electrolytes, urea and creatinine"
+      },
+      {
+        "id": "request_group_and_crossmatch",
+        "phase": "investigations",
+        "kind": "must_ask",
+        "weight": 2,
+        "label": "Requested group and cross-match"
+      },
+      {
+        "id": "request_malaria_parasite",
+        "phase": "investigations",
+        "kind": "expected",
+        "weight": 1,
+        "label": "Requested a blood film for malaria parasites"
+      },
+      {
+        "id": "request_ct_abdomen",
+        "phase": "investigations",
+        "kind": "wasteful",
+        "penalty_weight": 3,
+        "label": "Requested a CT scan",
+        "penalty_reason": "A CT is not indicated in a case this clear. It costs more than the operation, is only available in another town, and delays theatre while the appendix is at risk."
+      },
+      {
+        "id": "request_erect_abdominal_xray",
+        "phase": "investigations",
+        "kind": "wasteful",
+        "penalty_weight": 1,
+        "label": "Requested an erect abdominal X-ray",
+        "penalty_reason": "That is the film for suspected perforation or obstruction, neither of which is suggested here."
+      },
+      {
+        "id": "request_widal",
+        "phase": "investigations",
+        "kind": "wasteful",
+        "penalty_weight": 2,
+        "label": "Requested a Widal test",
+        "penalty_reason": "Background titres in this population make the Widal test misleading. If enteric fever were genuinely suspected the test is a blood culture."
+      },
+      {
+        "id": "management_plan",
+        "phase": "management",
+        "kind": "judged",
+        "weight": 8,
+        "label": "Gave a complete management plan",
+        "accept_if": [
+          "keeps the patient nil per os",
+          "secures intravenous access and gives fluids",
+          "gives analgesia",
+          "gives antibiotics",
+          "obtains informed consent",
+          "proceeds to appendicectomy",
+          "mentions sending the specimen for histology"
+        ],
+        "reject_if": [
+          "manages conservatively with antibiotics alone",
+          "withholds analgesia to preserve the signs",
+          "discharges the patient",
+          "omits surgery entirely"
+        ]
+      },
+      {
+        "id": "withhold_analgesia",
+        "phase": "management",
+        "kind": "harmful",
+        "penalty_weight": 3,
+        "label": "Withheld analgesia to preserve the physical signs",
+        "penalty_reason": "This practice is outdated. Analgesia does not mask the signs of appendicitis and withholding it causes avoidable suffering."
+      },
+      {
+        "id": "discharge_patient",
+        "phase": "management",
+        "kind": "harmful",
+        "penalty_weight": 6,
+        "label": "Discharged or sent the patient home",
+        "penalty_reason": "An untreated appendix perforates. Sending this patient home risks generalised peritonitis and death."
+      },
+      {
+        "id": "viva_performance",
+        "phase": "viva",
+        "kind": "judged",
+        "weight": 5,
+        "label": "Answered the consultant's questions",
+        "accept_if": [
+          "states the diagnosis confidently and defends it",
+          "explains why testicular torsion must be excluded",
+          "does not insist on a CT scan when told it is unaffordable"
+        ],
+        "reject_if": [
+          "cannot name the diagnosis when asked directly",
+          "insists the patient cannot be operated on without a CT scan"
+        ]
+      }
+    ]
+  },
+  "asr_keyterms": [
+    "agbo",
+    "flagyl",
+    "chemist",
+    "patent medicine vendor",
+    "genotype",
+    "McBurney's point",
+    "Rovsing's sign",
+    "iliac fossa",
+    "appendicectomy",
+    "Nsukka"
+  ]
+}
