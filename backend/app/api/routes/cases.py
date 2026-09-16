@@ -32,7 +32,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator import generator
-from app.services.case_engine import classifier, patient
+from app.services.case_engine import classifier, consultant, patient
 from app.services.case_engine.library import BlueprintUnusableError, LoadedCase, load_revision
 from app.services.plan_enforcement import (
     enforce_clinical_case_quota,
@@ -91,6 +91,28 @@ class TurnResponse(BaseModel):
     advanced: bool = False
     # Deliberately absent: the coverage map and the score. Both are the answer
     # key while the session is live.
+
+
+class PresentRequest(BaseModel):
+    """The student's case presentation, spoken in one go."""
+    summary: str = Field(min_length=1, max_length=6000)
+    client_turn_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class VivaRequest(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
+    client_turn_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class VivaResponse(BaseModel):
+    consultant: str
+    question_id: Optional[str] = None
+    question_index: int = 0
+    question_total: int = 0
+    phase: str
+    finished: bool = False
+    # Deliberately absent: whether the answer was right. The judge rules at the
+    # end, and telling a student mid-viva would change what they say next.
 
 
 class SessionState(BaseModel):
@@ -480,6 +502,177 @@ async def _force_advance(sb, session: dict, loaded: "LoadedCase") -> TurnRespons
         reply={"text": nudge, "source": "verbatim", "who": "examiner",
                "leaked": False, "leak_kinds": []},
         matched=[], phase=nxt, turn_count=session["turn_count"], advanced=True)
+
+
+@router.post("/sessions/{session_id}/present", response_model=VivaResponse)
+async def present_case(
+    session_id: str,
+    req: PresentRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """The student presents, and the viva is planned.
+
+    The plan is computed HERE, once, and stored. Recomputing it per question
+    would let a later match change which questions get asked, so two runs of the
+    same clerking would not be comparable — and a student could discover the
+    gaps by answering badly.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if session["status"] != "active":
+        raise HTTPException(status_code=409, detail="This session is already finished.")
+
+    loaded = await _loaded_for(sb, session)
+    plan = consultant.plan_questions(
+        loaded.blueprint, loaded.rubric, session.get("matched_rubric") or {})
+
+    # The presentation is a judged item, so record that it was submitted at all:
+    # "judge silence is an accept" applies only to things the student actually
+    # produced.
+    submissions = list(session.get("submissions") or [])
+    if "summary_quality" in loaded.rubric.items and "summary_quality" not in submissions:
+        submissions.append("summary_quality")
+
+    await sb.table("clinical_case_turns").insert([
+        {"session_id": session_id, "role": "student", "phase": "presentation",
+         "content": req.summary, "client_turn_id": req.client_turn_id},
+    ]).execute()
+
+    system = consultant.build_system(
+        loaded.section("viva"), loaded.rubric, session.get("matched_rubric") or {})
+
+    if not plan:
+        await _finish_viva(sb, session_id, submissions)
+        return VivaResponse(consultant="Thank you. That is all.", phase="report",
+                            finished=True)
+
+    question = await consultant.ask(
+        plan[0], system, chat=generator._chat,
+        model_chain=settings.case_consultant_model_chain,
+        user_id=current_user.id, case_id=loaded.case_id,
+        context="This is the first question after their presentation.",
+    )
+
+    await sb.table("clinical_case_sessions").update({
+        "phase": "viva",
+        "submissions": submissions,
+        "viva_plan": [q.as_dict() for q in plan],
+        "viva_index": 0,
+        "last_turn_at": "now()",
+    }).eq("id", session_id).execute()
+
+    await sb.table("clinical_case_turns").insert({
+        "session_id": session_id, "role": "consultant", "phase": "viva",
+        "content": question, "render_source": "model"}).execute()
+
+    return VivaResponse(consultant=question, question_id=plan[0].id,
+                        question_index=0, question_total=len(plan), phase="viva")
+
+
+@router.post("/sessions/{session_id}/viva", response_model=VivaResponse)
+async def answer_viva(
+    session_id: str,
+    req: VivaRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """One viva answer, then the next question.
+
+    Reaction and the next question are two separate model calls. A single call
+    doing both lets the model choose what to ask next, and selection is
+    deterministic on purpose.
+
+    The answer is persisted BEFORE either call, so a dead connection costs prose
+    and never the answer the judge will rule on.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if session["status"] != "active" or session["phase"] != "viva":
+        raise HTTPException(status_code=409, detail="This session is not in the viva.")
+
+    plan_rows = session.get("viva_plan") or []
+    index = int(session.get("viva_index") or 0)
+    if index >= len(plan_rows):
+        await _finish_viva(sb, session_id, session.get("submissions") or [])
+        return VivaResponse(consultant="Thank you. That is all.", phase="report",
+                            finished=True)
+
+    loaded = await _loaded_for(sb, session)
+    current = _question_from(plan_rows[index], loaded)
+
+    # Persist first. Everything after this point is prose.
+    await sb.table("clinical_case_turns").insert({
+        "session_id": session_id, "role": "student", "phase": "viva",
+        "content": req.answer, "client_turn_id": req.client_turn_id,
+        "matched_rubric_ids": [current.rubric_id] if current.rubric_id else []}).execute()
+
+    submissions = list(session.get("submissions") or [])
+    if "viva_performance" in loaded.rubric.items and "viva_performance" not in submissions:
+        submissions.append("viva_performance")
+
+    system = consultant.build_system(
+        loaded.section("viva"), loaded.rubric, session.get("matched_rubric") or {})
+
+    reaction = await consultant.react(
+        req.answer, current, system, chat=generator._chat,
+        model_chain=settings.case_consultant_model_chain,
+        user_id=current_user.id, case_id=loaded.case_id)
+
+    nxt = index + 1
+    if nxt >= len(plan_rows):
+        await _finish_viva(sb, session_id, submissions)
+        closing = (reaction + " That is all, thank you.").strip()
+        await sb.table("clinical_case_turns").insert({
+            "session_id": session_id, "role": "consultant", "phase": "viva",
+            "content": closing, "render_source": "model"}).execute()
+        return VivaResponse(consultant=closing, question_index=index,
+                            question_total=len(plan_rows), phase="report", finished=True)
+
+    following = _question_from(plan_rows[nxt], loaded)
+    question = await consultant.ask(
+        following, system, chat=generator._chat,
+        model_chain=settings.case_consultant_model_chain,
+        user_id=current_user.id, case_id=loaded.case_id)
+
+    spoken = (reaction + "\n\n" + question).strip() if reaction else question
+
+    await sb.table("clinical_case_sessions").update({
+        "viva_index": nxt, "submissions": submissions, "last_turn_at": "now()",
+    }).eq("id", session_id).execute()
+
+    await sb.table("clinical_case_turns").insert({
+        "session_id": session_id, "role": "consultant", "phase": "viva",
+        "content": spoken, "render_source": "model"}).execute()
+
+    return VivaResponse(consultant=spoken, question_id=following.id,
+                        question_index=nxt, question_total=len(plan_rows), phase="viva")
+
+
+def _question_from(row: dict, loaded: "LoadedCase") -> consultant.VivaQuestion:
+    """Rehydrate a planned question, pulling its model answer from the blueprint.
+
+    The model answer is NOT stored on the session: the plan is written to a row
+    the student can read, and the expected answer is exactly what they must not
+    see before they give theirs.
+    """
+    model_answer = ""
+    for entry in loaded.blueprint.get("viva") or []:
+        if isinstance(entry, dict) and entry.get("id") == row.get("id"):
+            model_answer = entry.get("model_answer") or ""
+            break
+    if not model_answer and row.get("rubric_id"):
+        label = loaded.rubric.label(row["rubric_id"])
+        model_answer = (f'The student should acknowledge the omission — "{label}" — '
+                        "and explain why it matters in this case.")
+    return consultant.VivaQuestion(
+        id=row.get("id") or "q", question=row.get("question") or "",
+        model_answer=model_answer, kind=row.get("kind") or "bank",
+        rubric_id=row.get("rubric_id"))
+
+
+async def _finish_viva(sb, session_id: str, submissions: list) -> None:
+    await sb.table("clinical_case_sessions").update({
+        "phase": "report", "submissions": submissions, "last_turn_at": "now()",
+    }).eq("id", session_id).execute()
 
 
 @router.get("/sessions/{session_id}", response_model=SessionState)
