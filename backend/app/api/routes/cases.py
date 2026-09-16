@@ -222,18 +222,56 @@ def _state(case: dict, loaded, session: dict, turns: list[dict], resumed: bool) 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 
+async def _is_admin(sb, user_id: str) -> bool:
+    res = await sb.table("profiles").select("role").eq("id", user_id).limit(1).execute()
+    return bool(res.data) and res.data[0].get("role") == "admin"
+
+
 @router.get("/", response_model=list[CaseCard])
 async def list_cases(
     department: Optional[Literal["medicine", "surgery"]] = None,
+    include_fixtures: bool = False,
     current_user: AuthUser = Depends(get_current_user),
 ):
     """The published catalogue.
 
     Reads the `clinical_case_cards` view, which excludes `blueprint` — that
     column holds the diagnosis and the marking scheme, and no list endpoint has
-    any business selecting it.
+    any business selecting it. The view also excludes dev fixtures, so a student
+    cannot reach one however this endpoint is called.
+
+    `include_fixtures` is for building the app against something before the
+    first case is signed off. It reads the base table instead of the view, and
+    is IGNORED for anyone who is not an admin — silently, because whether
+    fixtures exist is not a student's business either.
     """
     sb = await _client()
+
+    if include_fixtures and await _is_admin(sb, current_user.id):
+        q = sb.table("clinical_cases").select(
+            "id, slug, title, department, exam_target, difficulty, live_revision_id"
+        ).eq("status", "published")
+        if department:
+            q = q.eq("department", department)
+        res = await q.order("published_at", desc=True).limit(100).execute()
+        # rubric_items lives on the revision, not the case row.
+        out = []
+        for row in res.data or []:
+            count = 0
+            if row.get("live_revision_id"):
+                rev = await sb.table("clinical_case_revisions").select(
+                    "blueprint").eq("id", row["live_revision_id"]).limit(1).execute()
+                if rev.data:
+                    items = (((rev.data[0].get("blueprint") or {})
+                              .get("scoring") or {}).get("items") or [])
+                    count = len(items)
+            out.append(CaseCard(
+                id=row["id"], slug=row["slug"], title=row["title"],
+                department=row["department"], exam_target=row["exam_target"],
+                difficulty=row["difficulty"], rubric_items=count,
+            ))
+        return out
+
     q = sb.table("clinical_case_cards").select(
         "id, slug, title, department, exam_target, difficulty, rubric_items"
     )
