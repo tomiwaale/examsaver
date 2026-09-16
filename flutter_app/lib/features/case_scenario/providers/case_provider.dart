@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -118,8 +119,15 @@ class CaseUnavailableException implements Exception {
 
 /// Published cases. Returns `[]` rather than throwing when the library is
 /// empty, which is the normal state until a doctor has signed one off.
+///
+/// Debug builds ask for dev fixtures as well, so the feature can be worked on
+/// before the first case is signed off. Two independent locks sit on that:
+/// `kDebugMode` means a release build never sends the flag at all, and the
+/// server ignores it for anyone who is not an admin. Neither alone would be
+/// enough — a debug APK does get shared around.
 final caseLibraryProvider = FutureProvider<List<CaseSummary>>((ref) async {
-  final data = await _send('GET', '/cases/') as List;
+  const path = kDebugMode ? '/cases/?include_fixtures=true' : '/cases/';
+  final data = await _send('GET', path) as List;
   return data
       .map((e) => CaseSummary.fromJson((e as Map).cast<String, dynamic>()))
       .toList();
