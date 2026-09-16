@@ -271,9 +271,27 @@ def _patient_is_male(blueprint: dict) -> bool:
 
 
 if __name__ == "__main__":
-    if not settings.livekit_url:
-        raise SystemExit("LIVEKIT_URL is not set; see backend/.env.example")
+    if not (settings.livekit_url and settings.livekit_api_key
+            and settings.livekit_api_secret):
+        raise SystemExit(
+            "LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY and "
+            "LIVEKIT_API_SECRET in backend/.env.local — see backend/.env.example."
+        )
+
+    # Passed explicitly rather than left to the environment. livekit-agents
+    # reads LIVEKIT_* from real environment variables, but ours live in
+    # backend/.env.local and reach us through pydantic-settings, which the
+    # LiveKit CLI knows nothing about — so the worker would start, find no
+    # ws_url, and die. Passing them here also keeps ONE source of truth: the
+    # worker and the token endpoint read the same config object, and cannot
+    # drift onto different LiveKit projects.
+    #
     # Dispatched explicitly by name, so the worker never wanders into a room
     # that is not a case session.
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint,
-                              agent_name=settings.livekit_agent_name))
+    cli.run_app(WorkerOptions(
+        entrypoint_fnc=entrypoint,
+        agent_name=settings.livekit_agent_name,
+        ws_url=settings.livekit_url,
+        api_key=settings.livekit_api_key,
+        api_secret=settings.livekit_api_secret,
+    ))
