@@ -42,3 +42,11 @@ structlog==24.2.0
 PyJWT==2.8.0
 cryptography==42.0.8
 google-auth==2.30.0
+
+# Voice (token minting only)
+# app/api/routes/voice.py imports `livekit.api` to mint a room token; without
+# this the route raises ImportError and every voice request 503s. The AGENT
+# runs elsewhere — livekit-agents needs Python >=3.10 and this service is
+# pinned to 3.9 (railpack.json), so the worker has its own service and its own
+# requirements file (voice_agent_requirements.txt).
+livekit-api~=1.0

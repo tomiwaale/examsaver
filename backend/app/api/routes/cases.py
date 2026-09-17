@@ -435,13 +435,22 @@ async def take_turn(
         "last_turn_at": "now()",
     }).eq("id", session_id).execute()
 
+    # Both rows spell out `matched_rubric_ids`, and the reply's empty list is
+    # NOT redundant. PostgREST sends a multi-row insert as one statement over
+    # the UNION of the keys it sees, filling anything a row omits with an
+    # explicit NULL — and an explicit NULL overrides the column DEFAULT. So
+    # omitting it here writes NULL into a NOT NULL column and the whole insert
+    # fails, taking the student's turn down with it. A single-row insert does
+    # not behave this way, which is why the other writes in this file can leave
+    # it out.
     await sb.table("clinical_case_turns").insert([
         {"session_id": session_id, "role": "student", "phase": phase,
          "content": req.utterance, "client_turn_id": req.client_turn_id,
          "matched_rubric_ids": [m["rubric_id"] for m in matched_out if m["rubric_id"]],
          "match_source": outcome.match_source},
         {"session_id": session_id, "role": reply.who, "phase": phase,
-         "content": reply.text, "render_source": reply.source},
+         "content": reply.text, "render_source": reply.source,
+         "matched_rubric_ids": []},
     ]).execute()
 
     if reply.leaked:

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -245,10 +246,20 @@ class _DoorwayTile extends StatelessWidget {
 /// How many cards are waiting, across every material — and the way in.
 /// Entry point for clinical case scenarios.
 ///
-/// Hidden entirely while the library is empty. The publish gate refuses
+/// Hidden from students while the library is empty. The publish gate refuses
 /// unreviewed cases, so an empty library is the normal state before sign-off —
 /// and a card that leads to "nothing here yet" teaches a student to stop
 /// tapping it.
+///
+/// Debug builds always render it, because the same rule made the whole feature
+/// invisible to the people building it: both seed cases are fixtures, fixtures
+/// are excluded from the catalogue, and an empty catalogue collapsed the only
+/// doorway. The subtitle then carries the real state — loading, failed, or
+/// empty — so a missing library is legible instead of silent.
+///
+/// Failure is the case worth naming. `maybeWhen(orElse: 0)` treated a 404 or a
+/// dropped connection exactly like a signed-off-nothing library, so a broken
+/// backend and a working one looked identical from this screen.
 class _ClinicalCasesCard extends ConsumerWidget {
   const _ClinicalCasesCard();
 
@@ -256,7 +267,19 @@ class _ClinicalCasesCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cases = ref.watch(caseLibraryProvider);
     final count = cases.maybeWhen(data: (c) => c.length, orElse: () => 0);
-    if (count == 0) return const SizedBox.shrink();
+
+    // Students see a doorway only when there is something behind it.
+    if (count == 0 && !kDebugMode) return const SizedBox.shrink();
+
+    final subtitle = cases.when(
+      data: (c) => c.isEmpty
+          ? 'No cases published yet · debug build'
+          : c.length == 1
+              ? '1 case · take the history, then face the consultant'
+              : '${c.length} cases · take the history, then face the consultant',
+      loading: () => 'Loading the library…',
+      error: (e, _) => 'Library unavailable · $e',
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -293,9 +316,9 @@ class _ClinicalCasesCard extends ConsumerWidget {
                           style: AppTextStyles.headingSmall),
                       const SizedBox(height: 2),
                       Text(
-                        count == 1
-                            ? '1 case · take the history, then face the consultant'
-                            : '$count cases · take the history, then face the consultant',
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.bodySmall
                             .copyWith(color: AppColors.textSecondary),
                       ),
