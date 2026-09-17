@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -53,6 +53,7 @@ def _configured() -> bool:
 @router.post("/token/{session_id}", response_model=VoiceToken)
 async def mint_voice_token(
     session_id: str,
+    act: Literal["clerk", "viva"] = "clerk",
     current_user: AuthUser = Depends(get_current_user),
 ):
     """A JWT for one room, for one session, for this student.
@@ -84,7 +85,12 @@ async def mint_voice_token(
     if not isinstance(keyterms, list):
         keyterms = []
 
-    room = f"case-{session_id}"
+    # The act is part of the room name, and deliberately so. A LiveKit room
+    # dispatches its agent ONCE, when it is created; rejoining a room whose
+    # agent has left gets you an empty room and silence. Clerking and the viva
+    # are separate calls with different agents, so they are separate rooms and
+    # each gets its own dispatch.
+    room = f"{'viva' if act == 'viva' else 'case'}-{session_id}"
 
     try:
         from livekit import api
@@ -97,6 +103,9 @@ async def mint_voice_token(
         "session_id": session_id,
         "user_id": current_user.id,
         "phase": session["phase"],
+        # Which examination the worker is joining: the patient being clerked,
+        # or the consultant taking the presentation and viva.
+        "act": act,
         # Capped: Deepgram allows 100 keyterms and 500 tokens, and the list is
         # already built to that budget, but metadata is not the place to find
         # out it drifted.

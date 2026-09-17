@@ -127,6 +127,10 @@ class Settings(BaseSettings):
     # pre-generated at publish time anyway.
     case_tts_model: str = "aura-asteria-en"
     case_tts_model_male: str = "aura-orion-en"
+    # The consultant is a third voice, distinct from either patient. A student
+    # must never be unsure whether the person speaking is the patient they are
+    # clerking or the examiner marking them.
+    case_tts_model_consultant: str = "aura-arcas-en"
     max_mcq_count: int = 20
     max_flashcard_count: int = 50
     max_fill_blank_count: int = 20
