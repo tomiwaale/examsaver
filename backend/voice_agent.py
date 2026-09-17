@@ -296,6 +296,12 @@ class ClerkingAgent(Agent):
         if outcome.leaked:
             self.row["leak_rejections"] = (self.row.get("leak_rejections") or 0) + 1
 
+        # "Let's move on." The in-memory row moves with it, because the next
+        # utterance is matched against this phase and a stale copy would keep
+        # the student in a section they have left.
+        if outcome.advanced_to:
+            self.row["phase"] = outcome.advanced_to
+
         # Written off the event loop so a slow round trip does not stall the
         # audio pipeline. Credit is committed before the reply is spoken, which
         # is the same ordering the HTTP path uses and for the same reason.
@@ -303,11 +309,16 @@ class ClerkingAgent(Agent):
         return outcome.reply.text
 
     def _persist(self, utterance: str, outcome: turns.TurnOutcome, phase: str) -> None:
+        # `phase` is where the turn STARTED. The student's own words belong to
+        # the section they were in; only the reply belongs to the new one.
+        new_phase = outcome.advanced_to or phase
+
         self.sb.table("clinical_case_sessions").update({
             "matched_rubric": outcome.matched_rubric,
             "penalties": outcome.penalties,
             "turn_count": self.row["turn_count"],
             "leak_rejections": self.row.get("leak_rejections") or 0,
+            "phase": new_phase,
             "last_turn_at": "now()",
         }).eq("id", self.session_id).execute()
 
@@ -320,7 +331,7 @@ class ClerkingAgent(Agent):
             # Spelled out for the same reason as the HTTP route: PostgREST
             # fills a key this row omits with an explicit NULL, which beats the
             # column DEFAULT and violates NOT NULL.
-            {"session_id": self.session_id, "role": outcome.reply.who, "phase": phase,
+            {"session_id": self.session_id, "role": outcome.reply.who, "phase": new_phase,
              "content": outcome.reply.text, "render_source": outcome.reply.source,
              "matched_rubric_ids": []},
         ]).execute()

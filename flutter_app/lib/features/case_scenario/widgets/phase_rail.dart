@@ -12,7 +12,12 @@ import '../models/case_models.dart';
 
 class PhaseRail extends StatelessWidget {
   final int index;
-  const PhaseRail({super.key, required this.index});
+
+  /// Tapping a segment moves there. Null leaves the rail as a read-only
+  /// indicator, which is what it was until sections could be changed at all.
+  final void Function(String phase)? onTap;
+
+  const PhaseRail({super.key, required this.index, this.onTap});
 
   /// Only the clerking phases. Presentation, viva and report have their own
   /// screens and would make the rail read as further away than it is.
@@ -20,26 +25,45 @@ class PhaseRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
         color: AppColors.background,
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (var i = 0; i < _visible; i++) ...[
-              if (i > 0) const SizedBox(width: 3),
-              Expanded(
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: i < index
-                        ? AppColors.accent
-                        : i == index
-                            ? AppColors.primary
-                            : AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
+            Row(
+              children: [
+                for (var i = 0; i < _visible; i++) ...[
+                  if (i > 0) const SizedBox(width: 3),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: onTap == null
+                          ? null
+                          : () => onTap!(CaseSession.phases[i]),
+                      // The strip itself is 4px; a bare 4px tap target is a
+                      // miss waiting to happen, so the gesture takes the full
+                      // height and only the bar is painted.
+                      behavior: HitTestBehavior.opaque,
+                      child: SizedBox(
+                        height: 18,
+                        child: Center(
+                          child: Container(
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: i < index
+                                  ? AppColors.accent
+                                  : i == index
+                                      ? AppColors.primary
+                                      : AppColors.border,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                ],
+              ],
+            ),
           ],
         ),
       );

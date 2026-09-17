@@ -111,6 +111,24 @@ class _CaseSessionScreenState extends ConsumerState<CaseSessionScreen> {
     });
   }
 
+  /// Move to another section by tapping the rail.
+  ///
+  /// The spoken form — "that's all for the bio-data, let's move on" — is the
+  /// one a student clerking by voice will use. This exists so a refused
+  /// microphone is never the thing that traps someone in bio-data.
+  Future<void> _moveToPhase(String phase) async {
+    try {
+      await ref.read(caseSessionProvider.notifier).setPhase(phase: phase);
+      _scrollToEnd();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            friendlyError(e, context: 'cases', action: 'change section')),
+      ));
+    }
+  }
+
   Future<void> _say() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
@@ -166,7 +184,10 @@ class _CaseSessionScreenState extends ConsumerState<CaseSessionScreen> {
       ),
       body: Column(
         children: [
-          PhaseRail(index: session.phaseIndex),
+          PhaseRail(
+            index: session.phaseIndex,
+            onTap: state.busy ? null : _moveToPhase,
+          ),
           Expanded(
             child: ListView.builder(
               controller: _scroll,
