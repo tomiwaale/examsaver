@@ -484,10 +484,15 @@ class VoiceUnavailableException implements Exception {
   String toString() => 'Voice is not available yet.';
 }
 
-Future<VoiceGrant> fetchVoiceGrant(String sessionId) async {
+/// [act] picks which examination to join: `clerk` for the patient, `viva` for
+/// the consultant. They are separate LiveKit rooms on purpose — a room
+/// dispatches its agent once, when it is created, so rejoining the clerking
+/// room for the viva would put the student in a room whose agent has left.
+Future<VoiceGrant> fetchVoiceGrant(String sessionId,
+    {String act = 'clerk'}) async {
   try {
-    final data =
-        await _send('POST', '/voice/token/$sessionId') as Map<String, dynamic>;
+    final data = await _send('POST', '/voice/token/$sessionId?act=$act')
+        as Map<String, dynamic>;
     return VoiceGrant.fromJson(data);
   } on CaseUnavailableException {
     rethrow;

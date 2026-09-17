@@ -36,11 +36,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from livekit import agents
 from livekit.agents import Agent, AgentSession, RoomInputOptions, WorkerOptions, cli
+from livekit.agents.voice.turn import InterruptionOptions
 from livekit.agents import llm as lk_llm
 from livekit.plugins import deepgram, silero
 
 from app.core.config import settings
 from app.services.ai_generator import generator
+from app.services.case_engine import viva_flow
 from app.services.case_engine import turns
 from app.services.case_engine.library import BlueprintUnusableError, load_revision
 
@@ -50,6 +52,9 @@ logger = logging.getLogger("examsaver.voice")
 # What the patient says when the engine cannot answer at all. Authored, because
 # the one moment you least want improvisation is the moment something broke.
 FALLBACK_LINE = "Sorry doctor, I did not hear you well."
+
+
+from supabase import acreate_client
 
 
 def _supabase():
@@ -72,6 +77,123 @@ class _UnusedLLM(lk_llm.LLM):
             "_UnusedLLM.chat was called; ClerkingAgent.llm_node should have "
             "answered this turn. A patient must never be voiced by a model."
         )
+
+
+# Said when a turn fails. Deliberately not an apology for a technical fault:
+# the student is in an examination and should be told to carry on, not handed a
+# reason to believe their answer was lost.
+CONSULTANT_FALLBACK_LINE = "Go on."
+
+
+class ConsultantAgent(Agent):
+    """The examiner: takes the presentation, then asks the planned questions.
+
+    Every decision about WHAT is asked, what is recorded and when the viva ends
+    belongs to `viva_flow`, which the HTTP route calls too. This class owns only
+    the microphone end of it — otherwise a spoken viva and a typed one would
+    slowly become two different examinations, and the mark is computed from what
+    viva_flow writes.
+
+    The session row is re-read before every turn rather than held in memory.
+    `viva_index` moves underneath us on each question, and a stale copy would
+    ask question three twice and never ask question four.
+    """
+
+    def __init__(self, session_id: str, user_id: str) -> None:
+        super().__init__(instructions="")  # the consultant's world is built by viva_flow
+        self.session_id = session_id
+        self.user_id = user_id
+        self.sb = _supabase()          # sync, for the blocking load below
+        self._asb = None               # async, because viva_flow awaits its client
+        self.row: dict[str, Any] = {}
+        self.loaded = None
+        self._lock = asyncio.Lock()
+
+    def load(self) -> None:
+        res = (self.sb.table("clinical_case_sessions").select("*")
+               .eq("id", self.session_id).limit(1).execute())
+        if not res.data:
+            raise RuntimeError(f"no such session {self.session_id}")
+        self.row = res.data[0]
+        if self.row["user_id"] != self.user_id:
+            raise RuntimeError("session does not belong to the token holder")
+
+        case = (self.sb.table("clinical_cases").select("id, slug, title, department")
+                .eq("id", self.row["case_id"]).limit(1).execute()).data[0]
+        rev = (self.sb.table("clinical_case_revisions").select("id, blueprint")
+               .eq("id", self.row["revision_id"]).limit(1).execute()).data[0]
+        self.loaded = load_revision(
+            self.row["revision_id"], case_id=case["id"], slug=case["slug"],
+            title=case["title"], department=case["department"],
+            blueprint=rev["blueprint"],
+        )
+
+    def opening_line(self) -> str:
+        """What the consultant says on joining.
+
+        A student who drops out mid-viva and dials back in is asked the question
+        they were on, not invited to present a second time — the plan and the
+        index already survived in the session row, and re-presenting would write
+        a second summary over the judged one.
+        """
+        if (self.row.get("phase") or "") != "viva":
+            return viva_flow.PRESENTATION_PROMPT
+        rows = self.row.get("viva_plan") or []
+        index = int(self.row.get("viva_index") or 0)
+        if 0 <= index < len(rows):
+            asked = (rows[index] or {}).get("question") or ""
+            if asked:
+                return f"Let us continue. {asked}"
+        return viva_flow.PRESENTATION_PROMPT
+
+    async def _client(self):
+        if self._asb is None:
+            self._asb = await acreate_client(
+                settings.supabase_url, settings.supabase_service_role_key)
+        return self._asb
+
+    async def llm_node(
+        self,
+        chat_ctx: lk_llm.ChatContext,
+        tools: list,
+        model_settings: Any,
+    ) -> AsyncIterable[str]:
+        """One spoken turn: the presentation, or an answer to the current question."""
+        utterance = _last_user_text(chat_ctx)
+        if not utterance:
+            yield CONSULTANT_FALLBACK_LINE
+            return
+
+        async with self._lock:
+            try:
+                text = await self._turn(utterance)
+            except Exception:
+                logger.exception("viva turn failed for session %s", self.session_id)
+                text = CONSULTANT_FALLBACK_LINE
+
+        yield text
+
+    async def _turn(self, utterance: str) -> str:
+        sb = await self._client()
+        res = await (sb.table("clinical_case_sessions").select("*")
+                     .eq("id", self.session_id).limit(1).execute())
+        if not res.data:
+            return CONSULTANT_FALLBACK_LINE
+        self.row = res.data[0]
+
+        if self.row.get("status") != "active" or (self.row.get("phase") or "") == "report":
+            return "Thank you. That is all."
+
+        common = dict(user_id=self.user_id, client_turn_id=None,
+                      chat=generator._chat,
+                      model_chain=settings.case_consultant_model_chain)
+
+        if (self.row.get("phase") or "") != "viva":
+            turn = await viva_flow.present(sb, self.row, self.loaded, utterance, **common)
+        else:
+            turn = await viva_flow.answer(sb, self.row, self.loaded, utterance, **common)
+
+        return turn.consultant
 
 
 class ClerkingAgent(Agent):
@@ -242,7 +364,13 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         logger.error("room %s has no session in its metadata; leaving", ctx.room.name)
         return
 
-    agent = ClerkingAgent(session_id, user_id)
+    # Which examination this room is: the patient being clerked, or the
+    # consultant taking the presentation and viva. The token endpoint puts the
+    # act in the room metadata, and the rooms are named apart so each gets its
+    # own dispatch.
+    act = (meta.get("act") or "clerk").lower()
+    agent = (ConsultantAgent(session_id, user_id) if act == "viva"
+             else ClerkingAgent(session_id, user_id))
     try:
         await asyncio.to_thread(agent.load)
     except BlueprintUnusableError:
@@ -252,16 +380,25 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         logger.exception("could not load session %s", session_id)
         return
 
-    voice = (settings.case_tts_model_male
+    voice = (settings.case_tts_model_consultant if act == "viva"
+             else settings.case_tts_model_male
              if _patient_is_male(agent.loaded.blueprint)
              else settings.case_tts_model)
 
     logger.info(
-        "room=%s session=%s case=%s keyterms=%d voice=%s",
-        ctx.room.name, session_id, agent.loaded.slug, len(keyterms), voice,
+        "room=%s session=%s act=%s case=%s keyterms=%d voice=%s",
+        ctx.room.name, session_id, act, agent.loaded.slug, len(keyterms), voice,
     )
 
+    # The consultant is not interruptible; the patient is. Talking over a
+    # patient is how clerking actually goes, and the engine scores the
+    # student's question either way. Talking over an EXAMINER means answering a
+    # question you have not finished hearing, and the viva marks that answer.
+    turn_handling = ({"turn_handling": {"interruption": InterruptionOptions(enabled=False)}}
+                     if act == "viva" else {})
+
     session = AgentSession(
+        **turn_handling,
         # Keyterms are the single highest-value knob we have: a word the
         # recogniser mangles is a mark lost for a question the student actually
         # asked, and the blueprint already enumerates the at-risk vocabulary.
@@ -298,9 +435,15 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     await session.start(agent=agent, room=ctx.room,
                         room_input_options=RoomInputOptions())
 
-    # The scene-setting line is verbatim and model-free, so it is spoken
-    # directly rather than generated.
-    await session.say(agent.loaded.opening(), allow_interruptions=True)
+    if act == "viva":
+        # The consultant is heard out. A student who talks over the question is
+        # answering one they have not finished hearing, and the engine would
+        # mark them on it.
+        await session.say(agent.opening_line(), allow_interruptions=False)
+    else:
+        # The scene-setting line is verbatim and model-free, so it is spoken
+        # directly rather than generated.
+        await session.say(agent.loaded.opening(), allow_interruptions=True)
 
 
 def _patient_is_male(blueprint: dict) -> bool:
