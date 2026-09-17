@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "python",
+  "packages": {
+    "python": "3.13"
+  },
+  "steps": {
+    "install": {
+      "commands": [
+        "pip install --no-cache-dir -r voice_agent_requirements.txt"
+      ]
+    }
+  },
+  "deploy": {
+    "startCommand": "python voice_agent.py start"
+  }
+}
