@@ -178,8 +178,12 @@ class ClerkingAgent(Agent):
              "matched_rubric_ids": [m["rubric_id"] for m in outcome.matched
                                     if m["rubric_id"]],
              "match_source": outcome.match_source},
+            # Spelled out for the same reason as the HTTP route: PostgREST
+            # fills a key this row omits with an explicit NULL, which beats the
+            # column DEFAULT and violates NOT NULL.
             {"session_id": self.session_id, "role": outcome.reply.who, "phase": phase,
-             "content": outcome.reply.text, "render_source": outcome.reply.source},
+             "content": outcome.reply.text, "render_source": outcome.reply.source,
+             "matched_rubric_ids": []},
         ]).execute()
 
 
