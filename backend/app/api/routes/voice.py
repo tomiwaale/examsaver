@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -106,7 +107,7 @@ async def mint_voice_token(
         api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
         .with_identity(f"student-{current_user.id}")
         .with_name("student")
-        .with_ttl_seconds(TOKEN_TTL_SECONDS)
+        .with_ttl(timedelta(seconds=TOKEN_TTL_SECONDS))
         .with_grants(api.VideoGrants(
             room_join=True,
             room=room,
