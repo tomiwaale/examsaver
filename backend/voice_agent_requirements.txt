@@ -10,7 +10,14 @@
 # matching wheels it sent pip off to compile pydantic-core with Rust. The worker
 # needs these libraries to WORK, not to match; the engine modules it imports are
 # pure stdlib and care about neither.
-livekit-agents[deepgram,silero]~=1.5
+# Pinned tight, not loose. `~=1.5` resolved to 1.8, and the two differ in a way
+# that cannot be caught by a test that does not hold a real conversation: 1.6+
+# returns early when the session has no LLM ("skip response if no llm is set")
+# and never calls `llm_node` — which is the whole design here, because the
+# patient answers from authored text and there is deliberately no model. STT
+# transcribed, the turn completed, nothing was written, nothing was logged.
+# 1.8.2 is what the spoken clerking and viva were verified against.
+livekit-agents[deepgram,silero]~=1.8.2
 livekit-api~=1.0
 
 # Only what the imported backend modules actually touch:
