@@ -24,6 +24,7 @@ room metadata and loads everything itself.
 from __future__ import annotations
 
 import asyncio
+import re
 import json
 import logging
 import os
@@ -55,6 +56,22 @@ def _supabase():
     """A fresh service-role client, as everywhere else in this codebase."""
     from supabase import create_client
     return create_client(settings.supabase_url, settings.supabase_service_role_key)
+
+
+class _UnusedLLM(lk_llm.LLM):
+    """Present so the pipeline reaches `llm_node`; never invoked.
+
+    `ClerkingAgent.llm_node` is overridden and returns authored text without
+    delegating, so `chat()` is unreachable. It raises rather than returning
+    empty, because a silent empty reply here would look exactly like the bug
+    this class exists to prevent.
+    """
+
+    def chat(self, *, chat_ctx, tools=None, **kwargs):  # noqa: ANN001, ANN003
+        raise RuntimeError(
+            "_UnusedLLM.chat was called; ClerkingAgent.llm_node should have "
+            "answered this turn. A patient must never be voiced by a model."
+        )
 
 
 class ClerkingAgent(Agent):
@@ -248,16 +265,34 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         # Keyterms are the single highest-value knob we have: a word the
         # recogniser mangles is a mark lost for a question the student actually
         # asked, and the blueprint already enumerates the at-risk vocabulary.
+        # `api_key` is passed explicitly for the same reason the LiveKit
+        # credentials are (see __main__ below): the plugin reads
+        # DEEPGRAM_API_KEY from the real environment, and ours lives in
+        # backend/.env and reaches us through pydantic-settings, which the
+        # plugin knows nothing about. Without this the worker accepts the job,
+        # joins the room, loads the case — and only then dies building the
+        # session, which looks like a LiveKit fault and is not one.
         stt=deepgram.STT(
             model=settings.case_stt_model,
+            api_key=settings.deepgram_api_key,
             language="en",
             keyterm=keyterms or None,
             punctuate=True,
             filler_words=False,
         ),
-        tts=deepgram.TTS(model=voice),
+        tts=deepgram.TTS(model=voice, api_key=settings.deepgram_api_key),
         vad=silero.VAD.load(),
-        # No `llm=`: ClerkingAgent.llm_node replaces it entirely.
+        # `llm=` is a STAND-IN and is never called. ClerkingAgent.llm_node
+        # answers every turn from authored text, so the session genuinely has
+        # no model — but livekit-agents >=1.6 returns early when `llm is None`
+        # (agent_activity: "skip response if no llm is set") and llm_node is
+        # then never reached. On 1.5 the same code answered normally.
+        #
+        # The failure is silent, which is what makes it worth a comment: STT
+        # transcribes, the user turn completes, and the pipeline simply stops.
+        # No reply, no row, no error in the log — a call that looks connected
+        # and answers nothing.
+        llm=_UnusedLLM(),
     )
 
     await session.start(agent=agent, room=ctx.room,
@@ -269,9 +304,23 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
 
 def _patient_is_male(blueprint: dict) -> bool:
+    """Which Aura voice reads the patient's lines.
+
+    Female is tested FIRST and on whole words, because the obvious substring
+    test is wrong in both directions: "woman" contains "man" and "female"
+    contains "male", so `"man" in sex` matched every patient and read every
+    woman in a man's voice. Amina Bello introducing herself as "I am a woman"
+    and answering in aura-orion is how this was found.
+
+    Anything unrecognised falls to the female default rather than guessing,
+    which is a voice, not a diagnosis — and is the caller's default already.
+    """
     sex = (((blueprint.get("patient") or {}).get("biodata") or {})
            .get("sex") or {}).get("patient_says") or ""
-    return "man" in sex.lower() or "male" in sex.lower()
+    words = set(re.findall(r"[a-z]+", sex.lower()))
+    if words & {"woman", "female", "girl", "lady", "she", "her"}:
+        return False
+    return bool(words & {"man", "male", "boy", "gentleman", "he", "him"})
 
 
 if __name__ == "__main__":
