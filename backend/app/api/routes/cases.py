@@ -32,7 +32,7 @@ from supabase import acreate_client
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
 from app.services.ai_generator import generator
-from app.services.case_engine import viva_flow
+from app.services.case_engine import navigation, viva_flow
 from app.services.case_engine import consultant, judge, turns
 from app.services.case_engine import scoring
 from app.services.case_engine.library import BlueprintUnusableError, LoadedCase, load_revision
@@ -428,11 +428,19 @@ async def take_turn(
     reply = outcome.reply
     matched_out = outcome.matched
 
+    # Where the student is after this turn. The section they asked to leave is
+    # still the one their own utterance belongs to, so the student row keeps
+    # the old phase and only the reply moves — otherwise "that's all for the
+    # drug history" would be filed under family history, where it never
+    # happened.
+    new_phase = outcome.advanced_to or phase
+
     # Commit the credit BEFORE anything else can fail.
     await sb.table("clinical_case_sessions").update({
         "matched_rubric": outcome.matched_rubric,
         "penalties": outcome.penalties,
         "turn_count": session["turn_count"] + 1,
+        "phase": new_phase,
         "last_turn_at": "now()",
     }).eq("id", session_id).execute()
 
@@ -449,7 +457,7 @@ async def take_turn(
          "content": req.utterance, "client_turn_id": req.client_turn_id,
          "matched_rubric_ids": [m["rubric_id"] for m in matched_out if m["rubric_id"]],
          "match_source": outcome.match_source},
-        {"session_id": session_id, "role": reply.who, "phase": phase,
+        {"session_id": session_id, "role": reply.who, "phase": new_phase,
          "content": reply.text, "render_source": reply.source,
          "matched_rubric_ids": []},
     ]).execute()
@@ -462,9 +470,74 @@ async def take_turn(
         }).eq("id", session_id).execute()
 
     return TurnResponse(
-        reply=reply.as_dict(), matched=matched_out, phase=phase,
+        reply=reply.as_dict(), matched=matched_out, phase=new_phase,
         turn_count=session["turn_count"] + 1,
+        advanced=outcome.advanced_to is not None,
     )
+
+
+class PhaseRequest(BaseModel):
+    # Omitted means "the next one". Named means the student tapped a section on
+    # the rail, which may be one they have already passed — the phase is a
+    # position, not a ratchet, and going back to ask a forgotten question is
+    # exactly the thing this feature exists to allow.
+    phase: Optional[str] = None
+    client_turn_id: Optional[str] = None
+
+
+@router.post("/sessions/{session_id}/phase", response_model=TurnResponse)
+async def set_phase(
+    session_id: str,
+    req: PhaseRequest,
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """Move to another section of the proforma.
+
+    The deterministic twin of saying "let's move on": the same move, made by
+    tapping the rail rather than speaking. A student clerking by voice uses the
+    spoken form; this exists because a mic that will not connect must never be
+    the thing that traps someone in bio-data.
+
+    Nothing is scored here. Moving does not gate what the patient will answer,
+    so this changes where the student is and nothing about what they can earn.
+    """
+    sb = await _client()
+    session = await _owned_session(sb, session_id, current_user.id)
+    if session["status"] != "active":
+        raise HTTPException(status_code=409, detail="This session is already finished.")
+
+    current = session["phase"]
+    if req.phase is None:
+        target = navigation.next_phase(current)
+        if not target:
+            raise HTTPException(
+                status_code=409, detail=navigation.END_OF_CLERKING_LINE)
+    else:
+        if req.phase not in navigation.CLERKING_PHASES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{req.phase!r} is not a section of the clerking.")
+        target = req.phase
+
+    if target == current:
+        return TurnResponse(
+            reply={"text": navigation.moved_line(current), "source": "verbatim",
+                   "who": "system"},
+            phase=current, turn_count=session["turn_count"], advanced=False)
+
+    await sb.table("clinical_case_sessions").update({
+        "phase": target, "last_turn_at": "now()",
+    }).eq("id", session_id).execute()
+
+    await sb.table("clinical_case_turns").insert({
+        "session_id": session_id, "role": "system", "phase": target,
+        "content": navigation.moved_line(target), "render_source": "verbatim",
+        "client_turn_id": req.client_turn_id, "matched_rubric_ids": []}).execute()
+
+    return TurnResponse(
+        reply={"text": navigation.moved_line(target), "source": "verbatim",
+               "who": "system"},
+        phase=target, turn_count=session["turn_count"], advanced=True)
 
 
 def _credit(session: dict, rubric_id: str, confidence: float,

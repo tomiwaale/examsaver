@@ -275,6 +275,53 @@ class CaseSessionNotifier extends StateNotifier<CaseSessionState> {
     }
   }
 
+  /// Move to another section of the proforma.
+  ///
+  /// The tapped twin of saying "let's move on". [phase] null means the next
+  /// section; naming one allows going back, because a student who remembers a
+  /// question two minutes late should be able to file it where it belongs.
+  ///
+  /// Nothing is scored here and nothing is gated by it — the patient answers
+  /// whatever is asked, whichever section is open.
+  Future<void> setPhase({String? phase}) async {
+    final current = state.session;
+    if (current == null) return;
+
+    state = state.copyWith(busy: true, clearError: true);
+    try {
+      final data = await _send(
+        'POST',
+        '/cases/sessions/${current.sessionId}/phase',
+        body: {
+          if (phase != null) 'phase': phase,
+          'client_turn_id': _uuid.v4(),
+        },
+      ) as Map<String, dynamic>;
+      final result = CaseTurnResult.fromJson(data);
+
+      state = state.copyWith(
+        session: current.copyWith(
+          phase: result.phase,
+          turns: result.advanced
+              ? [
+                  ...current.turns,
+                  CaseTurn(
+                    role: result.who,
+                    phase: result.phase,
+                    content: result.reply,
+                    renderSource: result.replySource,
+                  ),
+                ]
+              : current.turns,
+        ),
+        busy: false,
+      );
+    } catch (e) {
+      state = state.copyWith(busy: false, error: e.toString());
+      rethrow;
+    }
+  }
+
   /// Record a free-text answer the judge will rule on — the differential and
   /// the management plan arrive this way. Nothing is marked yet.
   Future<void> submit(String itemId, String answer) async {

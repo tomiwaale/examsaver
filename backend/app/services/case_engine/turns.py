@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from . import classifier, patient
+from . import classifier, navigation, patient
 from .library import LoadedCase
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,33 @@ async def take_turn(
     Persistence is the caller's job: HTTP writes rows, the voice worker writes
     the same rows from a different process, and neither belongs in here.
     """
+    # "That's all for the bio-data, let's move on." Checked before matching,
+    # because it is an instruction to the examination rather than a question to
+    # the patient, and because a section name inside it ("move to the drug
+    # history") would otherwise match drug-history cues and credit marks the
+    # student never earned.
+    #
+    # Nothing is credited and no model is called on this path. See navigation
+    # for why the intent is matched by table rather than by a model.
+    intent = navigation.advance_intent(utterance)
+    if intent is not None:
+        target = navigation.next_phase(phase) if intent == navigation.NEXT else intent
+        if target and target != phase:
+            return TurnOutcome(
+                reply=patient.Reply(navigation.moved_line(target), "verbatim", "system"),
+                matched_rubric=matched_rubric,
+                penalties=penalties,
+                advanced_to=target,
+            )
+        # Asking to move on from the last section is not a mistake, it just has
+        # nowhere to go. Say so rather than letting the patient field it and
+        # answer "I don't know about that one".
+        return TurnOutcome(
+            reply=patient.Reply(navigation.END_OF_CLERKING_LINE, "verbatim", "system"),
+            matched_rubric=matched_rubric,
+            penalties=penalties,
+        )
+
     hits = loaded.matcher.match(utterance, phases=[phase] if scope_to_phase else None)
     source = "cue" if hits else "none"
 
