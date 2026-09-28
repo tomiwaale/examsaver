@@ -8,16 +8,26 @@ Usage:
 """
 from __future__ import annotations
 
+import logging
+
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from gotrue.errors import AuthRetryableError
 from pydantic import BaseModel
 from typing import Optional
 
 from app.core.config import settings
+from app.core.signing_keys import signing_key
 from app.core.supabase_client import get_supabase
 
+logger = logging.getLogger(__name__)
+
 _bearer = HTTPBearer()
+
+# Algorithms a Supabase project signs access tokens with once it has moved to
+# asymmetric keys. HS256 is the legacy shared-secret scheme, handled apart.
+_ASYMMETRIC_ALGORITHMS = {"ES256", "RS256"}
 
 
 class AuthUser(BaseModel):
@@ -33,59 +43,26 @@ async def get_current_user(
     """
     Validate the Supabase JWT from the Authorization: Bearer <token> header.
 
-    Supabase JWTs are signed with the project's JWT secret (same value as
-    SUPABASE_SERVICE_ROLE_KEY's signing secret, exposed as SUPABASE_JWT_SECRET).
-    We decode without hitting Supabase's API — purely local verification.
+    Checked here, with no network call, whenever we can: ES256 tokens — what the
+    project issues now — against its public signing keys, and legacy HS256 ones
+    against SUPABASE_JWT_SECRET. Anything we cannot settle locally goes to
+    Supabase Auth, as every token used to, so this is never stricter than
+    before — except that an expired token now says so, which is what the app
+    keys its refresh-and-resend on.
     """
     token = credentials.credentials
     try:
-        # Fast path for projects still using local HS256 verification.
-        payload = jwt.decode(
-            token,
-            settings.supabase_jwt_secret,
-            algorithms=["HS256"],
-            audience="authenticated",
-        )
+        payload = await _verify_locally(token)
     except jwt.ExpiredSignatureError:
+        # Raised only after the signature checked out: one of ours, just old.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    except jwt.InvalidTokenError:
-        # Fallback for projects using asymmetric signing or rotated JWT config.
-        try:
-            sb = await get_supabase()
-            user_response = await sb.auth.get_user(token)
-            user = user_response.user if user_response else None
-        except Exception as exc:
-            detail = "Invalid token"
-            if _looks_like_backend_config_error(exc):
-                detail = (
-                    "Backend auth is misconfigured. "
-                    "Check SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and "
-                    "SUPABASE_JWT_SECRET in backend/.env."
-                )
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
-                if detail != "Invalid token"
-                else status.HTTP_401_UNAUTHORIZED,
-                detail=detail,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        return AuthUser(
-            id=user.id,
-            email=getattr(user, "email", None),
-            role=getattr(user, "role", "authenticated") or "authenticated",
-        )
+    except Exception as exc:
+        logger.warning("Token not verifiable locally (%s); asking Supabase Auth", exc)
+        return await _verify_with_supabase(token)
 
     user_id = payload.get("sub")
     if not user_id:
@@ -98,6 +75,78 @@ async def get_current_user(
         id=user_id,
         email=payload.get("email"),
         role=payload.get("role", "authenticated"),
+    )
+
+
+async def _verify_locally(token: str) -> dict:
+    header = jwt.get_unverified_header(token)
+    alg = header.get("alg")
+
+    if alg == "HS256":
+        return jwt.decode(
+            token,
+            settings.supabase_jwt_secret,
+            algorithms=["HS256"],
+            audience="authenticated",
+        )
+    if alg not in _ASYMMETRIC_ALGORITHMS:
+        raise jwt.InvalidAlgorithmError(f"Unexpected token algorithm {alg!r}")
+
+    key = await signing_key(header.get("kid"))
+    # HS256 is deliberately absent here: with a public key on hand, accepting
+    # it would let a token signed using that public key as an HMAC secret pass
+    # (algorithm confusion). PyJWT also refuses a key of the wrong type, so an
+    # EC key cannot be made to verify RS256.
+    return jwt.decode(
+        token,
+        key.key,
+        algorithms=sorted(_ASYMMETRIC_ALGORITHMS),
+        audience="authenticated",
+    )
+
+
+async def _verify_with_supabase(token: str) -> AuthUser:
+    try:
+        sb = await get_supabase()
+        user_response = await sb.auth.get_user(token)
+        user = user_response.user if user_response else None
+    except AuthRetryableError as exc:
+        # Supabase unreachable or overloaded. Not the token's fault, and a 401
+        # here would send the user to log in again for nothing.
+        logger.warning("Supabase Auth unavailable while checking a token: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not verify your session right now. Please try again.",
+        )
+    except Exception as exc:
+        if _looks_like_backend_config_error(exc):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=(
+                    "Backend auth is misconfigured. "
+                    "Check SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and "
+                    "SUPABASE_JWT_SECRET in backend/.env."
+                ),
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        logger.warning("Supabase Auth rejected a token: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return AuthUser(
+        id=user.id,
+        email=getattr(user, "email", None),
+        role=getattr(user, "role", "authenticated") or "authenticated",
     )
 
 
