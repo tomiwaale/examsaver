@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 
 // ── Models ────────────────────────────────────────────────────────────────────
 
@@ -334,13 +335,15 @@ Future<void> _sendFollowNotification(String targetId) async {
     if (session == null) return;
     final url = Uri.parse(
         '${AppConstants.supabaseUrl}/functions/v1/send-follow-notification');
-    await http.post(
-      url,
-      headers: {
-        'Authorization': 'Bearer ${session.accessToken}',
-        'Content-Type': 'application/json',
-      },
-      body: '{"target_user_id":"$targetId"}',
+    await BackendAuth.send(
+      (token) => http.post(
+        url,
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: '{"target_user_id":"$targetId"}',
+      ),
     );
   } catch (_) {
     // Non-critical — notification failure should not surface to the user.

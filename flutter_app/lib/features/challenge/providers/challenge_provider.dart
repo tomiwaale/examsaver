@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/challenge_models.dart';
@@ -126,16 +127,18 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
 
     final url = Uri.parse(
         '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/challenges/generate');
-    final response = await http
-        .post(
-          url,
-          headers: {
-            'Authorization': 'Bearer ${session.accessToken}',
-            'Content-Type': 'application/json',
-          },
-          body: json.encode({'session_id': sessionId}),
-        )
-        .timeout(const Duration(seconds: 45));
+    final response = await BackendAuth.send(
+      (token) => http
+          .post(
+            url,
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+            body: json.encode({'session_id': sessionId}),
+          )
+          .timeout(const Duration(seconds: 45)),
+    );
 
     if (response.statusCode != 200) {
       throw Exception(
@@ -150,13 +153,15 @@ class ChallengeNotifier extends StateNotifier<ChallengeState> {
 
       final url = Uri.parse(
           '${AppConstants.supabaseUrl}/functions/v1/send-challenge-notification');
-      await http.post(
-        url,
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: json.encode({'session_id': sessionId}),
+      await BackendAuth.send(
+        (token) => http.post(
+          url,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: json.encode({'session_id': sessionId}),
+        ),
       );
     } catch (_) {
       // Push delivery is best-effort. The invite still exists in-app.

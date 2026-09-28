@@ -20,6 +20,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../practice/providers/study_set_provider.dart'
     show AiBusyException, GenerationTimeoutException, UpgradeRequiredException;
 import '../models/case_models.dart';
@@ -43,19 +44,20 @@ Future<dynamic> _send(
   Map<String, dynamic>? body,
   Duration timeout = _quickTimeout,
 }) async {
-  final session = Supabase.instance.client.auth.currentSession;
   final uri = Uri.parse('$_base$path');
-  final headers = {
-    'Content-Type': 'application/json',
-    if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
-  };
 
   final http.Response response;
   try {
-    response = await (method == 'GET'
-            ? http.get(uri, headers: headers)
-            : http.post(uri, headers: headers, body: jsonEncode(body ?? {})))
-        .timeout(timeout);
+    response = await BackendAuth.send((token) {
+      final headers = {
+        'Content-Type': 'application/json',
+        if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+      return (method == 'GET'
+              ? http.get(uri, headers: headers)
+              : http.post(uri, headers: headers, body: jsonEncode(body ?? {})))
+          .timeout(timeout);
+    });
   } on TimeoutException {
     throw const GenerationTimeoutException();
   }

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/services/notification_service.dart';
 import '../../referrals/services/pending_referral.dart';
 
@@ -382,9 +383,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     state = state.copyWith(loading: true);
     try {
-      final response = await http.delete(
-        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/users/me'),
-        headers: {'Authorization': 'Bearer ${session.accessToken}'},
+      final response = await BackendAuth.send(
+        (token) => http.delete(
+          Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/users/me'),
+          headers: {'Authorization': 'Bearer $token'},
+        ),
       );
       if (response.statusCode != 204) {
         throw Exception('Failed to delete account');

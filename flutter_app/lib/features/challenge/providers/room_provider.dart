@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../models/quiz_room_models.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -65,10 +66,10 @@ class RoomNotifier extends StateNotifier<RoomState> {
       '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/rooms';
 
   Future<Map<String, String>> _authHeaders() async {
-    final session = _sb.auth.currentSession;
-    if (session == null) throw Exception('Not signed in');
+    final token = await BackendAuth.accessToken();
+    if (token == null) throw Exception('Not signed in');
     return {
-      'Authorization': 'Bearer ${session.accessToken}',
+      'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
     };
   }

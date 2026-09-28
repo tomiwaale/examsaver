@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 
 @JS('FlutterwaveCheckout')
 external void _flutterwaveCheckout(JSObject config);
@@ -138,14 +139,16 @@ Future<bool> verifyFlutterwavePayment(String txRef, String txId) async {
   if (session == null) return false;
 
   try {
-    final res = await http.post(
-      Uri.parse(
-          '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/verify'),
-      headers: {
-        'Authorization': 'Bearer ${session.accessToken}',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({'tx_ref': txRef, 'tx_id': txId}),
+    final res = await BackendAuth.send(
+      (token) => http.post(
+        Uri.parse(
+            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/verify'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'tx_ref': txRef, 'tx_id': txId}),
+      ),
     );
     return res.statusCode == 200;
   } catch (_) {

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../auth/providers/auth_provider.dart';
 import 'materials_provider.dart';
 
@@ -124,17 +125,22 @@ class MaterialUploadNotifier extends StateNotifier<MaterialUploadState> {
     );
 
     try {
-      final session = Supabase.instance.client.auth.currentSession;
-      if (session == null) {
+      if (Supabase.instance.client.auth.currentSession == null) {
         _fail('Session expired. Please log in again.');
         return;
       }
 
-      final request = await buildRequest(session.accessToken);
-
       _setProgress(0.35, uploadingLabel, processingStatus: 'uploading');
-      final streamed = await request.send();
+      final streamed = await BackendAuth.send(
+        (token) async => (await buildRequest(token)).send(),
+      );
       final body = await streamed.stream.bytesToString();
+
+      // Still a 401 after a refresh: the session itself is gone, not the token.
+      if (streamed.statusCode == 401) {
+        _fail('Your session has expired. Please log in again.');
+        return;
+      }
 
       // ── Handle 402 upgrade required ──────────────────────────────────────
       if (streamed.statusCode == 402) {

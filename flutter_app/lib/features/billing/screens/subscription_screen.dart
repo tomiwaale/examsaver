@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -201,13 +202,15 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       final session = Supabase.instance.client.auth.currentSession;
       if (session == null) return;
 
-      final res = await http.post(
-        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/cancel'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({'reason': 'user_requested'}),
+      final res = await BackendAuth.send(
+        (token) => http.post(
+          Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/cancel'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'reason': 'user_requested'}),
+        ),
       );
 
       if (!mounted) return;

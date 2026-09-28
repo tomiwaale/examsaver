@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 
 // Product IDs must match exactly what is configured in Google Play Console.
 // Format: examsaver_{plan}_{cycle}
@@ -148,20 +149,22 @@ class IapService {
     if (session == null) return false;
 
     try {
-      final res = await http.post(
-        Uri.parse(
-            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/verify-play'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'purchase_token':
-              purchase.verificationData.serverVerificationData,
-          'product_id': purchase.productID,
-          // Update this to your production package name before publishing.
-          'package_name': 'com.examsaverapp.app',
-        }),
+      final res = await BackendAuth.send(
+        (token) => http.post(
+          Uri.parse(
+              '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/verify-play'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'purchase_token':
+                purchase.verificationData.serverVerificationData,
+            'product_id': purchase.productID,
+            // Update this to your production package name before publishing.
+            'package_name': 'com.examsaverapp.app',
+          }),
+        ),
       );
       return res.statusCode == 200;
     } catch (_) {

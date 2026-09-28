@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/quiz_room_models.dart';
@@ -130,13 +131,15 @@ Future<void> createRoomInvites({
     '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/rooms/$roomCode/invite',
   );
 
-  final res = await http.post(
-    uri,
-    headers: {
-      'Authorization': 'Bearer ${session.accessToken}',
-      'Content-Type': 'application/json',
-    },
-    body: json.encode({'invitee_ids': uniqueInvitees}),
+  final res = await BackendAuth.send(
+    (token) => http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      },
+      body: json.encode({'invitee_ids': uniqueInvitees}),
+    ),
   );
 
   if (res.statusCode != 200) {

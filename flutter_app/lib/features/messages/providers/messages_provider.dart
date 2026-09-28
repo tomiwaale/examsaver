@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/message_models.dart';
 
@@ -181,14 +182,16 @@ class ChatController extends StateNotifier<AsyncValue<List<DirectMessage>>> {
     try {
       final session = _sb.auth.currentSession;
       if (session == null) return;
-      await http.post(
-        Uri.parse(
-            '${AppConstants.supabaseUrl}/functions/v1/send-message-notification'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: '{"conversation_id":"$conversationId"}',
+      await BackendAuth.send(
+        (token) => http.post(
+          Uri.parse(
+              '${AppConstants.supabaseUrl}/functions/v1/send-message-notification'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: '{"conversation_id":"$conversationId"}',
+        ),
       );
     } catch (_) {
       // Push failure must never block the message itself.

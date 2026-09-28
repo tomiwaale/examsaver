@@ -13,6 +13,7 @@ import '../services/flutterwave_web_service_stub.dart'
     if (dart.library.html) '../services/flutterwave_web_service.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/subscription_model.dart';
@@ -459,18 +460,20 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
     int? paymentPlanId;
     String? publicKey;
     try {
-      final prepareRes = await http.post(
-        Uri.parse(
-            '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/prepare-inline'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'plan': planKey,
-          'billing_cycle': _billingCycle,
-          'currency': currency,
-        }),
+      final prepareRes = await BackendAuth.send(
+        (token) => http.post(
+          Uri.parse(
+              '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/prepare-inline'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'plan': planKey,
+            'billing_cycle': _billingCycle,
+            'currency': currency,
+          }),
+        ),
       );
       if (prepareRes.statusCode != 200) {
         _showError(_extractError(
@@ -572,17 +575,19 @@ class _PaywallScreenState extends ConsumerState<PaywallScreen> {
       // to treat this as a plan switch rather than a new subscription.
       final endpoint = sub.isPaid ? '/billing/change-plan' : '/billing/checkout';
 
-      final res = await http.post(
-        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}$endpoint'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'plan': _selectedPlan == PlanTier.premium ? 'premium' : 'standard',
-          'billing_cycle': _billingCycle,
-          'currency': sub.billingCurrency,
-        }),
+      final res = await BackendAuth.send(
+        (token) => http.post(
+          Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}$endpoint'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'plan': _selectedPlan == PlanTier.premium ? 'premium' : 'standard',
+            'billing_cycle': _billingCycle,
+            'currency': sub.billingCurrency,
+          }),
+        ),
       );
 
       if (res.statusCode != 200) {
