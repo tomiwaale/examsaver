@@ -26,6 +26,8 @@ import random
 import threading
 from typing import Any, Optional
 
+import httpx
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -127,6 +129,11 @@ _TRANSIENT_DB_MARKERS = (
 
 
 def _is_transient_db_error(exc: BaseException) -> bool:
+    # httpx timeouts and dropped connections often carry no message at all —
+    # the ReadTimeout that lost a document's text logged as an empty string —
+    # so the type decides for those, not the text.
+    if isinstance(exc, httpx.TransportError):
+        return True
     message = str(exc).lower()
     return any(marker in message for marker in _TRANSIENT_DB_MARKERS)
 

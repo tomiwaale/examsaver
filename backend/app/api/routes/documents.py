@@ -14,8 +14,9 @@ logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse
-from app.core.supabase_client import get_supabase
+from app.core.supabase_client import get_supabase, with_db_retry
 
+import httpx
 from pydantic import BaseModel
 
 from app.api.dependencies import AuthUser, get_current_user
@@ -244,10 +245,7 @@ async def _process_document(
     except Exception as exc:
         logger.exception("❌ Document processing failed [material_id=%s]: %s", material_id, exc)
         error_message = _friendly_processing_error(exc)
-        await sb.table("materials").update({
-            "status": "error",
-            "error_message": error_message,
-        }).eq("id", material_id).execute()
+        await _mark_material_failed(sb, material_id, error_message)
         # A silent failure is worse than a slow success: the user may have left
         # the upload screen on our own advice, so tell them it didn't work.
         try:
@@ -286,10 +284,7 @@ async def _process_url_document(
     except Exception as exc:
         logger.exception("❌ URL document processing failed [material_id=%s, url=%s]: %s", material_id, url, exc)
         error_message = _friendly_processing_error(exc)
-        await sb.table("materials").update({
-            "status": "error",
-            "error_message": error_message,
-        }).eq("id", material_id).execute()
+        await _mark_material_failed(sb, material_id, error_message)
         # A silent failure is worse than a slow success: the user may have left
         # the upload screen on our own advice, so tell them it didn't work.
         try:
@@ -329,10 +324,16 @@ async def _finish_processing(
             "No readable text was found. Try a clearer source, or a different file/link."
         )
 
-    await sb.table("materials").update({
-        "raw_text": text,
-        "status": "embedding",
-    }).eq("id", material_id).execute()
+    # Retried because by now the expensive part — extraction, sometimes minutes
+    # of OCR — is done, and a one-off timeout here used to throw all of it away.
+    # Safe to repeat: it writes the same values every time.
+    await with_db_retry(
+        lambda: sb.table("materials").update({
+            "raw_text": text,
+            "status": "embedding",
+        }).eq("id", material_id).execute(),
+        description=f"Saving text for material {material_id}",
+    )
 
     chunks = chunk_text(text)
     if not chunks:
@@ -358,7 +359,10 @@ async def _finish_processing(
     update_payload = {"status": "ready"}
     if embedding_warning:
         update_payload["error_message"] = embedding_warning
-    await sb.table("materials").update(update_payload).eq("id", material_id).execute()
+    await with_db_retry(
+        lambda: sb.table("materials").update(update_payload).eq("id", material_id).execute(),
+        description=f"Marking material {material_id} ready",
+    )
     logger.info("Document processing complete [material_id=%s]", material_id)
 
     if settings.delete_original_after_processing and storage_path:
@@ -415,10 +419,34 @@ async def _finish_processing(
         )
 
 
+async def _mark_material_failed(sb, material_id: str, error_message: str) -> None:
+    """Flip a material to `error`. Never raises.
+
+    This runs after something has already gone wrong — often the database
+    itself timing out — so it can fail too. Left uncaught, that failure kept
+    the material on "processing" forever and skipped the failure push that
+    follows it, so the user never heard anything at all.
+    """
+    try:
+        await with_db_retry(
+            lambda: sb.table("materials").update({
+                "status": "error",
+                "error_message": error_message,
+            }).eq("id", material_id).execute(),
+            description=f"Marking material {material_id} failed",
+        )
+    except Exception:
+        logger.exception("Could not mark material failed [material_id=%s]", material_id)
+
+
 def _friendly_processing_error(exc: Exception) -> str:
     message = str(exc).strip()
     lowered = message.lower()
 
+    # A timeout on our side, not a problem with the file. Without this the
+    # user saw Postgres's raw error dict, or nothing at all for a ReadTimeout.
+    if isinstance(exc, httpx.TransportError) or "57014" in lowered or "statement timeout" in lowered:
+        return "We couldn't finish processing this file just now. Please upload it again."
     if not message:
         return "Something went wrong while processing this file."
     if "timed out" in lowered and ("ocr" in lowered or "tesseract" in lowered or "paddle" in lowered or "doctr" in lowered):
