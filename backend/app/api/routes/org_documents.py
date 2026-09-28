@@ -24,7 +24,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.api.routes.documents import _friendly_processing_error
@@ -87,7 +87,7 @@ async def upload_org_document(
     title: str = Form(...),
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     await _require_org_role(org_id, "editor", current_user.id, sb)
 
     content = await file.read()
@@ -135,7 +135,7 @@ async def upload_org_document(
 
 async def _process_org_document(file_path: str, material_id: str, mime_type: Optional[str]) -> None:
     """Extraction only — org documents never need embeddings/chat/search."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     try:
         text = await extract_text(file_path, mime_type)
         if not text.strip():
@@ -165,7 +165,7 @@ async def get_org_document_status(
     material_id: str,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     await _require_org_role(org_id, "editor", current_user.id, sb)
     material = await _get_org_material(org_id, material_id, sb)
     return {"status": material["status"], "error_message": material.get("error_message")}
@@ -183,7 +183,7 @@ async def generate_org_mcqs(
     req: GenerateMcqsRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     await _require_org_role(org_id, "editor", current_user.id, sb)
     material = await _get_org_material(org_id, material_id, sb)
 

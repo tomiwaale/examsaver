@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from typing import Optional
 
 from app.core.config import settings
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 _bearer = HTTPBearer()
 
@@ -55,10 +55,7 @@ async def get_current_user(
     except jwt.InvalidTokenError:
         # Fallback for projects using asymmetric signing or rotated JWT config.
         try:
-            sb = await acreate_client(
-                settings.supabase_url,
-                settings.supabase_service_role_key,
-            )
+            sb = await get_supabase()
             user_response = await sb.auth.get_user(token)
             user = user_response.user if user_response else None
         except Exception as exc:

@@ -16,7 +16,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase, with_db_retry
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -99,7 +99,7 @@ class GenerateRequest(BaseModel):
 
 async def _get_material_text(material_id: str, user_id: str) -> str:
     """Fetch raw text, verifying the material belongs to the requesting user."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     result = await sb.table("materials") \
         .select("raw_text, status, user_id") \
         .eq("id", material_id) \
@@ -122,7 +122,7 @@ async def create_mcqs(
     req: GenerateRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     limits = await get_plan_limits(current_user.id, sb)
 
     # Difficulty gating — 'basic' is free, everything else requires Standard+
@@ -171,7 +171,7 @@ async def create_flashcards(
     req: GenerateRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     limits = await get_plan_limits(current_user.id, sb)
 
     if req.difficulty != "basic":
@@ -194,7 +194,7 @@ async def create_fill_blank(
     req: GenerateRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     limits = await get_plan_limits(current_user.id, sb)
 
     if req.difficulty != "basic":
@@ -226,7 +226,7 @@ async def create_summary(
     # Summary is always free — no plan enforcement
     text = await _get_material_text(req.material_id, current_user.id)
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     summary = await generate_summary(
         text, material_id=req.material_id, user_id=current_user.id
     )
@@ -264,22 +264,29 @@ async def _upsert_study_set(sb, material_id: str, kind: str, items: list) -> str
         set_id = existing.data[0]["id"]
         if kind == "flashcard":
             items = _carry_over_card_ids(existing.data[0].get("items"), items)
-        await sb.table("study_sets").update({
-            "items": items,
-            "question_count": len(items),
-            "updated_at": _now_iso(),
-        }).eq("id", set_id).execute()
+        await with_db_retry(
+            lambda: sb.table("study_sets").update({
+                "items": items,
+                "question_count": len(items),
+                "updated_at": _now_iso(),
+            }).eq("id", set_id).execute(),
+            description=f"Updating {kind} set {set_id}",
+        )
         if kind == "flashcard":
             await _drop_stranded_card_reviews(sb, set_id, items)
         return set_id
     set_id = str(uuid.uuid4())
-    await sb.table("study_sets").insert({
+    new_row = {
         "id": set_id,
         "material_id": material_id,
         "type": kind,
         "items": items,
         "question_count": len(items),
-    }).execute()
+    }
+    await with_db_retry(
+        lambda: sb.table("study_sets").upsert(new_row).execute(),
+        description=f"Saving {kind} set {set_id}",
+    )
     return set_id
 
 
@@ -359,7 +366,7 @@ async def _insert_quiz_set(
     import uuid
     material_title = await _get_material_title(material_id, sb)
     set_id = str(uuid.uuid4())
-    await sb.table("study_sets").insert({
+    row = {
         "id": set_id,
         "material_id": material_id,
         "type": kind,
@@ -374,7 +381,13 @@ async def _insert_quiz_set(
         "difficulty": difficulty,
         "usmle_mode": usmle_mode,
         "question_count": len(items),
-    }).execute()
+    }
+    # upsert, not insert: the id is minted here, so a retry after a lost
+    # response re-writes the same row instead of colliding with it.
+    await with_db_retry(
+        lambda: sb.table("study_sets").upsert(row).execute(),
+        description=f"Saving {kind} set {set_id}",
+    )
     return set_id
 
 
@@ -669,7 +682,7 @@ async def preview_topic(
     debounce, and it never touches the topic-quiz quota.
     """
     topic = _clean_topic(req.topic)
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     hits = await _find_grounding(
         topic, current_user.id, sb, top_k=_TOPIC_GROUNDING_CHUNKS
@@ -697,7 +710,7 @@ async def create_topic_quiz(
     current_user: AuthUser = Depends(get_current_user),
 ):
     topic = _clean_topic(req.topic)
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     limits = await get_plan_limits(current_user.id, sb)
 
     if req.difficulty != "basic":
@@ -797,7 +810,7 @@ async def explain(
     free allowance would just reopen the hole that quota exists to close.
     """
     concept = _clean_topic(req.concept, max_len=_MAX_CONCEPT_LEN)
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     key = _concept_key(concept)
 
     # Cache first, and deliberately before the quota check: re-reading an

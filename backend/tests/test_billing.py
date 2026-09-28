@@ -41,7 +41,7 @@ class _FakeSupabaseClient:
 
 class BillingTests(unittest.IsolatedAsyncioTestCase):
     async def test_checkout_maps_flutterwave_auth_failure_to_bad_gateway(self):
-        async def fake_acreate_client(*_args, **_kwargs):
+        async def fake_get_supabase(*_args, **_kwargs):
             return _FakeSupabaseClient()
 
         async def fake_create_payment_link(**_kwargs):
@@ -50,7 +50,7 @@ class BillingTests(unittest.IsolatedAsyncioTestCase):
                 status_code=401,
             )
 
-        with patch.object(billing, "acreate_client", fake_acreate_client):
+        with patch.object(billing, "get_supabase", fake_get_supabase):
             with patch.object(billing.flw, "create_payment_link", fake_create_payment_link):
                 with self.assertRaises(HTTPException) as ctx:
                     await billing.create_checkout(

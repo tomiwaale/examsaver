@@ -17,7 +17,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -226,7 +226,7 @@ async def prepare_inline(
     if body.billing_cycle not in BILLING_CYCLES:
         raise HTTPException(400, "Invalid billing_cycle.")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     await _assert_no_active_play_sub(sb, current_user.id)
 
@@ -283,7 +283,7 @@ async def create_checkout(
             400, "Invalid billing_cycle. Must be 'weekly', 'monthly' or 'yearly'."
         )
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     await _assert_no_active_play_sub(sb, current_user.id)
 
@@ -359,7 +359,7 @@ async def verify_payment(
     is_trial = plan == "premium" and billing_cycle != "weekly"
     trial_end = (now + timedelta(days=7)) if is_trial else None
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # Fetch old plan for event log
     old_profile = await sb.table("profiles") \
@@ -459,7 +459,7 @@ async def flutterwave_webhook(
     event = payload.get("event")
     data = payload.get("data", {})
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     if event == "charge.completed":
         await _handle_charge_completed(data, sb)
@@ -563,7 +563,7 @@ async def get_billing_status(
     """
     from datetime import date
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     import asyncio
 
@@ -717,7 +717,7 @@ async def get_plans(current_user: AuthUser = Depends(get_current_user)):
     Returns Standard/Premium prices straight from subscription_plans so the app's
     paywall renders whatever an admin has set, instead of hard-coded numbers.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     res = await sb.table("subscription_plans") \
         .select(
             "id, display_name, weekly_price_ngn, weekly_price_usd, "
@@ -748,7 +748,7 @@ async def cancel_subscription(
     _handle_charge_completed happily extends the period of a user who
     cancelled. A purely local flip would bill people who told us to stop.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     profile_res = await sb.table("profiles") \
         .select("plan, plan_status, billing_provider, flw_subscription_id, email") \
@@ -840,7 +840,7 @@ async def change_plan(
             400, "Invalid billing_cycle. Must be 'weekly', 'monthly' or 'yearly'."
         )
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     await _assert_no_active_play_sub(sb, current_user.id)
 
@@ -975,7 +975,7 @@ async def play_webhook(
     if not purchase_token:
         return {"status": "ok"}
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # Look up the user by the purchase token stored when they first subscribed.
     event_res = await sb.table("billing_events") \
@@ -1079,7 +1079,7 @@ async def update_billing_currency(
     if body.currency not in valid:
         raise HTTPException(400, "Currency must be 'NGN' (Nigeria) or 'USD'.")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     profile_res = await sb.table("profiles") \
         .select("plan") \
@@ -1144,7 +1144,7 @@ async def verify_play_purchase(
     now = datetime.now(timezone.utc)
     expires_at = result["expires_at"] or (now + timedelta(days=31))
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     old_profile = await sb.table("profiles") \
         .select("plan") \

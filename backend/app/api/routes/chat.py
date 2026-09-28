@@ -11,7 +11,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -54,9 +54,7 @@ async def get_chat_history(
     material_id: str,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(
-        settings.supabase_url, settings.supabase_service_role_key
-    )
+    sb = await get_supabase()
     await _verify_material_access(material_id, current_user.id, sb)
 
     # Ordered by id (not created_at) — both turns of an exchange are inserted
@@ -88,9 +86,7 @@ async def chat(
     quota) still raises a normal HTTPException with its usual status code —
     only the actual generation happens inside the stream.
     """
-    sb = await acreate_client(
-        settings.supabase_url, settings.supabase_service_role_key
-    )
+    sb = await get_supabase()
 
     # ── Verify material exists, is ready, and belongs to this user ────────────
     material = await _verify_material_access(material_id, current_user.id, sb)

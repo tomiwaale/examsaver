@@ -371,9 +371,9 @@ def _get_user_prefs(supabase_client: Any, user_id: str) -> dict:
 
 
 # ── Async Supabase helpers ────────────────────────────────────────────────────
-# The sync helpers above are used by callers holding a create_client() client.
-# Background document processing uses acreate_client(), where every query has
-# to be awaited, so these are the awaiting twins rather than a shared branch.
+# The sync helpers above are used by callers holding a get_supabase_sync()
+# client. Background document processing uses get_supabase(), where every query
+# has to be awaited, so these are the awaiting twins rather than a shared branch.
 
 async def _get_user_tokens_async(supabase_client: Any, user_id: str) -> list[str]:
     try:

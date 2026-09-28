@@ -9,7 +9,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from google.genai import errors as genai_errors
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -29,7 +29,7 @@ async def generate_challenge_questions(
     req: GenerateChallengeRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # Load session — challenger must be the caller
     result = await sb.table("challenge_sessions") \

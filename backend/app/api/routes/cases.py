@@ -27,7 +27,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -143,7 +143,7 @@ class SessionState(BaseModel):
 
 
 async def _client():
-    return await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    return await get_supabase()
 
 
 async def _load_published_case(sb, case_id: str) -> tuple[dict, dict]:

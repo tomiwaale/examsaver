@@ -6,10 +6,9 @@ Import and call `log_ai_call()` after each generation.
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
 from typing import Optional
 
-from supabase import Client, create_client
+from supabase import Client
 
 from app.core.config import settings
 
@@ -92,10 +91,11 @@ def estimate_audio_cost(model: str, seconds: float) -> float:
     return round((seconds / 60.0) * per_minute, 6)
 
 
-@lru_cache(maxsize=1)
 def _supabase() -> Client:
-    """One reused service-role client — building one per call is wasteful."""
-    return create_client(settings.supabase_url, settings.supabase_service_role_key)
+    """The one process-wide service-role client, shared with every other caller."""
+    from app.core.supabase_client import get_supabase_sync
+
+    return get_supabase_sync()
 
 
 def log_ai_call(

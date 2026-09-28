@@ -44,7 +44,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.api.routes.documents import (
@@ -169,7 +169,7 @@ async def init_note(
     if req.total_parts < 1:
         raise HTTPException(400, "A recording needs at least one part.")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     limits = await get_plan_limits(current_user.id, sb)
     enforce_note_minutes(limits, req.declared_seconds)
@@ -281,7 +281,7 @@ async def upload_note_part(
     Re-uploading an index overwrites it, so a retry after a dropped connection
     costs nothing and needs no bookkeeping.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     note = await _load_note(sb, note_id, current_user.id)
 
     if note["status"] not in ("uploading", "error"):
@@ -328,7 +328,7 @@ async def complete_note_upload(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Assemble the parts and start transcribing."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     note = await _load_note(sb, note_id, current_user.id)
 
     if note["status"] == "transcribing":
@@ -413,7 +413,7 @@ async def _transcribe_note(
     declared_seconds: int,
     title: str,
 ) -> None:
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     started = time.monotonic()
 
     try:
@@ -620,7 +620,7 @@ async def transcription_callback(request: Request, token: str = "", note_id: str
     if not note_id:
         raise HTTPException(400, "Missing note_id.")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     found = await sb.table("notes").select("*").eq("id", note_id).limit(1).execute()
     rows = found.data or []
     if not rows:
@@ -676,7 +676,7 @@ async def rewrite_notes(
     long gone by here — so it is not metered, only bounded by the note being
     ready and having a transcript at all.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     note = await _load_note(sb, note_id, current_user.id)
 
     if note["status"] != "ready" or not (note.get("transcript") or "").strip():
@@ -702,7 +702,7 @@ async def rewrite_notes(
 
 
 async def _rewrite_notes_task(note_id: str, user_id: str, transcript: str) -> None:
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     await _write_up_notes(sb, note_id=note_id, user_id=user_id, transcript=transcript)
 
 
@@ -728,7 +728,7 @@ async def note_to_material(
     new generation code, because it goes through exactly the tail every other
     material does.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     note = await _load_note(sb, note_id, current_user.id)
 
     if note["status"] != "ready" or not (note.get("transcript") or "").strip():
@@ -799,7 +799,7 @@ async def _process_note_material(
     Mirrors _process_url_document — storage_path and file_path stay None
     because, as with a link, nothing was ever stored.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     try:
         await _finish_processing(material_id, text, sb, user_id=user_id, title=title)
     except Exception as exc:
@@ -836,7 +836,7 @@ async def sweep_stuck_notes(max_age_minutes: int = 30) -> int:
     leaves a note spinning forever with its minutes already charged. Without
     this they accumulate silently.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)).isoformat()
 
     try:
