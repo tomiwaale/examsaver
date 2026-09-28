@@ -23,7 +23,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -67,7 +67,7 @@ async def mint_voice_token(
         raise HTTPException(status_code=503,
                             detail="Voice is not configured on this server.")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     res = await sb.table("clinical_case_sessions").select(
         "id, user_id, status, phase, revision_id").eq("id", session_id).limit(1).execute()

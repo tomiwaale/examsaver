@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes import billing, cases, voice as voice_routes, challenges, chat, documents, flashcards, generate, health, notes, notifications, org_documents, quiz_progress, rooms, users
 from app.core.config import settings
+from app.core.supabase_client import close_supabase
 from app.services.ai_generator.generator import GenerationUnavailableError
 from app.services.document_processor.extractor import get_ocr_health
 
@@ -47,6 +48,11 @@ async def lifespan(_: FastAPI):
         logger.exception("Failed to purge orphaned note audio during startup.")
 
     yield
+
+    # Release the shared Supabase connection pools. Railway redeploys on every
+    # push, and a pool left open there lingers against the project's connection
+    # ceiling until the pooler reaps it.
+    await close_supabase()
 
 
 app = FastAPI(

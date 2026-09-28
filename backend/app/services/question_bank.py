@@ -32,10 +32,15 @@ _BANK_FIELDS = ("question", "options", "correct_index", "explanation")
 
 
 def _client():
-    """Service-role client. Imported lazily so tests can stub this module."""
-    from supabase import create_client
+    """Service-role client. Imported lazily so tests can stub this module.
 
-    return create_client(settings.supabase_url, settings.supabase_service_role_key)
+    Shared process-wide rather than built per call: `ingest_mcqs` runs in a
+    worker thread on every generation and reaches for a client twice, so a
+    fresh one here meant two more unclosed connection pools per quiz.
+    """
+    from app.core.supabase_client import get_supabase_sync
+
+    return get_supabase_sync()
 
 
 def normalize_question(text: Any) -> str:

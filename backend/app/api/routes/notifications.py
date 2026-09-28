@@ -22,10 +22,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ── Shared Supabase client (service role) ────────────────────────────────────
-from supabase import create_client, Client as SupabaseClient
+from supabase import Client as SupabaseClient
+
+from app.core.supabase_client import get_supabase_sync
+
 
 def _supabase() -> SupabaseClient:
-    return create_client(settings.supabase_url, settings.supabase_service_role_key)
+    return get_supabase_sync()
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────

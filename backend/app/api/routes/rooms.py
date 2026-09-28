@@ -26,7 +26,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from google.genai import errors as genai_errors
 from pydantic import BaseModel
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -343,7 +343,7 @@ async def _pregenerate_room_questions(room_id: str) -> None:
     logged and swallowed — `/start` regenerates synchronously as a fallback.
     """
     try:
-        sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+        sb = await get_supabase()
         room = await _get_room_by_id(room_id, sb)
         await _generate_and_store_questions(room, sb)
     except Exception:
@@ -368,7 +368,7 @@ async def create_room(
     if req.time_per_question < 5 or req.time_per_question > 60:
         raise HTTPException(400, "time_per_question must be between 5 and 60 seconds")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # Pinned saved quiz: verify it's the host's own MCQ set and cap the
     # question count at what the set actually holds.
@@ -487,7 +487,7 @@ async def invite_to_room(
     if not req.invitee_ids:
         return {"invited": 0}
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
 
     if room["host_id"] != current_user.id:
@@ -562,7 +562,7 @@ async def get_room(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Get room state, players, and (if active/completed) questions."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
     room_id = room["id"]
 
@@ -605,7 +605,7 @@ async def join_room(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Authenticated user joins a room by its code."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
     joined_at = datetime.now(timezone.utc).isoformat()
 
@@ -670,7 +670,7 @@ async def start_room(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Host starts the room — generates questions and flips status to 'active'."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
 
     if room["host_id"] != current_user.id:
@@ -712,7 +712,7 @@ async def submit_answer(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Authenticated player submits an answer."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
 
     if room["status"] != "active":
@@ -776,7 +776,7 @@ async def complete_room(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Host explicitly marks the room as completed and finalises ranks."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
 
     if room["host_id"] != current_user.id:
@@ -809,7 +809,7 @@ async def cancel_room(
     treated as terminal everywhere (unjoinable invites, dropped from the
     resumable list), so no schema migration is needed.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _get_room_by_code(code.upper(), sb)
 
     if room["host_id"] != current_user.id:
@@ -845,7 +845,7 @@ async def cancel_room(
 @router.get("/guest/{share_token}")
 async def guest_get_room(share_token: str):
     """Return room info for a guest (no auth required)."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _first_row(
         sb.table("quiz_rooms")
         .select("id, code, status, topic, material_title, question_count, time_per_question, started_at")
@@ -888,7 +888,7 @@ async def guest_join_room(share_token: str, req: GuestJoinRequest):
     if not guest_name or len(guest_name) > 30:
         raise HTTPException(400, "guest_name must be 1–30 characters")
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     room = await _first_row(
         sb.table("quiz_rooms")
         .select("id, status, max_players")
@@ -929,7 +929,7 @@ async def guest_join_room(share_token: str, req: GuestJoinRequest):
 @router.post("/guest/answer")
 async def guest_submit_answer(req: GuestAnswerRequest):
     """Guest submits an answer identified by their personal guest_token."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # Identify the guest player
     player = await _first_row(

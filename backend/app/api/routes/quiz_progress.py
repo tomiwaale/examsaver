@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -57,7 +57,7 @@ async def record_quiz_results(
     req: QuizResultsRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     await _verify_owned_quiz_set(sb, req.study_set_id, current_user.id)
 

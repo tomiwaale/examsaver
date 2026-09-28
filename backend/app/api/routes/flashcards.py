@@ -9,7 +9,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from app.api.dependencies import AuthUser, get_current_user
 from app.core.config import settings
@@ -79,7 +79,7 @@ async def review_flashcard(
     req: FlashcardReviewRequest,
     current_user: AuthUser = Depends(get_current_user),
 ):
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     study_set = await _get_owned_flashcard_set(sb, req.study_set_id, current_user.id)
     items = study_set["items"] if isinstance(study_set["items"], list) else []

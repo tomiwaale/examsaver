@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse
-from supabase import acreate_client
+from app.core.supabase_client import get_supabase
 
 from pydantic import BaseModel
 
@@ -50,7 +50,7 @@ async def upload_document(
     content = await file.read()
     size_mb = len(content) / (1024 * 1024)
 
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     # ── Plan enforcement ────────────────────────────────────────────────
     limits = await get_plan_limits(current_user.id, sb)
@@ -122,7 +122,7 @@ async def upload_document_from_url(
     YouTube is the one link kind that is paid-only — gate it before the
     material row exists, so a free user never sees a stuck "processing" card.
     """
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     limits = await get_plan_limits(current_user.id, sb)
     if classify_url(req.url) == "youtube":
@@ -158,7 +158,7 @@ async def delete_document(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """Delete a user's uploaded material and clean up stored files."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
 
     material_resp = await sb.table("materials") \
         .select("id, user_id, file_path") \
@@ -222,7 +222,7 @@ async def _process_document(
     title: str = "",
 ):
     """Background task: extract text, chunk, embed, store."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     try:
         logger.info(
             "Started document processing [material_id=%s, mime_type=%s, file_path=%s]",
@@ -273,7 +273,7 @@ async def _process_url_document(
     title: str = "",
 ):
     """Background task: same as _process_document, but the text comes from a link."""
-    sb = await acreate_client(settings.supabase_url, settings.supabase_service_role_key)
+    sb = await get_supabase()
     try:
         logger.info("Started URL document processing [material_id=%s, url=%s]", material_id, url)
         text = await extract_from_url(url)
