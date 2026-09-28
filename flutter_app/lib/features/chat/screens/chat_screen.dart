@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../billing/models/subscription_model.dart';
@@ -58,15 +58,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _loadHistory() async {
     try {
-      final session = Supabase.instance.client.auth.currentSession;
       final uri = Uri.parse(
           '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/chat/${widget.materialId}');
 
-      final response = await http.get(
-        uri,
-        headers: {
-          if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
-        },
+      final response = await BackendAuth.send(
+        (token) => http.get(
+          uri,
+          headers: {
+            if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+          },
+        ),
       );
 
       if (!mounted) return;
@@ -156,17 +157,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final client = http.Client();
     try {
-      final session = Supabase.instance.client.auth.currentSession;
       final uri = Uri.parse(
           '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/chat/${widget.materialId}');
 
-      final request = http.Request('POST', uri)
-        ..headers['Content-Type'] = 'application/json'
-        ..headers.addAll(
-            session != null ? {'Authorization': 'Bearer ${session.accessToken}'} : {})
-        ..body = jsonEncode({'question': text, 'history': history});
-
-      final streamed = await client.send(request);
+      final streamed = await BackendAuth.send((token) {
+        final request = http.Request('POST', uri)
+          ..headers['Content-Type'] = 'application/json'
+          ..headers.addAll(token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {})
+          ..body = jsonEncode({'question': text, 'history': history});
+        return client.send(request);
+      });
 
       if (!mounted) return;
 

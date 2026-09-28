@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../analytics/providers/analytics_provider.dart';
 import '../../profile/providers/profile_provider.dart';
 import 'materials_provider.dart';
@@ -25,11 +26,13 @@ class MaterialDeleteNotifier extends StateNotifier<String?> {
       final uri = Uri.parse(
         '${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/documents/$materialId',
       );
-      final response = await http.delete(
-        uri,
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-        },
+      final response = await BackendAuth.send(
+        (token) => http.delete(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+          },
+        ),
       );
 
       if (response.statusCode != 200 && response.statusCode != 204) {

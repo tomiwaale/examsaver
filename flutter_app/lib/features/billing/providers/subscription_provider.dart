@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/offline/offline_access.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/subscription_model.dart';
@@ -60,11 +61,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       final session = Supabase.instance.client.auth.currentSession;
       if (session == null) return;
 
-      final res = await http.get(
-        Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/status'),
-        headers: {
-          'Authorization': 'Bearer ${session.accessToken}',
-        },
+      final res = await BackendAuth.send(
+        (token) => http.get(
+          Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/status'),
+          headers: {
+            'Authorization': 'Bearer $token',
+          },
+        ),
       );
 
       if (res.statusCode != 200) {
@@ -153,9 +156,11 @@ final planPricingProvider = FutureProvider<Map<String, PlanPricing>>((ref) async
   final session = Supabase.instance.client.auth.currentSession;
   if (session == null) return {};
 
-  final res = await http.get(
-    Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/plans'),
-    headers: {'Authorization': 'Bearer ${session.accessToken}'},
+  final res = await BackendAuth.send(
+    (token) => http.get(
+      Uri.parse('${AppConstants.apiBaseUrl}${AppConstants.apiVersion}/billing/plans'),
+      headers: {'Authorization': 'Bearer $token'},
+    ),
   );
   if (res.statusCode != 200) return {};
 

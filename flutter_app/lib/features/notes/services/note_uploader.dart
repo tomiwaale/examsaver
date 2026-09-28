@@ -17,9 +17,9 @@ import 'dart:io'
     if (dart.library.html) 'package:examsaver/core/stubs/io_stub.dart';
 
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../practice/providers/study_set_provider.dart'
     show UpgradeRequiredException, AiBusyException;
 import '../utils/note_duration.dart';
@@ -233,10 +233,10 @@ class NoteUploadService {
   }
 
   static Future<Map<String, String>> _headers({bool json = false}) async {
-    final session = Supabase.instance.client.auth.currentSession;
+    final token = await BackendAuth.accessToken();
     return {
       if (json) 'Content-Type': 'application/json',
-      if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
+      if (token != null) 'Authorization': 'Bearer $token',
     };
   }
 
@@ -244,7 +244,9 @@ class NoteUploadService {
     Future<http.Response> Function() call, {
     required Duration timeout,
   }) async {
-    final response = await call().timeout(timeout);
+    // `call` builds its headers through `_headers`, so a resend after a 401
+    // picks up the refreshed token without being handed it.
+    final response = await BackendAuth.send((_) => call().timeout(timeout));
     _raiseForStatus(response.statusCode, response.body);
     return response;
   }

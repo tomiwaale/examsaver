@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/backend_auth.dart';
 import '../../../core/offline/offline_read.dart';
 import '../../../core/offline/offline_store.dart';
 import '../../../core/utils/explanation_text.dart';
@@ -309,20 +310,20 @@ Future<Map<String, dynamic>> _post(
   Map<String, dynamic> body, {
   Duration timeout = _generationTimeout,
 }) async {
-  final session = Supabase.instance.client.auth.currentSession;
   final http.Response response;
   try {
-    response = await http
-        .post(
-          Uri.parse('$_base$path'),
-          headers: {
-            'Content-Type': 'application/json',
-            if (session != null)
-              'Authorization': 'Bearer ${session.accessToken}',
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(timeout);
+    response = await BackendAuth.send(
+      (token) => http
+          .post(
+            Uri.parse('$_base$path'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(timeout),
+    );
   } on TimeoutException {
     throw const GenerationTimeoutException();
   }
