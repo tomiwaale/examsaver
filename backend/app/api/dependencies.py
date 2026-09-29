@@ -51,6 +51,7 @@ async def get_current_user(
     keys its refresh-and-resend on.
     """
     token = credentials.credentials
+    payload: Optional[dict] = None
     try:
         payload = await _verify_locally(token)
     except jwt.ExpiredSignatureError:
@@ -61,7 +62,11 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     except Exception as exc:
-        logger.warning("Token not verifiable locally (%s); asking Supabase Auth", exc)
+        logger.warning("Token not verifiable locally (%s); asking Supabase Auth", _describe(exc))
+
+    if payload is None:
+        # Outside the `except` on purpose: anything raised in there would be
+        # chained to the local failure, and the logs would name the wrong cause.
         return await _verify_with_supabase(token)
 
     user_id = payload.get("sub")
@@ -108,12 +113,18 @@ async def _verify_locally(token: str) -> dict:
 async def _verify_with_supabase(token: str) -> AuthUser:
     try:
         sb = await get_supabase()
-        user_response = await sb.auth.get_user(token)
+        try:
+            user_response = await sb.auth.get_user(token)
+        except AuthRetryableError as exc:
+            # One more go: the failures seen so far were single blips, and a
+            # 503 costs the user a whole screen.
+            logger.warning("Supabase Auth unavailable (%s); trying once more", _describe(exc))
+            user_response = await sb.auth.get_user(token)
         user = user_response.user if user_response else None
     except AuthRetryableError as exc:
         # Supabase unreachable or overloaded. Not the token's fault, and a 401
         # here would send the user to log in again for nothing.
-        logger.warning("Supabase Auth unavailable while checking a token: %s", exc)
+        logger.warning("Supabase Auth unavailable while checking a token: %s", _describe(exc))
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not verify your session right now. Please try again.",
@@ -129,7 +140,7 @@ async def _verify_with_supabase(token: str) -> AuthUser:
                 ),
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        logger.warning("Supabase Auth rejected a token: %s", exc)
+        logger.warning("Supabase Auth rejected a token: %s", _describe(exc))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
@@ -148,6 +159,22 @@ async def _verify_with_supabase(token: str) -> AuthUser:
         email=getattr(user, "email", None),
         role=getattr(user, "role", "authenticated") or "authenticated",
     )
+
+
+def _describe(exc: BaseException) -> str:
+    """`Type: message`, and what it came from.
+
+    httpx timeouts stringify to an empty string, and gotrue wraps them in an
+    AuthRetryableError that repeats that empty message — which is how a startup
+    failure reached the logs as "unavailable while checking a token: " and
+    nothing else.
+    """
+    def name(e: BaseException) -> str:
+        message = str(e).strip()
+        return f"{type(e).__name__}: {message}" if message else type(e).__name__
+
+    cause = exc.__cause__ or exc.__context__
+    return f"{name(exc)} (from {name(cause)})" if cause is not None else name(exc)
 
 
 def _looks_like_backend_config_error(exc: Exception) -> bool:

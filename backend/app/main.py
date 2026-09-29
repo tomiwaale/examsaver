@@ -37,6 +37,11 @@ async def lifespan(_: FastAPI):
         except Exception:
             logger.exception("Failed to warm Doctr OCR during startup.")
 
+    # Supabase's public signing keys, so the first requests after a deploy are
+    # checked locally rather than each asking Supabase Auth.
+    from app.core.signing_keys import warm as warm_signing_keys
+    asyncio.create_task(warm_signing_keys())
+
     # Audio from a run that was killed mid-transcription. The `finally` in
     # _transcribe_note cannot survive a SIGKILL, and Railway redeploys on every
     # push, so this is the layer that actually guarantees recordings do not

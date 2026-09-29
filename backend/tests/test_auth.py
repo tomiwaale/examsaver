@@ -13,6 +13,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -71,6 +72,7 @@ class _Auth:
 class GetCurrentUserTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         sk._keys, sk._fetched_at, sk._attempted_at = {}, None, None
+        sk._last_attempt_failed = False
         self.fetches = 0
 
         async def fetch():
@@ -153,6 +155,74 @@ class GetCurrentUserTests(unittest.IsolatedAsyncioTestCase):
         exc = await self._reject(_token(kid="made-up"))
 
         self.assertEqual(exc.status_code, 503)
+        self.assertEqual(self.auth.calls, 2, "one retry before giving up")
+
+    async def test_a_single_supabase_blip_is_retried(self):
+        user = SimpleNamespace(id=_USER_ID, email="student@example.com", role="authenticated")
+        outcomes = [AuthRetryableError("", 0), SimpleNamespace(user=user)]
+
+        async def get_user(_token):
+            self.auth.calls += 1
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        self.auth.get_user = get_user
+        result = await deps.get_current_user(_creds(_token(kid="made-up")))
+
+        self.assertEqual(result.id, _USER_ID)
+        self.assertEqual(self.auth.calls, 2)
+
+    async def test_a_failed_key_fetch_is_retried_after_5_seconds_not_30(self):
+        clock = [1000.0]
+        failing = [True]
+
+        async def flaky_fetch():
+            self.fetches += 1
+            if failing[0]:
+                raise OSError("network is unreachable")
+            return {_KID: jwt.PyJWK.from_dict({**_JWK, "kid": _KID})}
+
+        self.auth.error = AuthApiError("invalid JWT", 403, None)
+        with patch.object(sk, "_fetch", flaky_fetch), \
+                patch.object(sk.time, "monotonic", lambda: clock[0]):
+            await self._reject(_token())           # fetch fails, falls back
+            await self._reject(_token())           # held: no refetch yet
+            self.assertEqual(self.fetches, 1)
+
+            failing[0] = False
+            clock[0] += 6
+            user = await deps.get_current_user(_creds(_token()))
+
+        self.assertEqual(user.id, _USER_ID)
+        self.assertEqual(self.fetches, 2)
+
+    async def test_warm_loads_the_keys_before_the_first_request(self):
+        await sk.warm()
+        await deps.get_current_user(_creds(_token()))
+
+        self.assertEqual(self.fetches, 1, "the request used what warm() loaded")
+        self.assertEqual(self.auth.calls, 0)
+
+    async def test_warm_never_raises(self):
+        async def unreachable():
+            raise OSError("network is down")
+
+        with patch.object(sk, "_fetch", unreachable):
+            with self.assertLogs(sk.logger, "WARNING"):
+                await sk.warm()
+
+
+class DescribeTests(unittest.TestCase):
+    def test_an_empty_timeout_still_names_itself(self):
+        try:
+            try:
+                raise httpx.ConnectTimeout("")
+            except httpx.ConnectTimeout:
+                raise AuthRetryableError("", 0)
+        except AuthRetryableError as exc:
+            self.assertEqual(deps._describe(exc), "AuthRetryableError (from ConnectTimeout)")
 
     async def test_an_hs256_token_cannot_pass_as_signed_by_the_public_key(self):
         # Algorithm confusion: an HMAC over the token that uses the public
