@@ -9,7 +9,10 @@ a token that had simply expired — came back as the same bare "Invalid token".
 The keys are public (`/auth/v1/.well-known/jwks.json`) and change only when the
 project rotates them, so they are cached for ten minutes. A token naming a key
 we have not seen triggers an early refetch, at most once per 30 s, so a stream
-of made-up `kid`s cannot become a stream of requests to Supabase.
+of made-up `kid`s cannot become a stream of requests to Supabase. A fetch that
+failed outright is retried sooner, after 5 s: the first deploy of this saw the
+fetch fail at container start, and a 30 s hold sent every token in that window
+the slow way.
 
 No lock around the fetch: two requests racing to refresh just fetch the same
 public document twice, which is cheaper than a loop-bound lock (see
@@ -30,11 +33,13 @@ logger = logging.getLogger(__name__)
 
 _TTL_SECONDS = 600
 _MIN_REFETCH_SECONDS = 30
+_RETRY_AFTER_FAILURE_SECONDS = 5
 _FETCH_TIMEOUT_SECONDS = 5
 
 _keys: dict[str, jwt.PyJWK] = {}
 _fetched_at: Optional[float] = None    # last successful fetch
 _attempted_at: Optional[float] = None  # last attempt, whether or not it worked
+_last_attempt_failed = False
 
 
 async def _fetch() -> dict[str, jwt.PyJWK]:
@@ -52,19 +57,22 @@ async def signing_key(kid: Optional[str]) -> jwt.PyJWK:
     Raises `jwt.InvalidTokenError` when the project has no such key, and
     whatever the fetch raised when the keys could not be loaded at all.
     """
-    global _keys, _fetched_at, _attempted_at
+    global _keys, _fetched_at, _attempted_at, _last_attempt_failed
 
     now = time.monotonic()
     stale = _fetched_at is None or now - _fetched_at > _TTL_SECONDS
     unknown = kid not in _keys
-    may_fetch = _attempted_at is None or now - _attempted_at > _MIN_REFETCH_SECONDS
+    hold = _RETRY_AFTER_FAILURE_SECONDS if _last_attempt_failed else _MIN_REFETCH_SECONDS
+    may_fetch = _attempted_at is None or now - _attempted_at > hold
 
     if (stale or unknown) and may_fetch:
         _attempted_at = now
         try:
             _keys = await _fetch()
             _fetched_at = now
+            _last_attempt_failed = False
         except Exception:
+            _last_attempt_failed = True
             if unknown:
                 raise
             # Supabase briefly unreachable: the cached keys are still the right
@@ -78,3 +86,20 @@ async def signing_key(kid: Optional[str]) -> jwt.PyJWK:
     if key is None:
         raise jwt.InvalidTokenError(f"No Supabase signing key with kid={kid!r}")
     return key
+
+
+async def warm() -> None:
+    """Load the keys at startup, so the first requests after a deploy are
+    checked locally, and a failure is logged in full rather than surfacing
+    later as a one-line fallback warning. Never raises: requests fetch lazily.
+    """
+    global _keys, _fetched_at, _attempted_at, _last_attempt_failed
+
+    _attempted_at = time.monotonic()
+    try:
+        _keys = await _fetch()
+        _fetched_at = _attempted_at
+        _last_attempt_failed = False
+    except Exception:
+        _last_attempt_failed = True
+        logger.warning("Could not load Supabase signing keys at startup", exc_info=True)
