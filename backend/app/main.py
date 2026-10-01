@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import billing, cases, voice as voice_routes, challenges, chat, documents, flashcards, generate, health, notes, notifications, org_documents, quiz_progress, rooms, users
+from app.api.routes import billing, cases, voice as voice_routes, challenges, chat, documents, email_campaign_drafts, flashcards, generate, health, notes, notifications, org_documents, quiz_progress, rooms, users
 from app.core.config import settings
 from app.core.supabase_client import close_supabase
 from app.services.ai_generator.generator import GenerationUnavailableError
@@ -102,3 +102,4 @@ app.include_router(org_documents.router, prefix="/api/v1/org", tags=["org"])
 app.include_router(notes.router, prefix="/api/v1/notes", tags=["notes"])
 app.include_router(cases.router, prefix="/api/v1/cases", tags=["cases"])
 app.include_router(voice_routes.router, prefix="/api/v1/voice", tags=["voice"])
+app.include_router(email_campaign_drafts.router, prefix="/api/v1/admin", tags=["admin"])
