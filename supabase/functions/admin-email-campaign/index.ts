@@ -7,6 +7,14 @@ type SegmentFilter = {
   plan_status?: string[];
   country_code?: string[];
   min_last_seen_at?: string;
+  /**
+   * all: no activity restriction
+   * inactive: no app open in the selected period
+   * never_engaged: no session or feature visit since registering
+   * reengagement: either inactive or never engaged
+   */
+  engagement_state?: "all" | "inactive" | "never_engaged" | "reengagement";
+  inactive_days?: number;
   import_batch?: string;
   /**
    * Explicit recipient list. When present this is EXCLUSIVE — every other
@@ -27,29 +35,33 @@ type ContactRow = {
 
 async function loadAppUserContactIds(filter: SegmentFilter, limit: number): Promise<string[]> {
   const supabase = getServiceClient();
-  let query = supabase
-    .from("profiles")
-    .select("id")
-    .eq("is_banned", false)
-    .limit(limit);
+  const engagementState = ["all", "inactive", "never_engaged", "reengagement"].includes(
+    filter.engagement_state ?? "all",
+  )
+    ? filter.engagement_state ?? "all"
+    : "all";
+  const rawInactiveDays = Number(filter.inactive_days ?? 14);
+  const inactiveDays = Number.isFinite(rawInactiveDays)
+    ? Math.min(3650, Math.max(1, Math.trunc(rawInactiveDays)))
+    : 14;
+  const inactiveBefore = engagementState === "all"
+    ? null
+    : new Date(Date.now() - inactiveDays * 24 * 60 * 60 * 1000).toISOString();
 
-  if (filter.plan_status && filter.plan_status.length > 0) {
-    query = query.in("plan_status", filter.plan_status);
-  }
-  if (filter.country_code && filter.country_code.length > 0) {
-    query = query.in("country_code", filter.country_code);
-  }
-  if (filter.min_last_seen_at) {
-    query = query.gte("last_seen_at", filter.min_last_seen_at);
-  }
-
-  const { data, error } = await query;
+  const { data, error } = await supabase.rpc("email_campaign_target_user_ids", {
+    p_plan_status: filter.plan_status && filter.plan_status.length > 0 ? filter.plan_status : null,
+    p_country_code: filter.country_code && filter.country_code.length > 0 ? filter.country_code : null,
+    p_min_last_seen_at: filter.min_last_seen_at ?? null,
+    p_engagement_state: engagementState,
+    p_inactive_before: inactiveBefore,
+    p_limit: limit,
+  });
   if (error) {
     throw new Error(`Could not load target profiles: ${error.message}`);
   }
 
-  const rows = (data || []) as { id: string }[];
-  return rows.map((row) => row.id);
+  const rows = (data || []) as { user_id: string }[];
+  return rows.map((row) => row.user_id);
 }
 
 async function loadContactsForUserIds(userIds: string[]): Promise<ContactRow[]> {

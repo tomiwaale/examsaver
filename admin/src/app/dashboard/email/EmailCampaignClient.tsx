@@ -5,9 +5,12 @@ import {
   CheckCircle2,
   Eye,
   Info,
+  LayoutTemplate,
   Loader2,
   Mail,
   Send,
+  ShieldCheck,
+  Sparkles,
   Upload,
   Users,
   X,
@@ -15,8 +18,18 @@ import {
 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
 import { cn, formatDateTime, formatNumber } from "@/lib/utils";
+import { CAMPAIGN_TEMPLATES, createCampaignHtml, type GeneratedCampaignContent } from "./campaignTemplates";
 
 const PLAN_STATUS_OPTIONS = ["active", "trialing", "past_due", "cancelled", "expired"] as const;
+
+const ENGAGEMENT_AUDIENCE_OPTIONS = [
+  { value: "all", label: "All app users", description: "No activity restriction." },
+  { value: "reengagement", label: "Re-engagement (recommended)", description: "Inactive or never engaged." },
+  { value: "inactive", label: "Inactive users", description: "Have not opened the app in the selected period." },
+  { value: "never_engaged", label: "Never engaged", description: "No session or feature visit." },
+] as const;
+
+type EngagementAudience = (typeof ENGAGEMENT_AUDIENCE_OPTIONS)[number]["value"];
 
 type CampaignResponse = {
   dry_run?: boolean;
@@ -35,6 +48,20 @@ type ImportResponse = {
   inserted?: number;
   already_existed?: number;
   invalid?: number;
+};
+
+type AiDraftResponse = {
+  error?: string;
+  subject?: string;
+  from_name?: string;
+  preheader?: string;
+  eyebrow?: string;
+  headline?: string;
+  intro?: string;
+  highlight?: string;
+  steps?: string[];
+  cta?: string;
+  closing?: string;
 };
 
 type CampaignRow = {
@@ -92,20 +119,25 @@ function parseEmails(input: string): string[] {
 }
 
 export default function EmailCampaignClient({ data }: Props) {
-  const [subject, setSubject] = useState("");
-  const [fromName, setFromName] = useState("");
+  const [subject, setSubject] = useState(CAMPAIGN_TEMPLATES[0].subject);
+  const [fromName, setFromName] = useState(CAMPAIGN_TEMPLATES[0].fromName);
   const [specificEmails, setSpecificEmails] = useState("");
-  const [htmlBody, setHtmlBody] = useState(
-    "<p>Hi there,</p>\n<p></p>\n<p style=\"color:#9ca3af;font-size:12px\">\n  <a href=\"{{unsubscribe_url}}\">Unsubscribe</a>\n</p>"
-  );
+  const [htmlBody, setHtmlBody] = useState(CAMPAIGN_TEMPLATES[0].html);
+  const [selectedTemplateId, setSelectedTemplateId] = useState(CAMPAIGN_TEMPLATES[0].id);
+  const [aiBrief, setAiBrief] = useState("");
+  const [aiWriting, setAiWriting] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [includeAppUsers, setIncludeAppUsers] = useState(true);
   const [planStatuses, setPlanStatuses] = useState<string[]>([]);
   const [countryInput, setCountryInput] = useState("");
   const [minLastSeenAt, setMinLastSeenAt] = useState("");
+  const [engagementAudience, setEngagementAudience] = useState<EngagementAudience>("all");
+  const [inactiveDays, setInactiveDays] = useState("14");
   const [importBatch, setImportBatch] = useState("");
   const [limit, setLimit] = useState("1000");
   const [activeAction, setActiveAction] = useState<"preview" | "send" | null>(null);
   const [result, setResult] = useState<CampaignResponse | null>(null);
+  const [audiencePreview, setAudiencePreview] = useState<{ count: number; key: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
 
@@ -116,11 +148,94 @@ export default function EmailCampaignClient({ data }: Props) {
   const [importBatches, setImportBatches] = useState<string[]>(data.importBatches);
 
   const parsedImportEmails = parseEmails(importText);
+  const explicitRecipients = parseRecipientEmails(specificEmails);
+  const countryCodes = parseCountryCodes(countryInput);
+  const audienceKey = JSON.stringify({
+    explicitRecipients,
+    includeAppUsers,
+    planStatuses,
+    countryCodes,
+    minLastSeenAt,
+    engagementAudience,
+    inactiveDays,
+    importBatch,
+    limit,
+  });
+  const audiencePreviewIsCurrent = audiencePreview?.key === audienceKey;
+
+  const audienceSummary = explicitRecipients.length > 0
+    ? [`${formatNumber(explicitRecipients.length)} specific ${explicitRecipients.length === 1 ? "address" : "addresses"}`]
+    : [
+      ...(includeAppUsers ? [
+        engagementAudience === "all"
+          ? "All app users"
+          : `${ENGAGEMENT_AUDIENCE_OPTIONS.find((option) => option.value === engagementAudience)?.label} · ${inactiveDays || 14} days`,
+      ] : []),
+      ...(planStatuses.length > 0 ? [`Plan: ${planStatuses.join(", ")}`] : []),
+      ...(countryCodes.length > 0 ? [`Country: ${countryCodes.join(", ")}`] : []),
+      ...(importBatch ? [`Imported: ${importBatch}`] : []),
+    ];
 
   function togglePlanStatus(status: string) {
     setPlanStatuses((current) =>
       current.includes(status) ? current.filter((value) => value !== status) : [...current, status]
     );
+  }
+
+  function applyTemplate(templateId: (typeof CAMPAIGN_TEMPLATES)[number]["id"]) {
+    const template = CAMPAIGN_TEMPLATES.find((item) => item.id === templateId);
+    if (!template) return;
+    setSelectedTemplateId(template.id);
+    setSubject(template.subject);
+    setFromName(template.fromName);
+    setHtmlBody(template.html);
+    setFormError(null);
+  }
+
+  async function createAiDraft() {
+    if (aiBrief.trim().length < 12) {
+      setAiError("Describe the campaign in at least a sentence so the writer has something useful to work with.");
+      return;
+    }
+    setAiWriting(true);
+    setAiError(null);
+    try {
+      const response = await fetch("/api/admin/email-campaign/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brief: aiBrief, audience: audienceSummary.join(" · ") }),
+      });
+      const draft = (await response.json().catch(() => null)) as AiDraftResponse | null;
+      if (!response.ok || !draft) {
+        setAiError(draft?.error ?? "Could not create an email draft. Please try again.");
+        return;
+      }
+      if (!Array.isArray(draft.steps) || draft.steps.length !== 3 || !draft.subject || !draft.from_name ||
+          !draft.preheader || !draft.eyebrow || !draft.headline || !draft.intro || !draft.highlight ||
+          !draft.cta || !draft.closing) {
+        setAiError("The AI draft was incomplete. Please try again.");
+        return;
+      }
+      const content: GeneratedCampaignContent = {
+        subject: draft.subject,
+        fromName: draft.from_name,
+        preheader: draft.preheader,
+        eyebrow: draft.eyebrow,
+        headline: draft.headline,
+        intro: draft.intro,
+        highlight: draft.highlight,
+        steps: draft.steps as [string, string, string],
+        cta: draft.cta,
+        closing: draft.closing,
+      };
+      setSelectedTemplateId("reengagement");
+      setSubject(content.subject);
+      setFromName(content.fromName);
+      setHtmlBody(createCampaignHtml(content));
+      setFormError(null);
+    } finally {
+      setAiWriting(false);
+    }
   }
 
   async function submitCampaign(dryRun: boolean) {
@@ -132,16 +247,13 @@ export default function EmailCampaignClient({ data }: Props) {
       setFormError("The email body must include an {{unsubscribe_url}} link.");
       return;
     }
-    const explicitEmails = parseRecipientEmails(specificEmails);
-    if (explicitEmails.length === 0 && !includeAppUsers && !importBatch) {
+    if (explicitRecipients.length === 0 && !includeAppUsers && !importBatch) {
       setFormError("Choose specific recipients, app users, an import batch, or a combination.");
       return;
     }
 
     setFormError(null);
     setActiveAction(dryRun ? "preview" : "send");
-
-    const countryCodes = parseCountryCodes(countryInput);
 
     try {
       const response = await fetch("/api/admin/email-campaign", {
@@ -155,13 +267,17 @@ export default function EmailCampaignClient({ data }: Props) {
           dry_run: dryRun,
           // An explicit recipient list overrides every other filter server-side,
           // so send it alone to keep the request honest about what it targets.
-          segment_filter: explicitEmails.length > 0
-            ? { emails: explicitEmails }
+          segment_filter: explicitRecipients.length > 0
+            ? { emails: explicitRecipients }
             : {
               include_app_users: includeAppUsers,
               ...(planStatuses.length > 0 ? { plan_status: planStatuses } : {}),
               ...(countryCodes.length > 0 ? { country_code: countryCodes } : {}),
               ...(minLastSeenAt ? { min_last_seen_at: new Date(minLastSeenAt).toISOString() } : {}),
+              ...(engagementAudience !== "all" ? {
+                engagement_state: engagementAudience,
+                inactive_days: inactiveDays,
+              } : {}),
               ...(importBatch ? { import_batch: importBatch } : {}),
             },
         }),
@@ -176,6 +292,9 @@ export default function EmailCampaignClient({ data }: Props) {
       }
 
       setResult(payload);
+      if (dryRun) {
+        setAudiencePreview({ count: payload?.target_contacts ?? 0, key: audienceKey });
+      }
     } finally {
       setActiveAction(null);
     }
@@ -231,9 +350,10 @@ export default function EmailCampaignClient({ data }: Props) {
             className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+            <div className="flex items-start justify-between gap-4 border-b border-gray-100 bg-gray-50 px-5 py-4">
               <div className="min-w-0">
-                <p className="text-xs uppercase tracking-wide text-gray-400">From</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Inbox preview</p>
+                <p className="text-xs uppercase tracking-wide text-gray-400 mt-2">From</p>
                 <p className="truncate text-sm text-gray-600 mb-2">
                   {fromName.trim() || <span className="text-gray-400">(default sender)</span>}
                 </p>
@@ -255,7 +375,7 @@ export default function EmailCampaignClient({ data }: Props) {
               title="Email preview"
               sandbox=""
               srcDoc={previewHtml}
-              className="min-h-[420px] w-full flex-1 bg-white"
+              className="min-h-[520px] w-full flex-1 bg-[#f1f4fb]"
             />
             <p className="border-t border-gray-100 px-5 py-2.5 text-xs text-gray-400">
               Rendered from your HTML. The <code>{"{{unsubscribe_url}}"}</code> link is a demo placeholder;
@@ -274,6 +394,78 @@ export default function EmailCampaignClient({ data }: Props) {
           </div>
           <Badge variant="info">Resend</Badge>
         </div>
+
+        <section className="rounded-2xl border border-primary/10 bg-gradient-to-br from-primary/[0.06] via-white to-teal-50/70 p-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-primary text-white shadow-sm">
+              <LayoutTemplate className="h-4 w-4" />
+            </div>
+            <div>
+              <h4 className="text-sm font-semibold text-gray-900">Start with a polished template</h4>
+              <p className="mt-0.5 text-xs leading-5 text-gray-500">
+                Built for Gmail and Outlook, with a mobile-friendly layout and unsubscribe link already included.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            {CAMPAIGN_TEMPLATES.map((template) => {
+              const selected = selectedTemplateId === template.id;
+              return (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={() => applyTemplate(template.id)}
+                  className={cn(
+                    "rounded-xl border p-3 text-left transition-all",
+                    selected
+                      ? "border-primary bg-white shadow-sm ring-1 ring-primary/15"
+                      : "border-white/80 bg-white/70 hover:border-primary/30 hover:bg-white"
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold text-gray-900">
+                    {template.name}
+                    {selected && <Sparkles className="h-3.5 w-3.5 text-primary" />}
+                  </span>
+                  <span className="mt-1 block text-xs leading-4 text-gray-500">{template.description}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-violet-600 text-white shadow-sm">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <h4 className="text-sm font-semibold text-gray-900">Describe it — AI writes the campaign</h4>
+              <p className="mt-0.5 text-xs leading-5 text-gray-500">
+                Tell it the goal, message, tone, and call to action. It writes the copy into the same approved ExamSaver design.
+              </p>
+            </div>
+          </div>
+          <textarea
+            value={aiBrief}
+            onChange={(event) => setAiBrief(event.target.value)}
+            rows={3}
+            className="input mt-4 min-h-[88px] resize-y bg-white text-sm"
+            placeholder="Example: Write a gentle email to students who have not returned in two weeks. Remind them that small study sessions count, keep the tone encouraging, and invite them to take a short quiz today."
+          />
+          {aiError && <p className="mt-2 text-xs text-red-600">{aiError}</p>}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-violet-900/60">You can review, edit, and preview every word before sending.</p>
+            <button
+              type="button"
+              onClick={createAiDraft}
+              disabled={aiWriting || aiBrief.trim().length < 12}
+              className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {aiWriting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {aiWriting ? "Writing campaign…" : "Create campaign"}
+            </button>
+          </div>
+        </section>
 
         <div className="grid grid-cols-1 gap-4">
           <div>
@@ -306,7 +498,10 @@ export default function EmailCampaignClient({ data }: Props) {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">Email body (HTML)</label>
+            <div className="mb-1.5 flex items-center justify-between gap-3">
+              <label className="block text-sm font-medium text-gray-700">Email body (HTML)</label>
+              <span className="text-xs text-gray-400">Template is fully editable</span>
+            </div>
             <textarea
               value={htmlBody}
               onChange={(event) => setHtmlBody(event.target.value)}
@@ -454,16 +649,58 @@ export default function EmailCampaignClient({ data }: Props) {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Active since (last seen)
-                </label>
-                <input
-                  type="date"
-                  value={minLastSeenAt}
-                  onChange={(event) => setMinLastSeenAt(event.target.value)}
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">Engagement audience</label>
+                <select
+                  value={engagementAudience}
+                  onChange={(event) => {
+                    const nextAudience = event.target.value as EngagementAudience;
+                    setEngagementAudience(nextAudience);
+                    if (nextAudience !== "all") setMinLastSeenAt("");
+                  }}
                   className="input"
-                />
+                >
+                  {ENGAGEMENT_AUDIENCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-400 mt-1">
+                  {ENGAGEMENT_AUDIENCE_OPTIONS.find((option) => option.value === engagementAudience)?.description}
+                </p>
               </div>
+
+              {engagementAudience !== "all" && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Wait period (days)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="3650"
+                    value={inactiveDays}
+                    onChange={(event) => setInactiveDays(event.target.value)}
+                    className="input"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">
+                    New signups are only included after this many days, so a fresh registration is not
+                    emailed prematurely.
+                  </p>
+                </div>
+              )}
+
+              {engagementAudience === "all" && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Active since (last seen)
+                  </label>
+                  <input
+                    type="date"
+                    value={minLastSeenAt}
+                    onChange={(event) => setMinLastSeenAt(event.target.value)}
+                    className="input"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -497,6 +734,58 @@ export default function EmailCampaignClient({ data }: Props) {
               className="input"
             />
             <p className="text-xs text-gray-400 mt-1">Capped at 5,000 per send.</p>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary-950 via-primary to-primary-700 text-white shadow-sm">
+          <div className="flex items-start justify-between gap-4 px-5 pt-5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-white/15">
+                <ShieldCheck className="h-5 w-5 text-[#5cf0d2]" />
+              </div>
+              <div>
+                <h3 className="font-semibold">Audience check</h3>
+                <p className="mt-0.5 text-xs leading-5 text-white/70">
+                  Review the exact rules, then verify the live recipient count before sending.
+                </p>
+              </div>
+            </div>
+            {audiencePreviewIsCurrent && (
+              <Badge variant="success">Verified</Badge>
+            )}
+          </div>
+
+          <div className="px-5 py-4">
+            <div className="flex flex-wrap gap-2">
+              {audienceSummary.length > 0 ? audienceSummary.map((item) => (
+                <span key={item} className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-xs text-white/85">
+                  {item}
+                </span>
+              )) : (
+                <span className="text-xs text-white/70">Choose an audience above.</span>
+              )}
+            </div>
+
+            <div className="mt-4 flex items-end justify-between gap-4 rounded-xl bg-black/10 px-4 py-3">
+              <div>
+                <p className="text-xs text-white/60">{audiencePreviewIsCurrent ? "Eligible recipients" : "Live recipient count"}</p>
+                <p className="mt-1 text-2xl font-bold tracking-tight">
+                  {audiencePreviewIsCurrent ? formatNumber(audiencePreview?.count ?? 0) : "Not checked"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => submitCampaign(true)}
+                disabled={activeAction !== null || audienceSummary.length === 0}
+                className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-primary shadow-sm transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {activeAction === "preview" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+                Check audience
+              </button>
+            </div>
+            <p className="mt-3 text-xs leading-5 text-white/60">
+              Unsubscribed contacts and banned users are always excluded. Sending rechecks this audience live.
+            </p>
           </div>
         </div>
 

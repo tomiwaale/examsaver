@@ -8,7 +8,13 @@ import { formatDate, cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import type { PlanTier, PlanStatus, Profile } from "@/types/database";
 
-type UserRow = Profile & { email: string; streak: number; xp: number };
+type UserRow = Profile & {
+  email: string;
+  streak: number;
+  xp: number;
+  last_seen_at: string | null;
+  has_engaged: boolean | null;
+};
 
 interface Props {
   initialUsers: UserRow[];
@@ -31,7 +37,8 @@ const STATUS_META: Record<PlanStatus, { label: string; variant: "default" | "inf
 export default function UsersTable({ initialUsers }: Props) {
   const [users, setUsers] = useState<UserRow[]>(initialUsers);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "admin" | "banned">("all");
+  const [filter, setFilter] = useState<"all" | "admin" | "banned" | "inactive" | "never_engaged" | "reengagement">("all");
+  const [inactiveDays, setInactiveDays] = useState("14");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [banModal, setBanModal] = useState<UserRow | null>(null);
   const [banReason, setBanReason] = useState("");
@@ -40,6 +47,17 @@ export default function UsersTable({ initialUsers }: Props) {
   const [planModal, setPlanModal] = useState<UserRow | null>(null);
 
   const supabase = createClient();
+
+  const inactivityDays = Math.min(3650, Math.max(1, Number.parseInt(inactiveDays, 10) || 14));
+  const inactivityCutoff = Date.now() - inactivityDays * 24 * 60 * 60 * 1000;
+
+  function isInactive(user: UserRow) {
+    return new Date(user.last_seen_at ?? user.created_at).getTime() < inactivityCutoff;
+  }
+
+  function isNeverEngaged(user: UserRow) {
+    return user.has_engaged === false && new Date(user.created_at).getTime() < inactivityCutoff;
+  }
 
   const filtered = users.filter((u) => {
     const matchSearch =
@@ -51,7 +69,10 @@ export default function UsersTable({ initialUsers }: Props) {
     const matchFilter =
       filter === "all" ||
       (filter === "admin" && u.role === "admin") ||
-      (filter === "banned" && u.is_banned);
+      (filter === "banned" && u.is_banned) ||
+      (filter === "inactive" && isInactive(u)) ||
+      (filter === "never_engaged" && isNeverEngaged(u)) ||
+      (filter === "reengagement" && (isInactive(u) || isNeverEngaged(u)));
 
     return matchSearch && matchFilter;
   });
@@ -208,8 +229,8 @@ export default function UsersTable({ initialUsers }: Props) {
             className="input pl-9"
           />
         </div>
-        <div className="flex gap-2">
-          {(["all", "admin", "banned"] as const).map((f) => (
+        <div className="flex flex-wrap gap-2">
+          {(["all", "reengagement", "inactive", "never_engaged", "admin", "banned"] as const).map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -220,10 +241,24 @@ export default function UsersTable({ initialUsers }: Props) {
                   : "bg-gray-100 text-gray-600 hover:bg-gray-200"
               )}
             >
-              {f}
+              {f === "never_engaged" ? "Never engaged" : f === "reengagement" ? "Re-engagement" : f}
             </button>
           ))}
         </div>
+        {(filter === "inactive" || filter === "never_engaged" || filter === "reengagement") && (
+          <label className="flex items-center gap-2 text-sm text-gray-600 whitespace-nowrap">
+            Days
+            <input
+              type="number"
+              min="1"
+              max="3650"
+              value={inactiveDays}
+              onChange={(event) => setInactiveDays(event.target.value)}
+              className="input w-20 py-1.5"
+              aria-label="Inactivity days"
+            />
+          </label>
+        )}
         <button
           onClick={exportCsv}
           disabled={filtered.length === 0}
@@ -254,6 +289,8 @@ export default function UsersTable({ initialUsers }: Props) {
                   <th className="px-6 py-3 font-medium text-gray-500">Streak</th>
                   <th className="px-6 py-3 font-medium text-gray-500">XP</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Joined</th>
+                  <th className="px-6 py-3 font-medium text-gray-500">Last Active</th>
+                  <th className="px-6 py-3 font-medium text-gray-500">Engagement</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Status</th>
                   <th className="px-6 py-3 font-medium text-gray-500">Actions</th>
                 </tr>
@@ -303,6 +340,14 @@ export default function UsersTable({ initialUsers }: Props) {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-gray-500">{formatDate(user.created_at)}</td>
+                    <td className="px-6 py-4 text-gray-500">
+                      {user.last_seen_at ? formatDate(user.last_seen_at) : <span className="text-gray-300">Never opened</span>}
+                    </td>
+                    <td className="px-6 py-4">
+                      <Badge variant={user.has_engaged === true ? "success" : user.has_engaged === false ? "warning" : "default"}>
+                        {user.has_engaged === true ? "Engaged" : user.has_engaged === false ? "No activity" : "Not tracked"}
+                      </Badge>
+                    </td>
                     <td className="px-6 py-4">
                       {user.is_banned ? (
                         <Badge variant="danger">Banned</Badge>
@@ -379,6 +424,8 @@ export default function UsersTable({ initialUsers }: Props) {
                 </span>
                 <span>Joined {formatDate(user.created_at)}</span>
                 <PlanBadge plan={user.plan ?? "free"} status={user.plan_status ?? "active"} />
+                <span>{user.last_seen_at ? `Active ${formatDate(user.last_seen_at)}` : "Never opened"}</span>
+                {user.has_engaged === false && <Badge variant="warning">No activity</Badge>}
               </div>
 
               {/* Actions */}
