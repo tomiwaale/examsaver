@@ -210,7 +210,7 @@ final homeStatsProvider = FutureProvider<HomeStats>((ref) async {
 
   final streakNow = (after['streak'] as int?) ?? 0;
   final lastDateRaw = after['streak_last_date'] as String?;
-  final reminderTime = (after['reminder_time'] as String?) ?? '09:00';
+  final reminderTime = (after['reminder_time'] as String?) ?? '07:00';
 
   // Update last_seen_at (fire and forget)
   sb.rpc('update_last_seen', params: {'p_user_id': user.id}).catchError((_) {});

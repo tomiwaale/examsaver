@@ -29,40 +29,47 @@ class RecordNoteScreen extends ConsumerStatefulWidget {
 
 class _RecordNoteScreenState extends ConsumerState<RecordNoteScreen> {
   bool _warned = false;
+  bool _starting = false;
 
   Future<void> _start() async {
+    if (_starting) return;
+    setState(() => _starting = true);
     final notifier = ref.read(noteRecorderProvider.notifier);
 
-    if (!isRecordingSupported) {
-      _snack('Recording is only available in the ExamSaver mobile app.');
-      return;
+    try {
+      if (!isRecordingSupported) {
+        _snack('Recording is only available in the ExamSaver mobile app.');
+        return;
+      }
+
+      // Checked here rather than afterwards: a student who has run out should
+      // find out before they start, not after a whole lecture and a failed
+      // upload.
+      if (!await UpgradeGuard.checkNoteMinutes(context, ref)) return;
+      if (!mounted) return;
+
+      if (!await NoteConsentSheet.ensureAccepted(context)) return;
+      if (!mounted) return;
+
+      final sub = ref.read(subscriptionProvider);
+      final remainingSeconds = remainingRecordingSeconds(
+        capMinutes: sub.limits.noteMinutesPerMonth,
+        usedSeconds: sub.usage.noteSecondsUsed,
+      );
+
+      notifier.onAutoStopped = () {
+        if (mounted) _snack('Recording stopped — you reached your limit.');
+      };
+
+      HapticService.lightTap();
+      // No wakelock: the recording survives a locked screen through the Android
+      // foreground service and the iOS audio background mode, both declared in
+      // the platform manifests. Holding the screen on instead would drain the
+      // battery across a 90-minute lecture and look odd at a bedside.
+      await notifier.start(remainingSeconds: remainingSeconds);
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
-
-    // Checked here rather than afterwards: a student who has run out should
-    // find out before they start, not after a whole lecture and a failed
-    // upload.
-    if (!await UpgradeGuard.checkNoteMinutes(context, ref)) return;
-    if (!mounted) return;
-
-    if (!await NoteConsentSheet.ensureAccepted(context)) return;
-    if (!mounted) return;
-
-    final sub = ref.read(subscriptionProvider);
-    final remainingSeconds = remainingRecordingSeconds(
-      capMinutes: sub.limits.noteMinutesPerMonth,
-      usedSeconds: sub.usage.noteSecondsUsed,
-    );
-
-    notifier.onAutoStopped = () {
-      if (mounted) _snack('Recording stopped — you reached your limit.');
-    };
-
-    HapticService.lightTap();
-    // No wakelock: the recording survives a locked screen through the Android
-    // foreground service and the iOS audio background mode, both declared in
-    // the platform manifests. Holding the screen on instead would drain the
-    // battery across a 90-minute lecture and look odd at a bedside.
-    await notifier.start(remainingSeconds: remainingSeconds);
   }
 
   Future<void> _stop() async {
@@ -104,36 +111,43 @@ class _RecordNoteScreenState extends ConsumerState<RecordNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(noteRecorderProvider);
+    final state = ref.watch(
+      noteRecorderProvider.select((recording) => recording.layoutState),
+    );
     final sub = ref.watch(subscriptionProvider);
 
-    ref.listen<RecordingState>(noteRecorderProvider, (prev, next) {
-      if (next.phase == RecordingPhase.done && next.noteId != null) {
-        context.pushReplacement('${AppRoutes.notes}/${next.noteId}');
-        return;
-      }
-      if (next.warnedNearLimit && !_warned) {
-        _warned = true;
-        _snack('Getting close to your recording limit.');
-      }
-      final upgrade = next.upgradeRequired;
-      if (upgrade != null) {
-        UpgradeGuard.handleBackendUpgradeError(
-          context,
-          ref,
-          reason: upgrade['reason'] ?? 'note_minutes_limit',
-          message: upgrade['message'] ?? 'You are out of recording minutes.',
-        );
-      }
-    });
+    ref.listen(
+      noteRecorderProvider.select((recording) => recording.layoutState),
+      (prev, next) {
+        if (next.phase == RecordingPhase.done && next.noteId != null) {
+          context.pushReplacement('${AppRoutes.notes}/${next.noteId}');
+          return;
+        }
+        if (next.warnedNearLimit && !_warned) {
+          _warned = true;
+          _snack('Getting close to your recording limit.');
+        }
+        final upgrade = next.upgradeRequired;
+        if (upgrade != null) {
+          UpgradeGuard.handleBackendUpgradeError(
+            context,
+            ref,
+            reason: upgrade['reason'] ?? 'note_minutes_limit',
+            message: upgrade['message'] ?? 'You are out of recording minutes.',
+          );
+        }
+      },
+    );
 
     final remaining = sub.noteMinutesRemaining;
+    final isActive = state.phase == RecordingPhase.recording ||
+        state.phase == RecordingPhase.paused;
 
     return PopScope(
       // A back gesture mid-round would otherwise throw the recording away.
-      canPop: !state.isActive,
+      canPop: !isActive,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && state.isActive) {
+        if (!didPop && isActive) {
           _snack('Stop or discard the recording first.');
         }
       },
@@ -144,19 +158,23 @@ class _RecordNoteScreenState extends ConsumerState<RecordNoteScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               children: [
-                _Header(active: state.isActive),
+                _Header(active: isActive),
                 const Spacer(),
                 _Timer(state: state),
                 const SizedBox(height: 24),
-                RecordingWaveform(
-                  amplitude: state.amplitude,
+                _RecordingWaveformConsumer(
                   active: state.phase == RecordingPhase.recording,
                 ),
                 const SizedBox(height: 16),
-                _Status(state: state, remainingMinutes: remaining),
+                _Status(
+                  state: state,
+                  remainingMinutes: remaining,
+                  starting: _starting,
+                ),
                 const Spacer(),
                 _Controls(
                   state: state,
+                  starting: _starting,
                   onStart: _start,
                   onStop: _stop,
                   onDiscard: _discard,
@@ -199,7 +217,7 @@ class _Header extends StatelessWidget {
 }
 
 class _Timer extends StatelessWidget {
-  final RecordingState state;
+  final RecordingLayoutState state;
   const _Timer({required this.state});
 
   @override
@@ -216,33 +234,54 @@ class _Timer extends StatelessWidget {
   }
 }
 
-class _Status extends StatelessWidget {
-  final RecordingState state;
-  final int? remainingMinutes;
+class _RecordingWaveformConsumer extends ConsumerWidget {
+  final bool active;
 
-  const _Status({required this.state, required this.remainingMinutes});
+  const _RecordingWaveformConsumer({required this.active});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final amplitude = ref.watch(
+      noteRecorderProvider.select((state) => state.amplitude),
+    );
+    return RecordingWaveform(amplitude: amplitude, active: active);
+  }
+}
+
+class _Status extends StatelessWidget {
+  final RecordingLayoutState state;
+  final int? remainingMinutes;
+  final bool starting;
+
+  const _Status({
+    required this.state,
+    required this.remainingMinutes,
+    required this.starting,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final (String text, Color color) = switch (state.phase) {
-      RecordingPhase.idle => (
-          remainingMinutes == null
-              ? 'Tap to start recording'
-              : '$remainingMinutes minutes left this month',
-          AppColors.textSecondary,
-        ),
-      RecordingPhase.recording => ('Recording', AppColors.error),
-      RecordingPhase.paused => ('Paused', AppColors.warning),
-      RecordingPhase.uploading => (
-          'Uploading… ${(state.uploadProgress * 100).round()}%',
-          AppColors.primary,
-        ),
-      RecordingPhase.done => ('Sent', AppColors.success),
-      RecordingPhase.failed => (
-          state.error ?? 'Something went wrong',
-          AppColors.error,
-        ),
-    };
+    final (String text, Color color) = starting
+        ? ('Preparing microphone…', AppColors.primary)
+        : switch (state.phase) {
+            RecordingPhase.idle => (
+                remainingMinutes == null
+                    ? 'Tap to start recording'
+                    : '$remainingMinutes minutes left this month',
+                AppColors.textSecondary,
+              ),
+            RecordingPhase.recording => ('Recording', AppColors.error),
+            RecordingPhase.paused => ('Paused', AppColors.warning),
+            RecordingPhase.uploading => (
+                'Uploading… ${(state.uploadProgress * 100).round()}%',
+                AppColors.primary,
+              ),
+            RecordingPhase.done => ('Sent', AppColors.success),
+            RecordingPhase.failed => (
+                state.error ?? 'Something went wrong',
+                AppColors.error,
+              ),
+          };
 
     return Column(
       children: [
@@ -268,7 +307,8 @@ class _Status extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  final RecordingState state;
+  final RecordingLayoutState state;
+  final bool starting;
   final VoidCallback onStart;
   final VoidCallback onStop;
   final VoidCallback onDiscard;
@@ -277,6 +317,7 @@ class _Controls extends StatelessWidget {
 
   const _Controls({
     required this.state,
+    required this.starting,
     required this.onStart,
     required this.onStop,
     required this.onDiscard,
@@ -286,6 +327,14 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (starting) {
+      return const SizedBox(
+        width: 96,
+        height: 96,
+        child: CircularProgressIndicator(),
+      );
+    }
+
     if (state.phase == RecordingPhase.uploading) {
       return Text(
         'You can close the app — this keeps going.',
@@ -294,7 +343,9 @@ class _Controls extends StatelessWidget {
       );
     }
 
-    if (!state.isActive) {
+    final isActive = state.phase == RecordingPhase.recording ||
+        state.phase == RecordingPhase.paused;
+    if (!isActive) {
       return Column(
         children: [
           _RecordButton(onTap: onStart),

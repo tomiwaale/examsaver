@@ -9,6 +9,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -121,7 +122,18 @@ class NotificationService {
 
   // ── Request permission (call once after login, not at cold start) ──────────
 
+  /// Set the first time this device shows the system dialog — see
+  /// [resolvePermission] for why Android needs to know.
+  static const _requestedKey = 'push_permission_requested';
+
   static Future<bool> requestPermission() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_requestedKey, true);
+    } catch (e) {
+      debugPrint('[Notifications] could not record the request: $e');
+    }
+
     // iOS / macOS — FCM drives the system dialog
     final settings = await _fcm.requestPermission(
       alert: true,
@@ -148,17 +160,47 @@ class NotificationService {
   static Future<PushPermission> pushPermission() async {
     try {
       final settings = await _fcm.getNotificationSettings();
-      return switch (settings.authorizationStatus) {
-        AuthorizationStatus.authorized ||
-        AuthorizationStatus.provisional =>
-          PushPermission.granted,
-        AuthorizationStatus.denied => PushPermission.denied,
-        AuthorizationStatus.notDetermined => PushPermission.prompt,
-      };
+      var requestedBefore = true;
+      if (Platform.isAndroid &&
+          settings.authorizationStatus == AuthorizationStatus.denied) {
+        final prefs = await SharedPreferences.getInstance();
+        requestedBefore = prefs.getBool(_requestedKey) ?? false;
+      }
+      return resolvePermission(
+        settings.authorizationStatus,
+        isAndroid: Platform.isAndroid,
+        requestedBefore: requestedBefore,
+      );
     } catch (e) {
       debugPrint('[Notifications] Permission check failed: $e');
       return PushPermission.prompt;
     }
+  }
+
+  /// Maps FCM's status onto ours.
+  ///
+  /// Android has no "not asked yet": firebase_messaging reports allowed or
+  /// not, so a fresh Android 13+ install reads as denied before anything has
+  /// been asked. Until this device has shown the dialog once, that denied is
+  /// really [PushPermission.prompt] — otherwise nothing would ever ask, and
+  /// Settings would send the user to system settings for a permission they
+  /// were never offered. (Users refused under the old at-signup prompt get
+  /// one more ask; Android itself stops showing the dialog after a second no.)
+  @visibleForTesting
+  static PushPermission resolvePermission(
+    AuthorizationStatus status, {
+    required bool isAndroid,
+    required bool requestedBefore,
+  }) {
+    return switch (status) {
+      AuthorizationStatus.authorized ||
+      AuthorizationStatus.provisional =>
+        PushPermission.granted,
+      AuthorizationStatus.denied => isAndroid && !requestedBefore
+          ? PushPermission.prompt
+          : PushPermission.denied,
+      AuthorizationStatus.notDetermined => PushPermission.prompt,
+    };
   }
 
   static PushPermissionHelp permissionHelp() => PushPermissionHelp(
@@ -551,10 +593,15 @@ class NotificationService {
     }, onConflict: 'user_id, token');
   }
 
+  /// Re-registers this device's token for the signed-in user — but only when
+  /// permission is already granted. Asking is the pre-prompt's job
+  /// (push_preprompt.dart); on the web, getToken() would otherwise raise the
+  /// browser's permission dialog itself, cold, on every sign-in.
   static Future<void> syncTokenForCurrentUser() async {
     try {
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId == null) return;
+      if (await pushPermission() != PushPermission.granted) return;
       await registerToken();
     } catch (e) {
       debugPrint('[FCM] Token sync failed: $e');

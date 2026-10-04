@@ -46,6 +46,8 @@ class _IoNoteRecorder implements NoteRecorder {
 
   @override
   Future<bool> hasPermission() async {
+    final current = await Permission.microphone.status;
+    if (current.isGranted) return true;
     final status = await Permission.microphone.request();
     return status.isGranted;
   }

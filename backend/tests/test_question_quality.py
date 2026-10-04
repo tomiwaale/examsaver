@@ -247,6 +247,14 @@ class ReviewMCQTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("reference:", captured["prompt"])
         self.assertIn(SOURCE, captured["prompt"])
 
+    def test_the_critic_is_told_near_miss_options_are_wanted(self):
+        """Best-answer questions have partly-true wrong options on purpose. A
+        critic told to reject "more than one defensible answer" deletes exactly
+        those, so the prompt has to tell near-misses apart from true ties."""
+        self.assertIn("do not penalise them", quality._REVIEW_PROMPT)
+        self.assertIn("two options are equally good answers", quality._REVIEW_PROMPT)
+        self.assertNotIn("more than one defensible answer", quality._REVIEW_PROMPT)
+
     async def test_an_empty_batch_makes_no_call(self):
         async def boom(*args, **kwargs):
             raise AssertionError("should not be called")

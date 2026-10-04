@@ -1,4 +1,4 @@
-/// Work the user did with no network, waiting its turn to reach the server.
+/// Work the user has done locally, waiting its turn to reach the server.
 ///
 /// Every offline mutation lands here as a durable row and is replayed in the
 /// order it was created once a connection returns. Three rules shape it:
@@ -21,6 +21,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -39,7 +40,8 @@ enum OutboxResult {
   discard,
 }
 
-typedef OutboxSender = Future<OutboxResult> Function(Map<String, dynamic> payload);
+typedef OutboxSender = Future<OutboxResult> Function(
+    Map<String, dynamic> payload);
 
 /// One queued mutation.
 class OutboxEntry {
@@ -73,9 +75,8 @@ class OutboxEntry {
       id: id,
       kind: kind,
       payload: Map<String, dynamic>.from((j['payload'] as Map?) ?? const {}),
-      createdAt:
-          DateTime.tryParse(j['created_at'] as String? ?? '')?.toUtc() ??
-              DateTime.now().toUtc(),
+      createdAt: DateTime.tryParse(j['created_at'] as String? ?? '')?.toUtc() ??
+          DateTime.now().toUtc(),
       attempts: (j['attempts'] as num?)?.toInt() ?? 0,
     );
   }
@@ -108,7 +109,8 @@ class Outbox {
   /// without polling the box.
   static final ValueNotifier<int> pendingCount = ValueNotifier(0);
 
-  static bool _draining = false;
+  static Completer<void>? _drainCompleter;
+  static bool get isReady => _box != null;
 
   /// Open the queue. [path] is for tests — see [OfflineStore.init].
   static Future<void> init({String? path}) async {
@@ -185,16 +187,35 @@ class Outbox {
   /// Safe to call at any time and from anywhere — concurrent calls collapse
   /// into the one already running, so a connectivity change arriving mid-drain
   /// cannot start a second pass and send an entry twice.
-  static Future<void> drain() async {
+  static Future<void> drain() {
     final box = _box;
-    if (box == null || _draining) return;
-    _draining = true;
+    if (box == null) return Future.value();
+    final active = _drainCompleter;
+    if (active != null) return active.future;
+
+    final completion = Completer<void>();
+    _drainCompleter = completion;
+    unawaited(_drainQueue(box, completion));
+    return completion.future;
+  }
+
+  static Future<void> _drainQueue(
+      Box<String> box, Completer<void> completion) async {
     try {
-      for (final entry in pending) {
+      // Re-read after each send: a fast learner can queue more card ratings
+      // while the first request is in flight. A one-time snapshot left those
+      // later ratings waiting until the next app launch or reconnect.
+      final skipped = <String>{};
+      while (true) {
+        final candidates =
+            pending.where((entry) => !skipped.contains(entry.id)).toList();
+        if (candidates.isEmpty) break;
+        final entry = candidates.first;
         final sender = _senders[entry.kind];
         if (sender == null) {
           // Nothing claims this kind — most likely a queue written by a newer
           // build. Leave it; a later version will know what to do with it.
+          skipped.add(entry.id);
           continue;
         }
 
@@ -225,9 +246,14 @@ class Outbox {
             return;
         }
       }
+    } catch (error, stackTrace) {
+      if (!completion.isCompleted) {
+        completion.completeError(error, stackTrace);
+      }
     } finally {
-      _draining = false;
       _refreshCount();
+      if (identical(_drainCompleter, completion)) _drainCompleter = null;
+      if (!completion.isCompleted) completion.complete();
     }
   }
 
@@ -249,7 +275,7 @@ class Outbox {
   static void resetForTesting() {
     _senders.clear();
     _box = null;
-    _draining = false;
+    _drainCompleter = null;
     pendingCount.value = 0;
   }
 }

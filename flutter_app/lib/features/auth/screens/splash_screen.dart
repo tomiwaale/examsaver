@@ -39,7 +39,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   Future<void> _navigate() async {
-    await Future.delayed(const Duration(milliseconds: 2000));
+    // App services are initialized before runApp, so this was only a branding
+    // delay. Keep a brief beat for the logo, but don't make every launch wait
+    // two extra seconds before showing the app.
+    await Future.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {

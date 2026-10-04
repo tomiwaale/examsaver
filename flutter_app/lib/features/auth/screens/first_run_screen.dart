@@ -8,13 +8,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/router/app_router.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/error_messages.dart';
 import '../../../features/billing/utils/upgrade_guard.dart';
 import '../../../features/materials/providers/material_upload_provider.dart';
+import '../../../features/materials/providers/materials_provider.dart';
+import '../../../features/practice/providers/saved_quizzes_provider.dart';
+import '../../../features/practice/providers/study_set_provider.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 
 class FirstRunScreen extends ConsumerStatefulWidget {
@@ -28,6 +34,11 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
     with TickerProviderStateMixin {
   final _pageController = PageController();
   int _currentPage = 0;
+
+  /// Starter topics for the quiz page, from the subjects picked in onboarding.
+  List<String> _topicIdeas = _defaultTopicIdeas;
+  bool _quizLoading = false;
+  bool _resumingQuiz = false;
 
   late final AnimationController _celebCtrl;
   late final Animation<double> _celebFade;
@@ -46,6 +57,57 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
     _celebScale = Tween<double>(begin: 0.5, end: 1).animate(
       CurvedAnimation(parent: _celebCtrl, curve: Curves.elasticOut),
     );
+    Funnel.track('first_run_viewed');
+    _loadTopicIdeas();
+    _resumeActiveQuiz();
+  }
+
+  /// Onboarding answers live on this device until profile setup copies them
+  /// to the profile — so a user who signed up on another device and signed in
+  /// here still has them on the server.
+  Future<void> _loadTopicIdeas() async {
+    var subjects = await OnboardingService.subjects();
+    if (subjects.isEmpty) {
+      try {
+        final userId = Supabase.instance.client.auth.currentUser?.id;
+        if (userId != null) {
+          final row = await Supabase.instance.client
+              .from('profiles')
+              .select('study_subjects')
+              .eq('id', userId)
+              .maybeSingle();
+          subjects =
+              List<String>.from((row?['study_subjects'] as List?) ?? const []);
+        }
+      } catch (e) {
+        debugPrint('[FirstRun] study_subjects unavailable: $e');
+      }
+    }
+    final ideas = topicIdeasFor(subjects);
+    if (mounted && ideas.isNotEmpty) setState(() => _topicIdeas = ideas);
+  }
+
+  /// A learner who leaves during the five questions returns to those exact
+  /// questions. Re-generating here would add cost and turn a tiny interruption
+  /// into a confusing new start.
+  Future<void> _resumeActiveQuiz() async {
+    final quiz = await OnboardingService.activeFirstQuiz();
+    if (!mounted || quiz == null) return;
+    setState(() => _resumingQuiz = true);
+    Funnel.track('first_run_choice', {'choice': 'resume_quiz'});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.go(
+        '/practice/mcq/${quiz.studySetId}',
+        extra: GenerateParams(
+          materialId: quiz.materialId,
+          studySetId: quiz.studySetId,
+          materialTitle: quiz.materialTitle,
+          ungroundedTopic: quiz.ungroundedTopic,
+          isFirstSession: true,
+        ),
+      );
+    });
   }
 
   @override
@@ -64,9 +126,57 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
     setState(() => _currentPage = i);
   }
 
-  Future<void> _skip() async {
-    await OnboardingService.markFirstRunCompleted();
-    if (mounted) context.go(AppRoutes.home);
+  /// The default first action: a short quiz on a topic, no upload needed.
+  /// Five basic questions is about two minutes — enough to finish, earn the
+  /// first XP and start a streak before the user has decided anything else.
+  Future<void> _startFirstQuiz(String topic) async {
+    if (_quizLoading) return;
+    Funnel.track('first_run_choice', {'choice': 'topic_quiz'});
+    setState(() => _quizLoading = true);
+
+    try {
+      final result = await generateTopicQuiz(
+        topic: topic,
+        count: _firstQuizLength,
+        difficulty: 'basic',
+        // A brand-new account has nothing to ground on; skip the lookup.
+        useMyMaterials: false,
+      );
+      Funnel.track('first_quiz_generated', {'grounded': result.grounded});
+      ref.invalidate(materialsProvider);
+      ref.invalidate(savedQuizzesProvider);
+      if (!mounted) return;
+      context.go(
+        '/practice/mcq/${result.setId}',
+        extra: GenerateParams(
+          materialId: result.materialId,
+          studySetId: result.setId,
+          materialTitle: topic,
+          count: _firstQuizLength,
+          ungroundedTopic: !result.grounded,
+          isFirstSession: true,
+        ),
+      );
+    } on UpgradeRequiredException catch (e) {
+      if (!mounted) return;
+      setState(() => _quizLoading = false);
+      await UpgradeGuard.handleBackendUpgradeError(
+        context,
+        ref,
+        reason: e.reason,
+        message: e.message,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _quizLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyError(e,
+              context: 'mcq', action: 'build a quiz on that topic')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   Future<void> _pickAndUpload() async {
@@ -222,13 +332,20 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
   }
 
   Future<void> _openStudySet(String? materialId) async {
-    await OnboardingService.markFirstRunCompleted();
     ref.read(materialUploadProvider.notifier).reset();
     if (!mounted) return;
     if (materialId != null) {
-      context.go('/materials/$materialId?prompt=process');
-    } else {
-      context.go(AppRoutes.home);
+      // An upload is only the setup. Put its value in front of the learner by
+      // making a short quiz from their own notes immediately.
+      context.go(
+        '/practice/mcq/$materialId',
+        extra: GenerateParams(
+          materialId: materialId,
+          materialTitle: 'Your notes',
+          count: _firstQuizLength,
+          isFirstSession: true,
+        ),
+      );
     }
   }
 
@@ -238,16 +355,13 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
 
     ref.listen(materialUploadProvider, (prev, next) {
       // Auto-advance to processing page when upload starts
-      if (next.isUploading && _currentPage < 2) {
-        _goToPage(2);
+      if (next.isUploading && _currentPage < 3) {
+        _goToPage(3);
       }
-      // Trigger celebration then navigate
+      // Show the ready state; the learner explicitly starts the short quiz
+      // from here, so the transition never gets lost in an automatic redirect.
       if (!(prev?.isSuccess ?? false) && next.isSuccess) {
         _celebCtrl.forward();
-        Future.delayed(const Duration(milliseconds: 2800), () {
-          if (!mounted) return;
-          _openStudySet(next.materialId);
-        });
       }
       // Paywall — go back to upload page
       if (next.upgradeRequired != null &&
@@ -274,21 +388,29 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: Column(
+        child: _resumingQuiz
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
           children: [
             Expanded(
               child: PageView(
                 controller: _pageController,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
-                  _ValuePropPage(
-                    onStart: () => _goToPage(1),
-                    onSkip: _skip,
+                  _FirstActionPage(
+                    onUpload: () => _goToPage(1),
+                    onTopic: () => _goToPage(2),
                   ),
                   _UploadPage(
                     onPickFile: _pickAndUpload,
                     onPasteText: _showPasteSheet,
-                    onSkip: _skip,
+                    onBack: () => _goToPage(0),
+                  ),
+                  _FirstQuizPage(
+                    topicIdeas: _topicIdeas,
+                    loading: _quizLoading,
+                    onStart: _startFirstQuiz,
+                    onBack: () => _goToPage(0),
                   ),
                   _ProcessingPage(
                     uploadState: uploadState,
@@ -304,7 +426,6 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
                 ],
               ),
             ),
-            _PageDots(currentPage: _currentPage),
             const SizedBox(height: 28),
           ],
         ),
@@ -313,245 +434,250 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen>
   }
 }
 
-// ── Page 0: Value Proposition ─────────────────────────────────────────────────
+// ── Page 0: Choose a first action ────────────────────────────────────────────
 
-class _ValuePropPage extends StatelessWidget {
-  final VoidCallback onStart;
-  final VoidCallback onSkip;
+class _FirstActionPage extends StatelessWidget {
+  final VoidCallback onUpload;
+  final VoidCallback onTopic;
 
-  const _ValuePropPage({required this.onStart, required this.onSkip});
+  const _FirstActionPage({required this.onUpload, required this.onTopic});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('YOUR FIRST STUDY SESSION', style: AppTextStyles.overline),
+          const SizedBox(height: 8),
+          const Text('How would you\nlike to start?',
+              style: AppTextStyles.displayMedium),
+          const SizedBox(height: 8),
+          Text(
+            'Choose one way to make your first quiz.',
+            style: AppTextStyles.bodyMedium
+                .copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 28),
+          _BigUploadOption(
+            icon: Icons.upload_file_rounded,
+            title: 'Use my notes',
+            subtitle: 'Upload a document and generate questions from it',
+            iconColor: AppColors.primary,
+            onTap: onUpload,
+          ),
+          const SizedBox(height: 14),
+          _BigUploadOption(
+            icon: Icons.bolt_rounded,
+            title: 'Type a topic',
+            subtitle: 'Get a short AI-generated quiz without an upload',
+            iconColor: AppColors.info,
+            onTap: onTopic,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Topic quiz ───────────────────────────────────────────────────────────────
+
+const _firstQuizLength = 5;
+
+const _defaultTopicIdeas = [
+  'Cell division',
+  "Newton's laws of motion",
+  'Photosynthesis',
+  'Inflation',
+];
+
+/// One concrete, well-trodden starting topic per built-in onboarding subject.
+/// Specific beats broad here: "Glycolysis" makes a sharper five questions
+/// than "Biochemistry".
+const _starterTopics = {
+  'Anatomy': 'Brachial plexus',
+  'Physiology': 'Cardiac cycle',
+  'Biochemistry': 'Glycolysis',
+  'Pharmacology': 'Autonomic nervous system drugs',
+  'Pathology': 'Acute inflammation',
+  'Microbiology': 'Bacterial cell structure',
+  'Immunology': 'Innate vs adaptive immunity',
+  'Histology': 'Epithelial tissue',
+  'Embryology': 'Neural tube formation',
+  'Medicine': 'Heart failure',
+  'Surgery': 'Acute abdomen',
+  'Obstetrics & Gynaecology': 'Antenatal care',
+  'Paediatrics': 'Developmental milestones',
+  'Psychiatry': 'Depression',
+  'Community Medicine': 'Principles of epidemiology',
+  'Nursing': 'Vital signs',
+  'Public Health': 'Levels of disease prevention',
+  'Biology': 'Cell division',
+  'Calculus': 'Derivatives',
+  'Modern History': 'Causes of World War I',
+  'Psychology': 'Classical conditioning',
+  'Linguistics': 'Phonetics',
+  'Organic Chemistry': 'Functional groups',
+  'Art History': 'The Renaissance',
+  'Computer Science': 'Sorting algorithms',
+  'Macroeconomics': 'Inflation',
+  'Physics': "Newton's laws of motion",
+  'Literature': 'Literary devices',
+  'Statistics': 'Probability basics',
+};
+
+/// Up to four quiz topics for [subjects]. A subject the user typed in
+/// themselves has no starter topic, so the subject itself is the topic.
+@visibleForTesting
+List<String> topicIdeasFor(List<String> subjects) {
+  final ideas = <String>[];
+  for (final subject in subjects) {
+    final idea = _starterTopics[subject] ?? subject.trim();
+    if (idea.isNotEmpty && !ideas.contains(idea)) ideas.add(idea);
+    if (ideas.length == 4) break;
+  }
+  return ideas;
+}
+
+class _FirstQuizPage extends StatefulWidget {
+  final List<String> topicIdeas;
+  final bool loading;
+  final ValueChanged<String> onStart;
+  final VoidCallback onBack;
+
+  const _FirstQuizPage({
+    required this.topicIdeas,
+    required this.loading,
+    required this.onStart,
+    required this.onBack,
+  });
+
+  @override
+  State<_FirstQuizPage> createState() => _FirstQuizPageState();
+}
+
+class _FirstQuizPageState extends State<_FirstQuizPage> {
+  final _topicCtrl = TextEditingController();
+
+  /// Index into topicIdeas. Pre-selected so the button works on first sight:
+  /// one tap from landing here to answering a question.
+  int? _picked = 0;
+
+  @override
+  void dispose() {
+    _topicCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Typed text wins over a picked chip.
+  String? get _topic {
+    final typed = _topicCtrl.text.trim();
+    if (typed.length >= 2) return typed;
+    final i = _picked;
+    if (i == null || i >= widget.topicIdeas.length) return null;
+    return widget.topicIdeas[i];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final topic = _topic;
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: onSkip,
-              child: Text(
-                'Skip',
-                style: AppTextStyles.bodyMedium
-                    .copyWith(color: AppColors.textMuted),
-              ),
-            ),
-          ),
+          const Text('YOUR FIRST 2 MINUTES', style: AppTextStyles.overline),
           const SizedBox(height: 8),
-          // Hero card
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF2D3186), Color(0xFF1A1D6E)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(28),
-              ),
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Image.asset(
-                        'assets/images/app-icon-1024.png',
-                        width: 72,
-                        height: 72,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'ExamSaver',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Turn any document into a complete\nstudy set — in under 60 seconds.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      fontSize: 15,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  // Flow illustration
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const _FlowStep(
-                        icon: Icons.description_outlined,
-                        label: 'Your\nNotes',
-                        color: Color(0xFF3B82F6),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Icon(
-                          Icons.arrow_forward_rounded,
-                          color: Colors.white.withValues(alpha: 0.4),
-                          size: 18,
-                        ),
-                      ),
-                      const _FlowStep(
-                        icon: Icons.auto_awesome_rounded,
-                        label: 'AI\nMagic',
-                        color: AppColors.accent,
-                        isHighlighted: true,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Icon(
-                          Icons.arrow_forward_rounded,
-                          color: Colors.white.withValues(alpha: 0.4),
-                          size: 18,
-                        ),
-                      ),
-                      const _FlowStep(
-                        icon: Icons.style_rounded,
-                        label: 'Study\nSet',
-                        color: Color(0xFF22C55E),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          // Feature row
-          const Row(
-            children: [
-              _FeatureChip(icon: Icons.style_rounded, label: 'Flashcards'),
-              SizedBox(width: 8),
-              _FeatureChip(icon: Icons.quiz_rounded, label: 'Quizzes'),
-              SizedBox(width: 8),
-              _FeatureChip(
-                  icon: Icons.trending_up_rounded, label: 'Spaced Review'),
-            ],
-          ),
-          const SizedBox(height: 20),
-          ExamSaverButton(
-            label: 'Upload My First Document',
-            onTap: onStart,
-          ),
-          const SizedBox(height: 12),
-          Center(
-            child: TextButton(
-              onPressed: onSkip,
-              child: Text(
-                "I'll explore on my own",
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: AppColors.textMuted),
-              ),
-            ),
-          ),
+          const Text("Let's start\nyour streak",
+              style: AppTextStyles.displayMedium),
           const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-}
-
-class _FlowStep extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final bool isHighlighted;
-
-  const _FlowStep({
-    required this.icon,
-    required this.label,
-    required this.color,
-    this.isHighlighted = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final size = isHighlighted ? 68.0 : 56.0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Column(
-        children: [
-          Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: isHighlighted
-                  ? color.withValues(alpha: 0.2)
-                  : Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(isHighlighted ? 18 : 14),
-              border: isHighlighted
-                  ? Border.all(color: color.withValues(alpha: 0.5), width: 1.5)
-                  : null,
-            ),
-            child: Icon(icon,
-                color: isHighlighted ? color : color,
-                size: isHighlighted ? 30 : 24),
+          Text(
+            'A quick $_firstQuizLength-question quiz. No notes needed.',
+            style: AppTextStyles.bodyMedium
+                .copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 8),
           Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
-              fontSize: 11,
-              height: 1.3,
+            'Questions are AI-generated for practice and are not verified '
+            'against a specific syllabus. Upload your notes for grounded '
+            'questions.',
+            style: AppTextStyles.caption.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 28),
+          const Text('Pick a topic', style: AppTextStyles.labelMedium),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (var i = 0; i < widget.topicIdeas.length; i++)
+                ChoiceChip(
+                  label: Text(widget.topicIdeas[i]),
+                  selected: _picked == i && _topicCtrl.text.trim().isEmpty,
+                  onSelected: widget.loading
+                      ? null
+                      : (_) => setState(() {
+                            _picked = i;
+                            _topicCtrl.clear();
+                          }),
+                  selectedColor: AppColors.primary,
+                  labelStyle: AppTextStyles.labelLarge.copyWith(
+                    color: _picked == i && _topicCtrl.text.trim().isEmpty
+                        ? Colors.white
+                        : AppColors.textPrimary,
+                  ),
+                  showCheckmark: false,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(32),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _topicCtrl,
+            enabled: !widget.loading,
+            maxLength: 200, // matches _MAX_TOPIC_LEN on the server
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.go,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              final t = _topic;
+              if (t != null) widget.onStart(t);
+            },
+            decoration: InputDecoration(
+              hintText: 'Or type any topic',
+              counterText: '',
+              prefixIcon: const Icon(Icons.bolt_rounded,
+                  color: AppColors.primary, size: 20),
+              filled: true,
+              fillColor: AppColors.surfaceVariant,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 28),
+          ExamSaverButton(
+            label: widget.loading ? 'Writing your questions…' : 'Start my quiz',
+            onTap: widget.loading || topic == null
+                ? null
+                : () => widget.onStart(topic),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: widget.loading ? null : widget.onBack,
+              child: Text(
+                'Back to start options',
+                style: AppTextStyles.bodySmall
+                    .copyWith(color: AppColors.textSecondary),
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _FeatureChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _FeatureChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: AppColors.primary, size: 18),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -562,12 +688,12 @@ class _FeatureChip extends StatelessWidget {
 class _UploadPage extends StatelessWidget {
   final VoidCallback onPickFile;
   final VoidCallback onPasteText;
-  final VoidCallback onSkip;
+  final VoidCallback onBack;
 
   const _UploadPage({
     required this.onPickFile,
     required this.onPasteText,
-    required this.onSkip,
+    required this.onBack,
   });
 
   @override
@@ -605,9 +731,9 @@ class _UploadPage extends StatelessWidget {
           const Spacer(),
           Center(
             child: TextButton(
-              onPressed: onSkip,
+              onPressed: onBack,
               child: Text(
-                'Skip for now',
+                'Back to start options',
                 style: AppTextStyles.bodySmall
                     .copyWith(color: AppColors.textMuted),
               ),
@@ -1017,29 +1143,3 @@ class _CelebrationCard extends StatelessWidget {
 }
 
 // ── Shared: Page Dots ─────────────────────────────────────────────────────────
-
-class _PageDots extends StatelessWidget {
-  final int currentPage;
-
-  const _PageDots({required this.currentPage});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(3, (i) {
-        final active = i == currentPage;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: active ? 24 : 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: active ? AppColors.primary : AppColors.border,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        );
-      }),
-    );
-  }
-}

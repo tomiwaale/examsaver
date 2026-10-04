@@ -14,6 +14,16 @@ import 'notes_provider.dart';
 
 enum RecordingPhase { idle, recording, paused, uploading, done, failed }
 
+typedef RecordingLayoutState = ({
+  RecordingPhase phase,
+  Duration elapsed,
+  double uploadProgress,
+  String? noteId,
+  String? error,
+  Map<String, String>? upgradeRequired,
+  bool warnedNearLimit,
+});
+
 class RecordingState {
   final RecordingPhase phase;
   final Duration elapsed;
@@ -69,6 +79,19 @@ class RecordingState {
 
   bool get isActive =>
       phase == RecordingPhase.recording || phase == RecordingPhase.paused;
+
+  /// Projection for the recording screen's main layout. The waveform reads
+  /// amplitude separately, so 10 Hz meter samples don't rebuild the timer,
+  /// controls, and status copy on every update.
+  RecordingLayoutState get layoutState => (
+        phase: phase,
+        elapsed: elapsed,
+        uploadProgress: uploadProgress,
+        noteId: noteId,
+        error: error,
+        upgradeRequired: upgradeRequired,
+        warnedNearLimit: warnedNearLimit,
+      );
 }
 
 class NoteRecorderNotifier extends StateNotifier<RecordingState> {

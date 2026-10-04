@@ -8,7 +8,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/backend_auth.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../referrals/services/pending_referral.dart';
 
 // ---------------------------------------------------------------------------
@@ -199,8 +201,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await client.auth.resend(type: OtpType.signup, email: email);
   }
 
-  /// Writes the profile row and registers for push. Requires a live session —
-  /// call only once Supabase has issued one.
+  /// Writes the profile row and the onboarding answers. Requires a live
+  /// session — call only once Supabase has issued one.
+  ///
+  /// Push permission is deliberately NOT requested here. A brand-new user has
+  /// seen nothing worth being reminded about yet, and on the web a "Block" at
+  /// this point is permanent. The quiz result screen asks instead, once they
+  /// have finished something (see push_preprompt.dart).
   ///
   /// Every step is best-effort: the account already exists at this point, so a
   /// failure here must not read to the user as a failed signup.
@@ -240,12 +247,22 @@ class AuthNotifier extends StateNotifier<AuthState> {
       debugPrint('[AuthNotifier] profile setup error: $e');
     }
 
+    // Separate statement again: these columns arrived in migration 113, and a
+    // database without them must not cost the user their display name.
     try {
-      await NotificationService.requestPermission();
-      await NotificationService.registerToken();
+      final goal = await OnboardingService.goal();
+      final subjects = await OnboardingService.subjects();
+      if (goal != null || subjects.isNotEmpty) {
+        await client.from('profiles').update({
+          if (goal != null) 'study_goal': goal,
+          if (subjects.isNotEmpty) 'study_subjects': subjects,
+        }).eq('id', userId);
+      }
     } catch (e) {
-      debugPrint('[AuthNotifier] push registration error: $e');
+      debugPrint('[AuthNotifier] onboarding answers not saved: $e');
     }
+
+    Funnel.track('account_ready');
   }
 
   /// Sends a Firebase SMS verification code to [phone].
@@ -366,9 +383,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (client == null) throw Exception('Supabase not configured');
     state = state.copyWith(loading: true);
     try {
+      // No permission prompt here either — see _completeProfileSetup. The
+      // auth listener in _init re-registers the token if permission was
+      // already granted on this device.
       await client.auth.signInWithPassword(email: email, password: password);
-      await NotificationService.requestPermission();
-      await NotificationService.registerToken();
     } finally {
       state = state.copyWith(loading: false);
     }

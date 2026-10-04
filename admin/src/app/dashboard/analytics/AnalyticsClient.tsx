@@ -18,6 +18,7 @@ import {
 import StatCard from "@/components/ui/StatCard";
 import { Users, FileText, Brain, BookOpen } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
+import ActivationFunnel, { type FunnelData } from "./ActivationFunnel";
 
 const COLORS = ["#2D3186", "#00E5CC", "#7C3AED", "#F59E0B", "#EF4444"];
 
@@ -31,11 +32,12 @@ interface Props {
       totalReviews: number;
       totalStudySets: number;
     };
+    funnel: FunnelData | null;
   };
 }
 
 export default function AnalyticsClient({ data }: Props) {
-  const { dailyData, studySetBreakdown, totals } = data;
+  const { dailyData, studySetBreakdown, totals, funnel } = data;
 
   // Only show every 5th label to avoid crowding
   const tickFormatter = (val: string, index: number) =>
@@ -74,6 +76,9 @@ export default function AnalyticsClient({ data }: Props) {
           iconBg="bg-emerald-50"
         />
       </div>
+
+      {/* Where new users stop — onboarding through the first finished quiz */}
+      <ActivationFunnel data={funnel} />
 
       {/* Daily signups & uploads */}
       <div className="card">

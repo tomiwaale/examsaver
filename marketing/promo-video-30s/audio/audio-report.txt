@@ -1,0 +1,51 @@
+mix: integrated -14.00 LUFS, true peak -1.73 dBTP
+effects-only: integrated -14.46 LUFS, true peak -1.90 dBTP
+music stem: -17.67 LUFS; sfx stem: -13.62 LUFS
+
+event balance (sfx RMS − music RMS over each effect's own length, 30–300 ms):
+    0.12s  hit             +3.1 dB
+    1.50s  hit             +8.9 dB
+    1.55s  swoosh-soft     +8.5 dB
+    2.50s  hit             +2.7 dB
+    3.62s  whoosh          +2.9 dB
+    4.50s  pop-small       -1.4 dB
+    4.62s  pop-small       +1.0 dB
+    4.75s  pop-small       +0.8 dB
+    4.88s  pop-small       +4.6 dB
+    5.00s  pop-small       -0.4 dB
+    5.00s  swoosh-soft     -1.4 dB
+    5.72s  tap             -0.8 dB
+    5.86s  whoosh-small    +0.0 dB
+    6.30s  pop             +4.0 dB
+    8.00s  pop             +0.5 dB
+    8.50s  pop             +0.4 dB
+    8.62s  success         +1.0 dB
+    9.68s  whoosh          -1.6 dB
+   11.62s  cut             +3.9 dB
+   12.45s  tap             +5.4 dB
+   12.55s  correct         +4.0 dB
+   13.50s  swell           +1.0 dB
+   14.25s  shine           +3.4 dB
+   15.62s  whoosh-big      +0.6 dB
+   16.78s  tap             +7.7 dB
+   16.84s  flip            +4.9 dB
+   17.72s  tap             +7.2 dB
+   18.00s  tick-clock      -3.9 dB
+   18.38s  notify          +8.3 dB
+   19.66s  whoosh          +4.7 dB
+   20.80s  coins           +1.0 dB
+   21.50s  swoosh-soft     +4.4 dB
+   21.78s  success         +1.6 dB
+   23.66s  whoosh          -2.0 dB
+   25.62s  whoosh-big      +0.2 dB
+   27.10s  swoosh-soft     -1.4 dB
+   27.36s  type            -1.4 dB
+   27.44s  type            +3.0 dB
+   27.52s  type            -0.7 dB
+   27.60s  type            +0.6 dB
+   27.68s  type            +0.0 dB
+   27.76s  type            +0.9 dB
+   27.84s  type            +2.0 dB
+   27.92s  type            +1.0 dB
+   28.00s  type            +0.5 dB
+   28.20s  pop             +8.0 dB

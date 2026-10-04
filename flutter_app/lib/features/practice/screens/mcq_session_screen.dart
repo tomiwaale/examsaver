@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/offline/connectivity.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/error_messages.dart';
@@ -151,6 +152,23 @@ class _McqSessionState extends ConsumerState<_McqSession> {
     _startedAt = DateTime.now();
     _fetchStreakBefore();
     _loadDraft();
+    _persistFirstSession();
+  }
+
+  /// The quiz only becomes resumable once its saved set is loaded. Persisting
+  /// it here prevents a close/reopen from generating a second onboarding quiz.
+  Future<void> _persistFirstSession() async {
+    if (!widget.params.isFirstSession ||
+        _studySetId == null ||
+        widget.params.materialId.isEmpty) {
+      return;
+    }
+    await OnboardingService.saveActiveFirstQuiz(FirstRunQuiz(
+      materialId: widget.params.materialId,
+      studySetId: _studySetId!,
+      materialTitle: widget.params.materialTitle,
+      ungroundedTopic: widget.params.ungroundedTopic,
+    ));
   }
 
   Future<void> _loadDraft() async {
@@ -386,6 +404,7 @@ class _McqSessionState extends ConsumerState<_McqSession> {
             total: _questions.length,
             mcqResults: results,
             ungroundedTopic: widget.params.ungroundedTopic,
+            isFirstSession: widget.params.isFirstSession,
             shareConfig: widget.params.materialId.isEmpty
                 ? null
                 : ResultShareConfig(

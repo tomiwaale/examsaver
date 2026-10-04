@@ -1,15 +1,16 @@
-/// Practice writes that survive losing the network.
+/// Practice writes that survive losing the network and flashcard saves that
+/// should not make the learner wait for a server round trip.
 ///
-/// Both entry points here follow the same shape: try the server, and if the
-/// request never reached it, apply the change on device and queue it. The
-/// screens that call them get a result either way and cannot tell the
-/// difference, which is the point — a quiz taken in a basement should feel
-/// exactly like a quiz taken on wifi.
+/// Regular practice writes try the server and fall back to the device if the
+/// request cannot reach it. Flashcard ratings use a local-first write-behind
+/// path so moving through a deck does not wait on a server round trip.
 ///
-/// Free and Standard plans keep today's behaviour untouched: the server is the
-/// only path, and losing the connection surfaces as the error it always has.
-/// Offline study is what Premium is sold on.
+/// Full offline study remains a Premium feature. An already-open flashcard
+/// session can queue its small review writes on every plan; it does not cache
+/// the learner's library or make unopened decks available offline.
 library;
+
+import 'dart:async' show unawaited;
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -99,6 +100,79 @@ Future<FlashcardReviewResult> submitFlashcardReview({
     rating: rating,
     reviewedAt: reviewedAt,
     mutationId: mutationId,
+  );
+}
+
+/// Save a rating locally first and let the durable outbox sync it in the
+/// background. This keeps every card transition responsive without making
+/// offline library access available to non-Premium plans.
+Future<FlashcardReviewResult> queueFlashcardReview({
+  required String studySetId,
+  required String cardId,
+  required int cardIndex,
+  required String rating,
+  required int prevRepetitions,
+  required double prevEaseFactor,
+  required int prevIntervalDays,
+}) async {
+  if (!Outbox.isReady) {
+    // If local persistence failed to initialize, retain the old safe behavior:
+    // don't advance until the server confirms the review.
+    return submitFlashcardReview(
+      studySetId: studySetId,
+      cardId: cardId,
+      cardIndex: cardIndex,
+      rating: rating,
+    );
+  }
+
+  final reviewedAt = DateTime.now();
+  final next = computeSm2(
+    rating: rating,
+    prevRepetitions: prevRepetitions,
+    prevEaseFactor: prevEaseFactor,
+    prevIntervalDays: prevIntervalDays,
+    now: reviewedAt,
+  );
+  final mutationId = _uuid.v4();
+
+  // Keep the premium cache current. For other plans the active session carries
+  // the returned schedule forward in memory; the outbox is the durable write.
+  await OfflineStore.putCardReview({
+    'study_set_id': studySetId,
+    'card_id': cardId,
+    'card_index': cardIndex,
+    'rating': rating,
+    'reviewed_at': next.reviewedAt.toIso8601String(),
+    'next_review_at': next.nextReviewAt.toIso8601String(),
+    'interval_days': next.intervalDays,
+    'ease_factor': next.easeFactor,
+    'repetitions': next.repetitions,
+  });
+  await Outbox.enqueue(
+    kFlashcardReviewKind,
+    {
+      'study_set_id': studySetId,
+      'card_id': cardId,
+      'card_index': cardIndex,
+      'rating': rating,
+      'reviewed_at': next.reviewedAt.toIso8601String(),
+      'local_date': localDateString(reviewedAt),
+    },
+    id: mutationId,
+  );
+
+  if (ConnectivityService.isOnline.value) {
+    unawaited(Outbox.drain().catchError((_) {}));
+  }
+
+  return FlashcardReviewResult(
+    cardId: cardId,
+    cardIndex: cardIndex,
+    intervalDays: next.intervalDays,
+    easeFactor: next.easeFactor,
+    repetitions: next.repetitions,
+    nextReviewAt: next.nextReviewAt,
   );
 }
 

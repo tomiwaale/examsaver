@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/server";
 import AnalyticsClient from "./AnalyticsClient";
+import type { FunnelData } from "./ActivationFunnel";
 import { format, subDays, eachDayOfInterval } from "date-fns";
 
 async function getAnalyticsData() {
@@ -12,6 +13,7 @@ async function getAnalyticsData() {
     { data: uploads },
     { data: studySets },
     { data: reviews },
+    { data: funnel, error: funnelError },
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -29,7 +31,11 @@ async function getAnalyticsData() {
       .from("card_review_events")
       .select("reviewed_at")
       .gte("reviewed_at", start.toISOString()),
+    supabase.rpc("admin_activation_funnel", { p_days: days }),
   ]);
+
+  // Null until migration 113 is applied — the page still renders without it.
+  if (funnelError) console.error("[analytics] activation funnel:", funnelError.message);
 
   // Build daily buckets
   const dateRange = eachDayOfInterval({ start, end: new Date() });
@@ -81,6 +87,7 @@ async function getAnalyticsData() {
     dailyData,
     studySetBreakdown,
     totals: { totalSignups, totalUploads, totalReviews, totalStudySets },
+    funnel: funnelError ? null : ((funnel as FunnelData | null) ?? null),
   };
 }
 

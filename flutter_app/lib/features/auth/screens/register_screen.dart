@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/utils/error_messages.dart';
 import '../../../core/theme/app_colors.dart';
@@ -27,6 +28,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   // Prefilled when the user arrived from an invite link (/join/:code), so the
   // common path is "confirm, don't type".
   final _referralCtrl = TextEditingController(text: PendingReferral.code ?? '');
+
   /// Holds the complete E.164 number produced by IntlPhoneField (e.g. +2348012345678).
   /// Updated on every keystroke via onChanged.
   String _phoneE164 = '+234';
@@ -75,6 +77,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 username: username.isNotEmpty ? username : null,
                 referralCode: referralCode.isNotEmpty ? referralCode : null,
               );
+      Funnel.track(
+          'signup_submitted', {'needs_verification': needsEmailVerification});
       await OnboardingService.markCompleted();
       if (mounted) {
         // Supabase withheld the session pending confirmation — the code is

@@ -28,6 +28,11 @@ class GenerateParams {
   /// grounded in their notes needs no such nudge.
   final bool ungroundedTopic;
 
+  /// The required first five-question session after signup. This is carried
+  /// through the MCQ session to its result screen, where first-run is only
+  /// marked complete after the learner has answered every question.
+  final bool isFirstSession;
+
   const GenerateParams({
     required this.materialId,
     this.studySetId,
@@ -37,6 +42,7 @@ class GenerateParams {
     this.count,
     this.flashcardMode = FlashcardStudyMode.dueOnly,
     this.ungroundedTopic = false,
+    this.isFirstSession = false,
   });
 
   GenerateParams copyWith({
@@ -49,6 +55,7 @@ class GenerateParams {
     bool clearCount = false,
     FlashcardStudyMode? flashcardMode,
     bool? ungroundedTopic,
+    bool? isFirstSession,
   }) {
     return GenerateParams(
       materialId: materialId ?? this.materialId,
@@ -59,6 +66,7 @@ class GenerateParams {
       count: clearCount ? null : (count ?? this.count),
       flashcardMode: flashcardMode ?? this.flashcardMode,
       ungroundedTopic: ungroundedTopic ?? this.ungroundedTopic,
+      isFirstSession: isFirstSession ?? this.isFirstSession,
     );
   }
 
@@ -72,7 +80,8 @@ class GenerateParams {
       other.usmleMode == usmleMode &&
       other.count == count &&
       other.flashcardMode == flashcardMode &&
-      other.ungroundedTopic == ungroundedTopic;
+      other.ungroundedTopic == ungroundedTopic &&
+      other.isFirstSession == isFirstSession;
 
   @override
   int get hashCode => Object.hash(
@@ -84,6 +93,7 @@ class GenerateParams {
         count,
         flashcardMode,
         ungroundedTopic,
+        isFirstSession,
       );
 }
 
@@ -459,6 +469,21 @@ Future<Map<String, dynamic>?> _latestSet(
 
   final list = rows as List;
   return list.isEmpty ? null : Map<String, dynamic>.from(list.first as Map);
+}
+
+Future<List<Map<String, dynamic>>> _flashcardReviewRows(
+  String userId,
+  String setId,
+) async {
+  final rows = await Supabase.instance.client
+      .from('card_reviews')
+      .select(
+          'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
+      .eq('user_id', userId)
+      .eq('study_set_id', setId);
+  return [
+    for (final row in rows as List) Map<String, dynamic>.from(row as Map),
+  ];
 }
 
 // ── Study set status (which modes have cached content) ───────────────────────
@@ -840,6 +865,13 @@ final flashcardSessionProvider =
       String setId;
       List<dynamic> items;
 
+      // Home missions and saved decks pass a set id. Its review schedule is
+      // independent of loading the deck, so start both database reads
+      // together instead of paying for two sequential network round trips.
+      final reviewRowsFuture = userId != null && params.studySetId != null
+          ? _flashcardReviewRows(userId, params.studySetId!)
+          : null;
+
       final existing = params.studySetId != null
           ? await Supabase.instance.client
               .from('study_sets')
@@ -876,15 +908,8 @@ final flashcardSessionProvider =
       // SM-2 state for every card in this set.
       final reviewsByCardId = <String, Map<String, dynamic>>{};
       if (userId != null) {
-        final reviewRows = await Supabase.instance.client
-            .from('card_reviews')
-            .select(
-                'study_set_id, card_id, card_index, ease_factor, interval_days, repetitions, next_review_at')
-            .eq('user_id', userId)
-            .eq('study_set_id', setId);
-        final rows = [
-          for (final r in reviewRows as List) Map<String, dynamic>.from(r as Map),
-        ];
+        final rows = await (reviewRowsFuture ??
+            _flashcardReviewRows(userId, setId));
         await OfflineStore.putCardReviews(rows);
         for (final review in rows) {
           final cardId = review['card_id'] as String?;

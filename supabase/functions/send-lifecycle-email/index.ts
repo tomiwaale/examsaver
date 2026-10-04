@@ -24,7 +24,11 @@
 import { getCronSecret } from "../_shared/env.ts";
 import { sendEmailBatch, type EmailRecipient } from "../_shared/email.ts";
 import { emptyResponse, jsonResponse } from "../_shared/http.ts";
-import { lifecycleEmail, type LifecycleStep } from "../_shared/lifecycle-email-copy.ts";
+import {
+  type LifecycleContext,
+  lifecycleEmail,
+  type LifecycleStep,
+} from "../_shared/lifecycle-email-copy.ts";
 import { getServiceClient } from "../_shared/supabase.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,6 +90,33 @@ async function loadNamesByUserId(userIds: string[]): Promise<Map<string, string 
   return map;
 }
 
+/**
+ * Activation + first onboarding subject per user, for followup_1's copy.
+ * Best-effort: without it the email still goes, just unpersonalised.
+ */
+async function loadContextByUserId(userIds: string[]): Promise<Map<string, LifecycleContext>> {
+  const map = new Map<string, LifecycleContext>();
+  if (userIds.length === 0) return map;
+
+  const supabase = getServiceClient();
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, xp, study_subjects")
+    .in("id", userIds);
+  if (error) {
+    console.warn(`[lifecycle] context unavailable: ${error.message}`);
+    return map;
+  }
+
+  for (const row of (data || []) as { id: string; xp: number | null; study_subjects: string[] | null }[]) {
+    map.set(row.id, {
+      activated: (row.xp ?? 0) > 0,
+      subject: row.study_subjects?.[0] ?? null,
+    });
+  }
+  return map;
+}
+
 /** Records one send outcome; UNIQUE(user_id, step) keeps it idempotent. */
 async function recordSend(
   userId: string,
@@ -113,7 +144,12 @@ async function recordSend(
 /** Sends one lifecycle step to a set of (userId -> recipient) and records each. */
 async function sendStep(
   step: LifecycleStep,
-  recipients: { userId: string; recipient: EmailRecipient; displayName: string | null }[],
+  recipients: {
+    userId: string;
+    recipient: EmailRecipient;
+    displayName: string | null;
+    context?: LifecycleContext;
+  }[],
   dryRun: boolean,
 ): Promise<{ attempted: number; sent: number; failed: number }> {
   if (recipients.length === 0) return { attempted: 0, sent: 0, failed: 0 };
@@ -124,8 +160,8 @@ async function sendStep(
 
   // Each recipient's copy is personalised (name), so send one-by-one and thread
   // the per-recipient template through sendEmailBatch's single-recipient shape.
-  for (const { userId, recipient, displayName } of recipients) {
-    const copy = lifecycleEmail(step, displayName);
+  for (const { userId, recipient, displayName, context } of recipients) {
+    const copy = lifecycleEmail(step, displayName, context);
     const [result] = await sendEmailBatch([recipient], {
       subject: copy.subject,
       htmlTemplate: copy.html,
@@ -210,9 +246,10 @@ async function handleSweep(dryRun: boolean) {
   const cappedDue2 = due2.slice(0, MAX_PER_STEP);
   const allUsers = [...new Set([...cappedDue1, ...cappedDue2])];
 
-  const [names, contacts] = await Promise.all([
+  const [names, contacts, contexts] = await Promise.all([
     loadNamesByUserId(allUsers),
     loadContactsByUserId(allUsers),
+    loadContextByUserId(allUsers),
   ]);
 
   const buildRecipients = (userIds: string[]) =>
@@ -224,6 +261,7 @@ async function handleSweep(dryRun: boolean) {
           userId,
           recipient: { contactId: contact.id, email: contact.email } as EmailRecipient,
           displayName: names.get(userId) ?? null,
+          context: contexts.get(userId),
         };
       })
       .filter((value): value is NonNullable<typeof value> => value !== null);

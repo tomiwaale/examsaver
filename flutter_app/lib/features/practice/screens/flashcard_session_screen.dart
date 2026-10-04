@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/offline/connectivity.dart';
+import '../../../core/offline/outbox.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -342,11 +344,14 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
     setState(() => _submittingRating = true);
 
     try {
-      final review = await submitFlashcardReview(
+      final review = await queueFlashcardReview(
         studySetId: card.studySetId,
         cardId: card.cardId,
         cardIndex: card.cardIndex,
         rating: rating,
+        prevRepetitions: card.repetitions,
+        prevEaseFactor: card.easeFactor,
+        prevIntervalDays: card.intervalDays,
       );
 
       switch (rating) {
@@ -391,38 +396,9 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
           _flipCtrl.reset();
         });
       } else {
-        // Session complete — check if streak incremented and fire haptic/notification.
-        //
-        // Skipped outright when offline rather than attempted and caught. The
-        // ratings are already durable in the outbox by this point, so this read
-        // buys nothing but a celebration — and an unbounded await here is what
-        // stranded the last card on "Saving review…" with the rating buttons
-        // inert, because _rate() short-circuits while _submittingRating is set.
-        // The timeout guards the online path against the same hang on a
-        // connection that is dying rather than already gone.
-        if (ConnectivityService.isOnline.value) {
-          try {
-            final userId = Supabase.instance.client.auth.currentUser?.id;
-            if (userId != null) {
-              final row = await Supabase.instance.client
-                  .from('profiles')
-                  .select('streak')
-                  .eq('id', userId)
-                  .single()
-                  .timeout(const Duration(seconds: 8));
-              final streakNow = (row['streak'] as int?) ?? 0;
-              await NotificationService.onStreakUpdated(
-                oldStreak: _streakBefore,
-                newStreak: streakNow,
-              );
-              if (mounted) {
-                await checkStreakBadges(streakNow, context: context, ref: ref);
-              }
-            }
-          } catch (_) {}
-        }
-
         if (!mounted) return;
+        final container = ProviderScope.containerOf(context, listen: false);
+        final onReviewsSaved = widget.onReviewsSaved;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => QuizResultScreen.flashcard(
@@ -437,6 +413,10 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
           ),
         );
         _refreshAfterReviews();
+        // Keep the result screen immediate too. Once the durable queue finishes
+        // syncing, refresh the due count and streak celebration in the
+        // background.
+        unawaited(_syncCompletedReviews(container, onReviewsSaved));
       }
     } catch (e) {
       if (!mounted) return;
@@ -454,6 +434,40 @@ class _FlashcardSessionViewState extends ConsumerState<FlashcardSessionView>
       if (mounted && _submittingRating) {
         setState(() => _submittingRating = false);
       }
+    }
+  }
+
+  Future<void> _syncCompletedReviews(
+    ProviderContainer container,
+    VoidCallback onReviewsSaved,
+  ) async {
+    if (!ConnectivityService.isOnline.value) return;
+    try {
+      await Outbox.drain();
+      if (Outbox.countOf(kFlashcardReviewKind) > 0) return;
+
+      onReviewsSaved();
+      container.invalidate(dueReviewSessionProvider);
+      container.invalidate(homeStatsProvider);
+
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) return;
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('streak')
+          .eq('id', userId)
+          .single()
+          .timeout(const Duration(seconds: 8));
+      final streakNow = (row['streak'] as int?) ?? 0;
+      await NotificationService.onStreakUpdated(
+        oldStreak: _streakBefore,
+        newStreak: streakNow,
+      );
+      if (mounted) {
+        await checkStreakBadges(streakNow, context: context, ref: ref);
+      }
+    } catch (_) {
+      // Ratings are already safely queued; a missed celebration is harmless.
     }
   }
 

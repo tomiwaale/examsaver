@@ -4,9 +4,9 @@
  * Sends a daily motivational morning notification to every user who has
  * push_enabled and daily_reminder turned on.
  *
- * Schedule: call this function every morning at 08:00 UTC (09:00 WAT).
+ * Schedule: call this function every morning at 06:00 UTC (07:00 WAT).
  * In the Supabase dashboard → Edge Functions → Schedules, set:
- *   cron: "0 8 * * *"
+ *   cron: "0 6 * * *"  (registered by migration 115)
  *
  * The function also accepts an optional JSON body:
  *   { "dry_run": true }  — counts recipients without sending

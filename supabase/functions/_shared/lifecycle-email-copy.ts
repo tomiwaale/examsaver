@@ -71,7 +71,32 @@ function ctaButton(label: string, href: string): string {
   </table>`;
 }
 
-export function lifecycleEmail(step: LifecycleStep, displayName: string | null): LifecycleEmail {
+/** Names their own subject when we know it — a concrete first move. */
+function firstQuizPrompt(subject: string | null | undefined): string {
+  const topic = (subject ?? "").trim();
+  return topic
+    ? `Type <strong>${escapeHtml(topic)}</strong> — or any topic you're studying — and`
+    : "Type any topic you're studying and";
+}
+
+/**
+ * What we know about the recipient beyond their name. Only followup_1 uses it:
+ * three days in, "have you made your first quiz yet?" is the wrong question
+ * for someone who already has, and the right one needs to be answerable in
+ * two minutes by someone who hasn't.
+ */
+export type LifecycleContext = {
+  /** Has earned any XP — i.e. finished at least one study session. */
+  activated?: boolean;
+  /** First subject they picked in onboarding (profiles.study_subjects). */
+  subject?: string | null;
+};
+
+export function lifecycleEmail(
+  step: LifecycleStep,
+  displayName: string | null,
+  context: LifecycleContext = {},
+): LifecycleEmail {
   const name = escapeHtml(firstName(displayName));
 
   switch (step) {
@@ -83,23 +108,35 @@ export function lifecycleEmail(step: LifecycleStep, displayName: string | null):
            <p style="margin:0 0 12px;">Thanks for joining ExamSaver. You're all set to turn your notes and past questions into quizzes that actually help you remember.</p>
            <p style="margin:0 0 4px;">Here's the fastest way to start:</p>
            <ul style="margin:0 0 8px;padding-left:20px;">
-             <li style="margin-bottom:6px;">Upload a document or paste your notes</li>
-             <li style="margin-bottom:6px;">Let ExamSaver generate a quiz for you</li>
+             <li style="margin-bottom:6px;">Type any topic and take a 2-minute quiz — no notes needed</li>
+             <li style="margin-bottom:6px;">Upload your lecture notes when you have them, and quiz on those</li>
              <li style="margin-bottom:6px;">Review with spaced repetition so it sticks</li>
            </ul>
-           ${ctaButton("Create your first quiz", APP_URL)}
+           ${ctaButton("Take a 2-minute quiz", APP_URL)}
            <p style="margin:0;">Good luck with your studying — we're rooting for you.</p>`,
         ),
       };
 
     case "followup_1":
+      if (context.activated) {
+        return {
+          subject: "Nice start — here's the next step 📚",
+          html: layout(
+            `<p style="margin:0 0 16px;font-size:20px;font-weight:700;">Good going, ${name}!</p>
+             <p style="margin:0 0 12px;">You've already finished your first session. The next step is the one that makes the biggest difference: upload your own lecture notes, so every quiz comes straight from what you'll be examined on.</p>
+             <p style="margin:0 0 12px;">A few minutes a day beats a long cram. Come back tomorrow and your streak keeps growing.</p>
+             ${ctaButton("Upload your notes", APP_URL)}
+             <p style="margin:0;">Stuck on anything? Just reply to this email.</p>`,
+          ),
+        };
+      }
       return {
-        subject: "Your first quiz is waiting 📚",
+        subject: "Your first quiz takes 2 minutes 📚",
         html: layout(
           `<p style="margin:0 0 16px;font-size:20px;font-weight:700;">Hey ${name}, ready to dive in?</p>
-           <p style="margin:0 0 12px;">A few days in — have you created your first quiz yet? It takes under a minute: upload any material and ExamSaver does the rest.</p>
-           <p style="margin:0 0 12px;">Students who quiz themselves regularly remember far more than those who just re-read. Even 10 minutes a day adds up fast.</p>
-           ${ctaButton("Start a quiz now", APP_URL)}
+           <p style="margin:0 0 12px;">You don't need notes to get started. ${firstQuizPrompt(context.subject)} ExamSaver builds you a 5-question quiz on the spot.</p>
+           <p style="margin:0 0 12px;">Students who quiz themselves regularly remember far more than those who just re-read. Two minutes today starts your streak.</p>
+           ${ctaButton("Take a 2-minute quiz", APP_URL)}
            <p style="margin:0;">Stuck on anything? Just reply to this email.</p>`,
         ),
       };

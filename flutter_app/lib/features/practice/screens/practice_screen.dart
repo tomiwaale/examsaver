@@ -58,7 +58,12 @@ class PracticeScreen extends ConsumerWidget {
             // something up, and the row above is deliberately only look-ups.
             // Renders nothing when the library is empty, which it is until a
             // doctor has signed a case off.
-            const SliverToBoxAdapter(child: _ClinicalCasesCard()),
+            //
+            // Hidden for now, in every build. Not mounting the card at all also
+            // skips the catalogue fetch it would make. Turn it back on for a
+            // dev run with --dart-define=CLINICAL_CASES=true.
+            if (_clinicalCasesEnabled)
+              const SliverToBoxAdapter(child: _ClinicalCasesCard()),
 
             // Quizzes worth returning to — a paused attempt above all. Renders
             // nothing until the user has actually started one.
@@ -242,6 +247,10 @@ class _DoorwayTile extends StatelessWidget {
     );
   }
 }
+
+/// Whether the Practice screen shows the "Clerk a patient" doorway. Off unless
+/// the build passes --dart-define=CLINICAL_CASES=true.
+const _clinicalCasesEnabled = bool.fromEnvironment('CLINICAL_CASES');
 
 /// How many cards are waiting, across every material — and the way in.
 /// Entry point for clinical case scenarios.

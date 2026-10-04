@@ -148,6 +148,20 @@ class AIGeneratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Option Symmetry", prompt)
         self.assertIn("Diagnostic Explanations", prompt)
         self.assertIn("Prohibited Choices", prompt)
+        self.assertIn("Single Best Answer", prompt)
+        self.assertIn("Decided by the Stem", prompt)
+        self.assertIn("Fair Difficulty", prompt)
+
+    def test_best_answer_share_rises_with_difficulty(self):
+        def rules(difficulty):
+            return generator._generation_rules(difficulty, kind="mcq")
+
+        self.assertIn("no more than one in five", rules("easy"))
+        self.assertIn("about a third", rules("basic"))
+        self.assertIn("about half", rules("medium"))
+        self.assertIn("about three in four", rules("hard"))
+        # Near-miss rules are an MCQ concern only.
+        self.assertNotIn("Single Best Answer", generator._generation_rules("hard", kind="flashcard"))
 
     async def test_large_document_partitions_into_multiple_slices_even_for_low_count(self):
         batch_slices: list[str] = []
@@ -492,4 +506,124 @@ class ExplanationLetterTests(unittest.TestCase):
         self.assertEqual(
             q["explanation"],
             "ATP synthase uses the proton gradient to phosphorylate ADP.",
+        )
+
+
+# The exact 429 body Gemini returned in production on the free tier, trimmed to
+# the parts the retry logic reads.
+_FREE_TIER_429 = (
+    "429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your "
+    "current quota, please check your plan and billing details.\\n* Quota exceeded for "
+    "metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, "
+    "limit: 10, model: gemini-2.5-flash-lite\\nPlease retry in 14.502009193s.', "
+    "'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': "
+    "'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '14s'}]}}"
+)
+
+
+class RateLimitClassificationTests(unittest.TestCase):
+    def test_free_tier_quota_error_reads_as_a_rate_limit(self):
+        self.assertTrue(generator._is_rate_limit(Exception(_FREE_TIER_429)))
+
+    def test_capacity_error_is_not_a_rate_limit(self):
+        overloaded = Exception("503 UNAVAILABLE. This model is currently experiencing high demand.")
+        self.assertFalse(generator._is_rate_limit(overloaded))
+        self.assertTrue(generator._is_transient(overloaded), "still worth retrying")
+
+    def test_status_code_attribute_wins_over_message_text(self):
+        class APIError(Exception):
+            code = 503
+        # Mentions 429 in passing, but the code says capacity.
+        self.assertFalse(generator._is_rate_limit(APIError("see error 429 docs")))
+
+    def test_retry_delay_is_read_from_the_response(self):
+        self.assertEqual(generator._retry_delay_seconds(Exception(_FREE_TIER_429)), 14.0)
+
+    def test_retry_delay_falls_back_to_the_prose_form(self):
+        exc = Exception("Quota exceeded. Please retry in 7.25s.")
+        self.assertEqual(generator._retry_delay_seconds(exc), 7.25)
+
+    def test_absent_retry_delay_is_none(self):
+        self.assertIsNone(generator._retry_delay_seconds(Exception("429 RESOURCE_EXHAUSTED")))
+
+
+class RateLimitRetryTests(unittest.IsolatedAsyncioTestCase):
+    """A per-model quota must move the call down the chain, not repeat the model."""
+
+    async def _run(self, fail_with, chain):
+        tried = []
+
+        class FakeResponse:
+            text = '{"questions": []}'
+            usage_metadata = None
+
+        async def fake_generate_content(*, model, contents, config):
+            tried.append(model)
+            if len(tried) <= fail_with:
+                raise Exception(_FREE_TIER_429)
+            return FakeResponse()
+
+        with patch.object(generator._client.aio.models, "generate_content", fake_generate_content), \
+                patch.object(generator, "_spawn_log", lambda coro: coro.close()), \
+                patch.object(generator.asyncio, "sleep", _no_sleep):
+            await generator._chat("prompt", "generate_mcqs", model_chain=chain)
+        return tried
+
+    async def test_quota_error_advances_to_the_next_model(self):
+        tried = await self._run(fail_with=1, chain=["flash-lite", "flash", "pro"])
+        self.assertEqual(
+            tried, ["flash-lite", "flash"],
+            "a rate-limited model must not be retried — its quota has not reset",
+        )
+
+    async def test_each_quota_error_walks_one_step_down_the_chain(self):
+        tried = await self._run(fail_with=2, chain=["flash-lite", "flash", "pro"])
+        self.assertEqual(tried, ["flash-lite", "flash", "pro"])
+
+    async def test_capacity_error_still_repeats_the_same_model_once(self):
+        """The old behaviour, preserved: a 503 spike often clears in seconds."""
+        tried = []
+
+        class FakeResponse:
+            text = '{"questions": []}'
+            usage_metadata = None
+
+        async def fake_generate_content(*, model, contents, config):
+            tried.append(model)
+            if len(tried) == 1:
+                raise Exception("503 UNAVAILABLE. high demand")
+            return FakeResponse()
+
+        with patch.object(generator._client.aio.models, "generate_content", fake_generate_content), \
+                patch.object(generator, "_spawn_log", lambda coro: coro.close()), \
+                patch.object(generator.asyncio, "sleep", _no_sleep):
+            await generator._chat("prompt", "generate_mcqs", model_chain=["flash-lite", "flash"])
+
+        self.assertEqual(tried, ["flash-lite", "flash-lite"])
+
+    async def test_exhausted_chain_waits_the_delay_google_asked_for(self):
+        waits = []
+
+        async def record_sleep(seconds):
+            waits.append(seconds)
+
+        async def always_rate_limited(*, model, contents, config):
+            raise Exception(_FREE_TIER_429)
+
+        with patch.object(generator._client.aio.models, "generate_content", always_rate_limited), \
+                patch.object(generator, "_spawn_log", lambda coro: coro.close()), \
+                patch.object(generator.asyncio, "sleep", record_sleep):
+            with self.assertRaises(generator.GenerationUnavailableError):
+                await generator._chat("prompt", "generate_mcqs", model_chain=["only-model"])
+
+        # Once the one model is spent, the waits come from Google's retryDelay
+        # (14s + jitter) rather than our own 1/2/4s ramp.
+        self.assertTrue(waits, "should have waited at least once")
+        self.assertTrue(
+            all(w >= 14.0 for w in waits),
+            f"expected Google's 14s delay to be honoured, got {waits}",
+        )
+        self.assertTrue(
+            all(w <= generator._MAX_RATE_LIMIT_BACKOFF * 1.5 for w in waits),
+            f"wait should stay capped, got {waits}",
         )

@@ -274,7 +274,7 @@ def _default_plan_row(plan_id: str) -> dict:
             "can_export": True,
             "can_send_shared_sets": True,
             "streak_freezes_per_month": 5,
-            "streak_restores_per_month": 2,
+            "streak_restores_per_month": 5,
             "has_analytics": True,
             "has_offline_mode": True,
             "has_exam_simulation": True,

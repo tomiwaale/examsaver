@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -23,6 +24,14 @@ class OnboardingSubjectScreen extends StatefulWidget {
 class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
   final Set<String> _selected = {};
   final _searchCtrl = TextEditingController();
+
+  /// Subjects the user typed in themselves. The built-in list can never cover
+  /// every course, and a student whose course is missing must not be stuck.
+  final List<_Subject> _custom = [];
+
+  // profiles.study_subjects check (migration 113).
+  static const _maxSubjects = 20;
+  static const _maxSubjectLength = 60;
 
   final _allSubjects = [
     // Medical & health sciences
@@ -58,13 +67,68 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
     _Subject('Statistics', Icons.bar_chart_rounded),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _restoreSelection();
+  }
+
+  /// Coming Back → Continue shouldn't wipe what they already picked.
+  Future<void> _restoreSelection() async {
+    final saved = await OnboardingService.subjects();
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      for (final name in saved) {
+        if (!_allSubjects.any((s) => s.name == name)) {
+          _custom.add(_Subject(name, Icons.label_rounded));
+        }
+        _selected.add(name);
+      }
+    });
+  }
+
   List<_Subject> get _filtered {
+    final all = [..._custom, ..._allSubjects];
     final q = _searchCtrl.text.toLowerCase();
-    if (q.isEmpty) return _allSubjects;
-    return _allSubjects.where((s) => s.name.toLowerCase().contains(q)).toList();
+    if (q.isEmpty) return all;
+    return all.where((s) => s.name.toLowerCase().contains(q)).toList();
+  }
+
+  /// The search text, offered as a new subject when nothing matches it exactly.
+  String? get _addable {
+    final text = _searchCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text.length < 2 || text.length > _maxSubjectLength) return null;
+    final lower = text.toLowerCase();
+    final exists =
+        [..._custom, ..._allSubjects].any((s) => s.name.toLowerCase() == lower);
+    return exists ? null : text;
+  }
+
+  void _addCustom(String name) {
+    setState(() {
+      _custom.insert(0, _Subject(name, Icons.label_rounded));
+      if (_selected.length < _maxSubjects) _selected.add(name);
+      _searchCtrl.clear();
+    });
+  }
+
+  void _toggle(String name) {
+    setState(() {
+      if (_selected.contains(name)) {
+        _selected.remove(name);
+      } else if (_selected.length < _maxSubjects) {
+        _selected.add(name);
+      }
+    });
   }
 
   Future<void> _goToRegister() async {
+    final subjects = _selected.toList();
+    Funnel.track('subjects_selected', {
+      'count': subjects.length,
+      'custom': _custom.where((s) => _selected.contains(s.name)).length,
+    });
+    await OnboardingService.saveSubjects(subjects);
     await OnboardingService.markCompleted();
     if (!mounted) return;
     context.go(AppRoutes.register);
@@ -121,7 +185,7 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                   style: AppTextStyles.displayMedium),
               const SizedBox(height: 8),
               Text(
-                'Select your subjects to help our AI craft a personalised curriculum.',
+                "Pick what you're studying and we'll suggest your first quiz.",
                 style: AppTextStyles.bodyMedium
                     .copyWith(color: AppColors.textSecondary),
               ),
@@ -130,9 +194,12 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
               TextField(
                 controller: _searchCtrl,
                 onChanged: (_) => setState(() {}),
+                onSubmitted: (_) {
+                  final addable = _addable;
+                  if (addable != null) _addCustom(addable);
+                },
                 decoration: InputDecoration(
-                  hintText:
-                      'Search subjects (e.g. Quantum Physics, Literature)',
+                  hintText: 'Search or type your course (e.g. Nutrition)',
                   prefixIcon: const Icon(Icons.search_rounded,
                       color: AppColors.textMuted),
                   filled: true,
@@ -149,57 +216,62 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
                   child: Wrap(
                     spacing: 10,
                     runSpacing: 10,
-                    children: _filtered.map((s) {
-                      final sel = _selected.contains(s.name);
-                      return GestureDetector(
-                        onTap: () => setState(() {
-                          sel
-                              ? _selected.remove(s.name)
-                              : _selected.add(s.name);
-                        }),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: sel ? AppColors.primary : AppColors.surface,
-                            borderRadius: BorderRadius.circular(32),
-                            border: Border.all(
-                              color: sel ? AppColors.primary : AppColors.border,
+                    children: [
+                      if (_addable != null)
+                        _AddSubjectChip(
+                          name: _addable!,
+                          onTap: () => _addCustom(_addable!),
+                        ),
+                      ..._filtered.map((s) {
+                        final sel = _selected.contains(s.name);
+                        return GestureDetector(
+                          onTap: () => _toggle(s.name),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 10),
+                            decoration: BoxDecoration(
+                              color:
+                                  sel ? AppColors.primary : AppColors.surface,
+                              borderRadius: BorderRadius.circular(32),
+                              border: Border.all(
+                                color:
+                                    sel ? AppColors.primary : AppColors.border,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (sel)
+                                  const Icon(Icons.check_rounded,
+                                      size: 14, color: Colors.white),
+                                if (sel) const SizedBox(width: 4),
+                                Icon(s.icon,
+                                    size: 14,
+                                    color: sel
+                                        ? Colors.white
+                                        : AppColors.textSecondary),
+                                const SizedBox(width: 6),
+                                Text(
+                                  s.name,
+                                  style: AppTextStyles.labelLarge.copyWith(
+                                    color: sel
+                                        ? Colors.white
+                                        : AppColors.textPrimary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (sel)
-                                const Icon(Icons.check_rounded,
-                                    size: 14, color: Colors.white),
-                              if (sel) const SizedBox(width: 4),
-                              Icon(s.icon,
-                                  size: 14,
-                                  color: sel
-                                      ? Colors.white
-                                      : AppColors.textSecondary),
-                              const SizedBox(width: 6),
-                              Text(
-                                s.name,
-                                style: AppTextStyles.labelLarge.copyWith(
-                                  color: sel
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }),
+                    ],
                   ),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                "Don't see your subject? Use the search bar to find specialised topics.",
+                "Don't see your course? Type it above and tap Add.",
                 style: AppTextStyles.caption.copyWith(
                   color: AppColors.textMuted,
                   fontStyle: FontStyle.italic,
@@ -229,6 +301,44 @@ class _OnboardingSubjectScreenState extends State<OnboardingSubjectScreen> {
               const SizedBox(height: 16),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Offered at the head of the list when the search text matches no subject.
+class _AddSubjectChip extends StatelessWidget {
+  final String name;
+  final VoidCallback onTap;
+
+  const _AddSubjectChip({required this.name, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.accent.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: AppColors.accent),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.add_rounded, size: 16, color: AppColors.primary),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Add "$name"',
+                overflow: TextOverflow.ellipsis,
+                style:
+                    AppTextStyles.labelLarge.copyWith(color: AppColors.primary),
+              ),
+            ),
+          ],
         ),
       ),
     );

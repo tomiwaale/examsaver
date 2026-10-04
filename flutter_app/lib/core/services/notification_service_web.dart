@@ -231,10 +231,15 @@ class NotificationService {
     }, onConflict: 'user_id, token');
   }
 
+  /// Re-registers this device's token for the signed-in user — but only when
+  /// permission is already granted. Asking is the pre-prompt's job
+  /// (push_preprompt.dart); on the web, getToken() would otherwise raise the
+  /// browser's permission dialog itself, cold, on every sign-in.
   static Future<void> syncTokenForCurrentUser() async {
     try {
       final userId = Supabase.instance.client.auth.currentUser?.id;
       if (userId == null) return;
+      if (await pushPermission() != PushPermission.granted) return;
       await registerToken();
     } catch (e) {
       debugPrint('[FCM] Web token sync failed: $e');

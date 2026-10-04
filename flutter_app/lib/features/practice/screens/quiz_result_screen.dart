@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/services/onboarding_service.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 import '../../billing/utils/upgrade_guard.dart';
+import '../../notifications/widgets/push_preprompt.dart';
 import '../../social/widgets/share_bottom_sheet.dart';
 import '../providers/study_set_provider.dart';
 import '../widgets/explain_sheet.dart';
@@ -86,6 +90,11 @@ class QuizResultScreen extends ConsumerStatefulWidget {
   /// ends by pointing back at uploading.
   final bool ungroundedTopic;
 
+  /// True only for the required five-question session after sign-up. This is
+  /// deliberately completed on this screen, never when questions are merely
+  /// generated, so activation represents a learner seeing real value.
+  final bool isFirstSession;
+
   const QuizResultScreen.mcq({
     super.key,
     required this.score,
@@ -93,6 +102,7 @@ class QuizResultScreen extends ConsumerStatefulWidget {
     this.mcqResults,
     this.shareConfig,
     this.ungroundedTopic = false,
+    this.isFirstSession = false,
   })  : _type = _QuizType.mcq,
         flashcardRatings = null;
 
@@ -101,6 +111,7 @@ class QuizResultScreen extends ConsumerStatefulWidget {
     required this.score,
     required this.total,
     this.shareConfig,
+    this.isFirstSession = false,
   })  : _type = _QuizType.fillBlank,
         ungroundedTopic = false,
         mcqResults = null,
@@ -110,6 +121,7 @@ class QuizResultScreen extends ConsumerStatefulWidget {
     super.key,
     required FlashcardRatings ratings,
     this.shareConfig,
+    this.isFirstSession = false,
   })  : _type = _QuizType.flashcard,
         ungroundedTopic = false,
         score = 0,
@@ -275,6 +287,10 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
 
     _enterCtrl.forward();
 
+    if (widget.isFirstSession) {
+      _completeFirstSession();
+    }
+
     if (_particles.isNotEmpty) {
       Future.delayed(const Duration(milliseconds: 300), () {
         if (mounted) _confettiCtrl.forward();
@@ -292,7 +308,21 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
         pct: widget._pct,
         materialTitle: widget.shareConfig?.materialTitle,
       );
+      Funnel.trackOnce('quiz_completed', {'type': widget._type.name});
     });
+
+    // Finishing something is the moment a daily reminder makes sense — let
+    // the score land first, then offer it (no-op unless still undecided).
+    Future.delayed(const Duration(milliseconds: 1800), () {
+      if (mounted) maybeShowPushPreprompt(context);
+    });
+  }
+
+  void _completeFirstSession() {
+    () async {
+      await OnboardingService.markFirstRunCompleted();
+      Funnel.trackOnce('quiz_completed', {'type': 'first_session'});
+    }();
   }
 
   @override
@@ -804,12 +834,21 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
             ),
             const SizedBox(height: 10),
           ],
+          if (widget.isFirstSession) ...[
+            _FirstSessionCompleteCard(
+              score: widget.score,
+              total: widget.total,
+            ),
+            const SizedBox(height: 14),
+          ],
           ExamSaverButton(
-            label: 'Done',
+            label: widget.isFirstSession ? 'Go to Home' : 'Done',
             variant: config != null || _canRetake
                 ? ExamSaverButtonVariant.outline
                 : ExamSaverButtonVariant.primary,
-            onTap: () => Navigator.of(context).pop(),
+            onTap: () => widget.isFirstSession
+                ? context.go(AppRoutes.home)
+                : Navigator.of(context).pop(),
           ),
         ],
       ),
@@ -883,6 +922,45 @@ class _QuizResultScreenState extends ConsumerState<QuizResultScreen>
 }
 
 // ── Challenge nudge ───────────────────────────────────────────────────────────
+
+class _FirstSessionCompleteCard extends StatelessWidget {
+  final int score;
+  final int total;
+
+  const _FirstSessionCompleteCard({
+    required this.score,
+    required this.total,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.celebration_rounded,
+              color: AppColors.primary, size: 32),
+          const SizedBox(height: 12),
+          const Text('Your first session is complete!',
+              style: AppTextStyles.labelMedium, textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Text(
+            'You scored $score out of $total. Keep practising to build your confidence.',
+            style: AppTextStyles.bodySmall
+                .copyWith(color: AppColors.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _ChallengeNudgeBanner extends StatelessWidget {
   final double pct;

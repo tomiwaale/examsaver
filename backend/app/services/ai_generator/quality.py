@@ -244,17 +244,18 @@ MIN_KEEP_SCORE = 3
 _REVIEW_PROMPT = """You are a strict exam board reviewer auditing draft multiple-choice questions before they reach students revising for a real exam.
 
 Score each question from 1 to 5 on whether it deserves to be kept:
-5 — excellent: tests an essential concept, every distractor is genuinely tempting.
+5 — excellent: tests an essential concept, every distractor is genuinely tempting, and a student must read the stem closely to separate the best answer from the near-misses.
 4 — good: solid question, distractors mostly plausible.
 3 — acceptable: worth keeping but unremarkable.
-2 — weak: tests trivia, or the wrong answers are easy to eliminate on sight.
-1 — reject: ungrounded in the source, ambiguous, has more than one defensible answer, or the correct answer is obvious without knowing the material.
+2 — weak: tests trivia, the wrong answers are easy to eliminate on sight, or it is hard only because of trick wording.
+1 — reject: ungrounded in the source, two options are equally good answers to what the stem asks, or the correct answer is obvious without knowing the material.
 
 Judge each question on:
 - Grounded: the answer is supported by the source excerpt below, not invented.
 - Plausible distractors: each wrong option is a realistic mistake a student could make — a related mechanism, a common misconception, or a closely related term. Score low if any distractor is absurd, off-topic, or filler.
 - Worth asking: tests an essential concept, mechanism or definition — not slide numbers, dates, author names, or course logistics.
-- Unambiguous: exactly one option is defensibly correct.
+- One best answer: many questions are deliberately single-best-answer, with wrong options that are true or partly true but not the best answer to exactly what the stem asks. Those near-misses are what makes the question good — do not penalise them. Reject only if two options are equally good answers, or if the stem leaves out the detail needed to choose between them.
+- Fair: the difficulty comes from the content, not the wording. Score low for double negatives, NOT/EXCEPT stems, or options that differ only by a trivial word.
 
 Source excerpt:
 {source}

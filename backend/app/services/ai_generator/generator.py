@@ -566,6 +566,7 @@ async def transcribe_media_file(
 _MAX_RETRIES = 4
 _BASE_BACKOFF = 1.0   # seconds
 _MAX_BACKOFF = 8.0    # cap per-attempt wait so a request never stalls for a minute
+_MAX_RATE_LIMIT_BACKOFF = 20.0  # only once the whole model chain is rate-limited
 
 _TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
@@ -714,13 +715,18 @@ async def _chat(
     chain = model_chain or settings.generation_model_chain
 
     last_exc: Exception | None = None
+    model_index = 0
+    repeated_current = False      # already had a second go at this model?
+    wait_override: Optional[float] = None
+
     for attempt in range(_MAX_RETRIES + 1):
-        # Retry once on the primary model (spikes are often seconds long), then
-        # walk down the fallback chain — another model has separate capacity.
-        model = chain[min(max(attempt - 1, 0), len(chain) - 1)]
+        model = chain[min(model_index, len(chain) - 1)]
 
         if attempt:
-            wait = min(_BASE_BACKOFF * (2 ** (attempt - 1)), _MAX_BACKOFF)
+            if wait_override is not None:
+                wait = min(wait_override, _MAX_RATE_LIMIT_BACKOFF)
+            else:
+                wait = min(_BASE_BACKOFF * (2 ** (attempt - 1)), _MAX_BACKOFF)
             wait += random.uniform(0, wait / 2)  # jitter so parallel batches don't sync up
             logger.warning(
                 "Gemini call failed (%s) – retrying on %s in %.1fs (attempt %d/%d)",
@@ -771,6 +777,23 @@ async def _chat(
             if not _is_transient(exc):
                 raise
             last_exc = exc
+            wait_override = None
+
+            if _is_rate_limit(exc):
+                # Per-model quota. Another second on this model changes nothing,
+                # so spend the attempt on the next model instead of burning it.
+                model_index += 1
+                repeated_current = False
+                if model_index >= len(chain):
+                    # Chain exhausted — waiting is all that is left, so wait as
+                    # long as Google actually asked rather than our own guess.
+                    wait_override = _retry_delay_seconds(exc)
+            elif not repeated_current:
+                # Capacity spike or a blip: give the same model one more go.
+                repeated_current = True
+            else:
+                model_index += 1
+                repeated_current = False
 
     raise GenerationUnavailableError() from last_exc
 
@@ -808,6 +831,35 @@ def _count_items(payload: str, json_output: bool) -> int:
             if isinstance(value, list):
                 return len(value)
     return 0
+
+
+def _is_rate_limit(exc: Exception) -> bool:
+    """True for a 429 — quota, not capacity.
+
+    Worth telling apart from a 503: a capacity spike clears in seconds, so
+    repeating the same model is reasonable. A quota does not clear on that
+    scale, and it is metered per project *per model*, so the only thing that
+    helps is moving to the next model in the chain.
+    """
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code == 429
+
+    message = str(exc).lower()
+    return "429" in message or "resource_exhausted" in message
+
+
+def _retry_delay_seconds(exc: Exception) -> Optional[float]:
+    """Google's own `retryDelay` from a 429, when it sends one."""
+    match = re.search(r"retrydelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s", str(exc), re.I)
+    if not match:
+        match = re.search(r"please retry in (\d+(?:\.\d+)?)s", str(exc), re.I)
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
 
 
 def _is_transient(exc: Exception) -> bool:
@@ -849,6 +901,18 @@ def _normalize_flashcards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return normalized
 
 
+# How much of an MCQ set is single-best-answer style — near-miss options a
+# student only gets past by reading the stem closely. Deliberately never "all":
+# a set made entirely of near-misses tests stamina and close reading more than
+# knowledge, and easy mode exists for students still learning the basics.
+_BEST_ANSWER_SHARE: dict[str, str] = {
+    "basic": "about a third",
+    "easy": "no more than one in five",
+    "medium": "about half",
+    "hard": "about three in four",
+}
+
+
 def _generation_rules(
     difficulty: Difficulty,
     *,
@@ -862,9 +926,12 @@ def _generation_rules(
             "High-Yield Focus: Test essential concepts, principles, mechanisms, and core definitions. Do NOT test document administrative trivia, slide numbers, dates, author names, course codes, table of contents, or syllabus logistics.",
             "The Cover Test: The question stem must pose a focused, unambiguous problem so a prepared student can formulate the answer before reading the options. NEVER use lazy stems such as 'Which of the following is true/false?' or 'According to the text...'.",
             "Plausible Distractors: Every incorrect option must be a realistic, plausible alternative (e.g. related mechanisms, common student misconceptions, or closely related terms). Never use absurd, obviously false, or placeholder options.",
+            f"Single Best Answer: Write {_BEST_ANSWER_SHARE[difficulty]} of the questions in single-best-answer style. In these, two or three of the wrong options are near-misses: statements that are true or partly true, but not the best answer to exactly what the stem asks. Build near-misses from the distinctions examiners test — first-line versus also effective; most common versus a recognised cause; initial step versus definitive management; the drug class's mechanism versus this drug's; the right process in the wrong direction, site or timing; an answer that would be right but for one detail in the stem. Phrase these stems to ask for the most likely, best, most appropriate, or first option.",
+            "Decided by the Stem: The detail that separates the best answer from the near-misses (a qualifier, a finding, a timing, a patient detail) must be stated in the stem. A student who reads carefully and knows the material must arrive at exactly one answer, and an expert must agree with the key without debate. If two options are equally defensible, rewrite the question.",
+            "Fair Difficulty: Make questions hard through the content, never through the wording. No double negatives, no NOT/EXCEPT stems, no options that differ only by a trivial word, and no deliberately misleading grammar.",
             "Option Symmetry: Keep all 4 answer options balanced in length, grammatical structure, and complexity so the correct answer never gives itself away.",
             "Prohibited Choices: Strictly NEVER use 'All of the above', 'None of the above', 'Both A and B', or similar options.",
-            "Diagnostic Explanations: Explain why the correct answer is right AND briefly clarify why key distractor traps are incorrect.",
+            "Diagnostic Explanations: Explain why the correct answer is right AND briefly clarify why key distractor traps are incorrect. For a near-miss, say what is true about it and which detail in the stem makes it not the best answer.",
             "Letter-Free Explanations: NEVER identify an option by letter or position in the explanation ('the correct answer is B', 'options A and C'). The options are re-ordered before the student sees them, so letters are meaningless. Refer to an option by its content instead.",
             "Answer Placement: Vary which option is correct across the set — do not park the answer at the same index each time.",
         ])

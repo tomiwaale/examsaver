@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/funnel.dart';
 import '../../../core/services/onboarding_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/examsaver_button.dart';
 
 class _GoalOption {
+  /// Stored value — must match the profiles.study_goal check (migration 113).
+  final String id;
   final String title;
   final String subtitle;
   final IconData icon;
   final Color iconBg;
-  _GoalOption(this.title, this.subtitle, this.icon, this.iconBg);
+  _GoalOption(this.id, this.title, this.subtitle, this.icon, this.iconBg);
 }
 
 class OnboardingGoalScreen extends StatefulWidget {
@@ -26,24 +29,41 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
 
   final _goals = [
     _GoalOption(
+      'ace_exams',
       'Ace exams',
       'Prepare for finals, certifications, or entrance tests with high-intensity focus modes.',
       Icons.school_rounded,
       AppColors.primaryLight,
     ),
     _GoalOption(
+      'master_skill',
       'Master a skill',
       'Dive deep into complex subjects like coding, languages, or design.',
       Icons.psychology_rounded,
       AppColors.accent,
     ),
     _GoalOption(
+      'daily_habit',
       'Daily learning habit',
       'Curated micro-learning sessions designed to fit into your busy schedule.',
       Icons.menu_book_rounded,
       AppColors.info,
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    Funnel.track('onboarding_started');
+  }
+
+  Future<void> _continue() async {
+    final goal = _goals[_selected].id;
+    Funnel.track('goal_selected', {'goal': goal});
+    await OnboardingService.saveGoal(goal);
+    if (!mounted) return;
+    context.go(AppRoutes.onboardingSubject);
+  }
 
   Future<void> _skipToLogin() async {
     await OnboardingService.markCompleted();
@@ -163,9 +183,7 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
               const SizedBox(height: 24),
               ExamSaverButton(
                 label: 'Continue →',
-                onTap: _selected >= 0
-                    ? () => context.go(AppRoutes.onboardingSubject)
-                    : null,
+                onTap: _selected >= 0 ? _continue : null,
               ),
               const SizedBox(height: 16),
             ],
